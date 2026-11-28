@@ -16,7 +16,6 @@ interface ParchisiDiceTrayProps {
   pendingBonus: ParchisiBonusAmount | null;
   rollSeq: number;
   rolling: boolean;
-  shakeIntensity: number; // 0..1 from optional MediaPipe hand shake
   canRoll: boolean;
   isActiveTray: boolean;
   compact?: boolean;
@@ -246,7 +245,6 @@ export function ParchisiDice3D({
   pendingBonus,
   rollSeq,
   rolling,
-  shakeIntensity,
   canRoll,
   isActiveTray,
   compact = false,
@@ -259,9 +257,6 @@ export function ParchisiDice3D({
   const d2 = dice && dice.length > 1 ? dice[1] : 6;
   const showSecondDie = diceCount === 2;
 
-  const jitterX = shakeIntensity > 0.08 ? Math.sin(shakeIntensity * 42) * shakeIntensity * 5 : 0;
-  const jitterRot = shakeIntensity > 0.08 ? Math.cos(shakeIntensity * 34) * shakeIntensity * 9 : 0;
-
   return (
     <button
       type="button"
@@ -270,7 +265,6 @@ export function ParchisiDice3D({
       onClick={onRoll}
       aria-label={ariaLabel}
       style={{
-        transform: `translateX(${jitterX.toFixed(1)}px) rotate(${jitterRot.toFixed(1)}deg)`,
         background: 'linear-gradient(180deg, #7E5027 0%, #5A3516 55%, #41240D 100%)',
         boxShadow: canRoll
           ? `0 0 0 2.5px #FACC15, 0 0 20px ${accentColor}88, inset 0 2px 4px rgba(255,232,186,0.38), 0 4px 12px rgba(0,0,0,0.48)`
@@ -279,10 +273,10 @@ export function ParchisiDice3D({
             : '0 0 0 1px rgba(197,139,88,0.35), inset 0 2px 3px rgba(0,0,0,0.35)',
         WebkitTapHighlightColor: 'transparent',
       }}
-      className={`relative min-h-[46px] inline-flex items-center touch-manipulation select-none shrink-0 ${
+      className={`relative min-h-[44px] sm:min-h-[46px] inline-flex items-center touch-manipulation select-none shrink-0 ${
         compact
-          ? 'gap-2 sm:gap-2.5 px-2.5 sm:px-3 py-1.5'
-          : 'gap-2.5 sm:gap-3 px-3 sm:px-3.5 py-1.5'
+          ? 'gap-1.5 sm:gap-2.5 px-2 sm:px-3 py-1 sm:py-1.5'
+          : 'gap-1.5 sm:gap-3 px-2 sm:px-3.5 py-1 sm:py-1.5'
       } rounded-full transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FACC15] ${
         canRoll
           ? 'cursor-pointer hover:brightness-110 active:scale-95'
@@ -324,7 +318,7 @@ export function ParchisiDice3D({
       {pendingBonus !== null && (
         <span
           data-testid="parchisi-bonus-badge"
-          className="inline-flex items-center justify-center px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black tabular-nums text-[#2B1503] bg-gradient-to-b from-[#FEF08A] via-[#FACC15] to-[#D97706] shadow-[0_0_14px_rgba(250,204,21,0.85)] border border-white/65 animate-bounce whitespace-nowrap"
+          className="inline-flex items-center justify-center px-2 sm:px-2.5 py-0.5 rounded-full text-xs sm:text-sm font-black tabular-nums text-[#2B1503] bg-gradient-to-b from-[#FEF08A] via-[#FACC15] to-[#D97706] shadow-[0_0_14px_rgba(250,204,21,0.85)] border border-white/65 animate-bounce whitespace-nowrap"
         >
           +{pendingBonus}
         </span>
@@ -335,7 +329,7 @@ export function ParchisiDice3D({
         <span
           className={`${
             compact ? 'hidden sm:inline-flex' : 'inline-flex'
-          } items-center gap-1 px-2.5 py-1 rounded-full text-xs sm:text-sm font-black tracking-wide text-[#2B1503] bg-gradient-to-b from-[#FEF08A] to-[#F59E0B] shadow-sm whitespace-nowrap`}
+          } items-center gap-0.5 sm:gap-1 px-2 sm:px-2.5 py-0.5 sm:py-1 rounded-full text-[11px] sm:text-sm font-black tracking-wide text-[#2B1503] bg-gradient-to-b from-[#FEF08A] to-[#F59E0B] shadow-sm whitespace-nowrap`}
         >
           <span aria-hidden="true">🎲</span>
           <span>Lancer</span>

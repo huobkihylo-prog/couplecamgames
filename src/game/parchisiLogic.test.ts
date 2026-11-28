@@ -17,6 +17,7 @@ import {
   getLegalParchisiMoves,
   passParchisiTurnOrBonus,
   rollParchisiDice,
+  shouldAcceptIncomingParchisiState,
   startParchisiMatch,
 } from './parchisiLogic';
 
@@ -371,4 +372,59 @@ test('1-Die mode: rolling 6 grants bonus roll; 3 consecutive sixes pass the turn
   assert.equal(homeSt.tokens.red[0].progress, PARCHISI_HOME_PROGRESS);
   assert.deepEqual(homeSt.pendingBonuses, [10]);
 });
+
+test('StateVersion guard rejects stale/out-of-order snapshots & mid-game diceCount drift while allowing rematches', () => {
+  const m1v1 = startParchisiMatch('1v1', 1000, 1, 'match-A');
+  assert.equal(m1v1.stateVersion, 1);
+
+  const m1v2 = rollParchisiDice(m1v1, [5], Math.random, 1100);
+  assert.equal(m1v2.stateVersion, 2);
+
+  // Newer version accepted
+  assert.equal(shouldAcceptIncomingParchisiState(m1v1, m1v2), true);
+  // Same or older version rejected (prevents pawns snapping backwards!)
+  assert.equal(shouldAcceptIncomingParchisiState(m1v2, m1v2), false);
+  assert.equal(shouldAcceptIncomingParchisiState(m1v2, m1v1), false);
+
+  // Mid-game diceCount drift within same matchId rejected even with higher stateVersion!
+  const drifted = { ...m1v2, stateVersion: 3, stateSeq: 3, diceCount: 2 as const };
+  assert.equal(shouldAcceptIncomingParchisiState(m1v2, drifted), false);
+
+  // Brand-new matchId (rematch) is accepted even though stateVersion resets to 1
+  const m2v1 = startParchisiMatch('1v1', 2000, 1, 'match-B');
+  assert.equal(shouldAcceptIncomingParchisiState(m1v2, m2v1), true);
+});
+
+test('2-Dice single playable die discards unplayable remaining die cleanly, and unplayable +20/+10 bonus auto-skips without locking', () => {
+  // Single playable die near Home: token at progress 68 (needs 3 to enter 71), rolled [6, 2]
+  let st = startParchisiMatch('1v1', 1000, 2, 'match-edge');
+  st.tokens.red[0].progress = 68;
+  st = rollParchisiDice(st, [6, 2]);
+  const moves = getLegalParchisiMoves(st);
+  // Only +2 is legal (68 + 2 = 70 <= 71; 68 + 6 = 74 > 71)
+  assert.equal(moves.length, 1);
+  assert.equal(moves[0].label, '+2');
+  st = applyParchisiMove(st, moves[0].id);
+  assert.equal(st.tokens.red[0].progress, 70);
+  assert.deepEqual(st.usedDice, [false, true]);
+  // Remaining die 6 has 0 legal moves -> auto-pass discards it and advances cleanly to Yellow!
+  assert.equal(getLegalParchisiMoves(st).length, 0);
+  st = passParchisiTurnOrBonus(st);
+  assert.equal(st.turn, 'yellow');
+  assert.equal(st.phase, 'WAIT_ROLL');
+
+  // Unplayable +10 bonus (e.g. token enters Home, remaining tokens are all in base -1) auto-skips cleanly!
+  let bonusSt = startParchisiMatch('1v1', 1000, 1, 'match-bonus');
+  bonusSt.tokens.red[0].progress = 68; // Needs 3 -> reaches 71 (+10 bonus), tokens 1..3 in base (-1)
+  bonusSt = rollParchisiDice(bonusSt, [3]);
+  const enterMove = getLegalParchisiMoves(bonusSt)[0];
+  bonusSt = applyParchisiMove(bonusSt, enterMove.id);
+  assert.deepEqual(bonusSt.pendingBonuses, [10]);
+  assert.equal(getLegalParchisiMoves(bonusSt).length, 0);
+  bonusSt = passParchisiTurnOrBonus(bonusSt);
+  assert.deepEqual(bonusSt.pendingBonuses, []);
+  assert.equal(bonusSt.turn, 'yellow');
+  assert.equal(bonusSt.phase, 'WAIT_ROLL');
+});
+
 

@@ -6,9 +6,7 @@ import {
   MessageSquare,
   MicOff,
   RotateCcw,
-  SlidersHorizontal,
   Smile,
-  Users,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -30,6 +28,7 @@ import {
   PARCHISI_TURN_SECONDS,
   passParchisiTurnOrBonus,
   rollParchisiDice,
+  shouldAcceptIncomingParchisiState,
   startParchisiMatch,
 } from '../game/parchisiLogic';
 import { useI18n } from '../i18n/LanguageContext';
@@ -41,8 +40,10 @@ interface ParchisiDuoGameViewProps {
   localName: string;
   partnerName: string;
   connectionMode: ConnectionMode;
-  initialDiceCount: ParchisiDiceCount;
-  onSyncDiceCount: (count: ParchisiDiceCount) => void;
+  lockedDiceCount: ParchisiDiceCount;
+  lockedGameMode: ParchisiMode;
+  roomGameState: ParchisiState | null;
+  onCommitRoomGameState: (state: ParchisiState, scores?: Record<string, number>) => Promise<void>;
   micMuted: boolean;
   partnerMicMuted: boolean;
   localSpeaking: boolean;
@@ -208,8 +209,10 @@ export function ParchisiDuoGameView({
   localName,
   partnerName,
   connectionMode,
-  initialDiceCount,
-  onSyncDiceCount,
+  lockedDiceCount,
+  lockedGameMode,
+  roomGameState,
+  onCommitRoomGameState,
   micMuted,
   partnerMicMuted,
   localSpeaking,
@@ -241,22 +244,28 @@ export function ParchisiDuoGameView({
     [localColor, localName, partnerName, isSolo],
   );
 
-  const [selectedMode, setSelectedMode] = useState<ParchisiMode>('1v1');
-  const [selectedDiceCount, setSelectedDiceCount] = useState<ParchisiDiceCount>(initialDiceCount);
-  const [setupModalOpen, setSetupModalOpen] = useState(false);
-
-  // Host & Solo start immediately into 1v1 with the diceCount chosen in Room Menu!
-  // Guest initializes cleanly and receives Host's live PARCHISI_STATE immediately.
-  const [gameState, setGameState] = useState<ParchisiState>(() =>
-    isHost
-      ? startParchisiMatch('1v1', Date.now(), initialDiceCount)
-      : createInitialParchisiState('1v1', Date.now(), initialDiceCount),
-  );
+  // Restore authoritative roomGameState immediately if present (survives page refresh with zero lag!),
+  // otherwise Host initializes a locked match with the diceCount & mode chosen in Room Menu.
+  const [gameState, setGameState] = useState<ParchisiState>(() => {
+    if (roomGameState && roomGameState.phase !== 'READY') {
+      return roomGameState;
+    }
+    return isHost
+      ? startParchisiMatch(lockedGameMode, Date.now(), lockedDiceCount)
+      : createInitialParchisiState(lockedGameMode, Date.now(), lockedDiceCount);
+  });
   const stateRef = useRef<ParchisiState>(gameState);
   stateRef.current = gameState;
 
   const [isRollingAnim, setIsRollingAnim] = useState(false);
-  const [completedAnimSeq, setCompletedAnimSeq] = useState(0);
+  // Seed completedAnimSeq & lastRollSeqRef from initial restored state so browser refresh never replays old moves/rolls
+  const [completedAnimSeq, setCompletedAnimSeq] = useState<number>(
+    () => gameState.lastMoveAnim?.seq ?? 0,
+  );
+  const [actionInFlight, setActionInFlight] = useState(false);
+  const actionInFlightRef = useRef(false);
+  const guestActionTimeoutRef = useRef<number | null>(null);
+
   const [selectedTokenId, setSelectedTokenId] = useState<number | null>(null);
   const [hoveredTokenId, setHoveredTokenId] = useState<number | null>(null);
   const [hoveredOption, setHoveredOption] = useState<ParchisiMoveOption | null>(null);
@@ -268,13 +277,27 @@ export function ParchisiDuoGameView({
   const [confettiSeed, setConfettiSeed] = useState(0);
 
   const reactionIdRef = useRef(1);
-  const lastRollSeqRef = useRef(0);
+  const lastRollSeqRef = useRef<number>(gameState.rollSeq);
   const victoryRecordedRef = useRef(false);
+  const roomScoresRef = useRef<Record<string, number>>({});
 
-  // Sync diceCount if changed externally from Room Menu
+  const clearActionLock = useCallback(() => {
+    if (guestActionTimeoutRef.current !== null) {
+      window.clearTimeout(guestActionTimeoutRef.current);
+      guestActionTimeoutRef.current = null;
+    }
+    actionInFlightRef.current = false;
+    setActionInFlight(false);
+  }, []);
+
   useEffect(() => {
-    setSelectedDiceCount(initialDiceCount);
-  }, [initialDiceCount]);
+    return () => {
+      if (guestActionTimeoutRef.current !== null) {
+        window.clearTimeout(guestActionTimeoutRef.current);
+        guestActionTimeoutRef.current = null;
+      }
+    };
+  }, []);
 
   // Mirror phase to document.body.dataset.state for testability
   useEffect(() => {
@@ -299,7 +322,51 @@ export function ParchisiDuoGameView({
     [],
   );
 
-  // Host-authoritative state commit + Firestore/WebRTC broadcast
+  // Monotonic incoming state applier: ignores stale stateVersion snapshots and mid-game diceCount drift
+  const applyIncomingAuthoritativeState = useCallback(
+    (incoming: ParchisiState) => {
+      const normalized: ParchisiState = {
+        ...incoming,
+        diceCount: incoming.diceCount === 1 ? 1 : 2,
+        stateVersion:
+          typeof incoming.stateVersion === 'number' ? incoming.stateVersion : incoming.stateSeq,
+        matchId: incoming.matchId || stateRef.current.matchId,
+      };
+      if (!shouldAcceptIncomingParchisiState(stateRef.current, normalized)) {
+        return;
+      }
+      const isNewMatch = normalized.matchId !== stateRef.current.matchId;
+      if (isNewMatch || normalized.lastMoveAnim === null) {
+        setCompletedAnimSeq(0);
+      }
+      if (isNewMatch || normalized.rollSeq === 0) {
+        lastRollSeqRef.current = 0;
+        setIsRollingAnim(false);
+      }
+      stateRef.current = normalized;
+      setGameState(normalized);
+      setSelectedTokenId(null);
+      setHoveredTokenId(null);
+      setHoveredOption(null);
+      clearActionLock();
+    },
+    [clearActionLock],
+  );
+
+  // Sync authoritative `rooms/{code}.gameState` snapshots from RoomContext (Guest + Host reload recovery)
+  useEffect(() => {
+    if (!roomGameState) return;
+    if (!isHost) {
+      applyIncomingAuthoritativeState(roomGameState);
+    } else if (
+      roomGameState.matchId === stateRef.current.matchId &&
+      roomGameState.stateVersion > stateRef.current.stateVersion
+    ) {
+      applyIncomingAuthoritativeState(roomGameState);
+    }
+  }, [roomGameState, isHost, applyIncomingAuthoritativeState]);
+
+  // Host-authoritative state commit -> persists to `rooms/{code}.gameState` via updateDoc + fast message relay
   const commitHostState = useCallback(
     (next: ParchisiState) => {
       stateRef.current = next;
@@ -307,14 +374,30 @@ export function ParchisiDuoGameView({
       setSelectedTokenId(null);
       setHoveredTokenId(null);
       setHoveredOption(null);
+
       if (connectionMode === 'p2p-host') {
+        let nextScores: Record<string, number> | undefined;
+        if (next.phase === 'GAME_OVER' && next.winner) {
+          const prevCount = roomScoresRef.current[next.winner] ?? 0;
+          roomScoresRef.current = {
+            ...roomScoresRef.current,
+            [next.winner]: prevCount + 1,
+          };
+          nextScores = roomScoresRef.current;
+        }
+        actionInFlightRef.current = true;
+        setActionInFlight(true);
         onSendPeerMessage({ type: 'PARCHISI_STATE', state: next });
+        void onCommitRoomGameState(next, nextScores).finally(() => {
+          actionInFlightRef.current = false;
+          setActionInFlight(false);
+        });
       }
     },
-    [connectionMode, onSendPeerMessage],
+    [connectionMode, onCommitRoomGameState, onSendPeerMessage],
   );
 
-  // Broadcast initial active state when Host enters Parcheesi, and let Guest request sync on mount/reconnect!
+  // Ensure initial Host state is persisted/broadcast on mount, and let Guest request sync only if roomGameState isn't hydrated yet
   useEffect(() => {
     if (connectionMode === 'p2p-host') {
       const t1 = window.setTimeout(() => {
@@ -322,7 +405,7 @@ export function ParchisiDuoGameView({
       }, 80);
       return () => window.clearTimeout(t1);
     }
-    if (connectionMode === 'p2p-guest') {
+    if (connectionMode === 'p2p-guest' && stateRef.current.phase === 'READY') {
       onSendPeerMessage({ type: 'PARCHISI_SYNC_REQ' });
       const retry = window.setTimeout(() => {
         if (stateRef.current.phase === 'READY') {
@@ -365,12 +448,17 @@ export function ParchisiDuoGameView({
   }, []);
 
   const canRollNow =
-    isLocalTurn && gameState.phase === 'WAIT_ROLL' && !isRollingAnim && !isMoveAnimating;
+    isLocalTurn &&
+    gameState.phase === 'WAIT_ROLL' &&
+    !isRollingAnim &&
+    !isMoveAnimating &&
+    !actionInFlight;
   const canInteractBoard =
     isLocalTurn &&
     gameState.phase === 'WAIT_MOVE' &&
     !isRollingAnim &&
     !isMoveAnimating &&
+    !actionInFlight &&
     legalMoves.length > 0;
 
   // Trigger synchronized 3D cube dice roll duration + Web Audio rattle whenever rollSeq advances
@@ -411,69 +499,63 @@ export function ParchisiDuoGameView({
     }
   }, [gameState.phase, gameState.winner, localColor, onRecordVictory]);
 
-  // Host real-time setup config sync (Mode + 1 Dé / 2 Dés)
-  const handleSelectSetupConfig = useCallback(
-    (mode: ParchisiMode, diceCount: ParchisiDiceCount) => {
-      if (!isHost) return;
-      soundFx.click();
-      setSelectedMode(mode);
-      setSelectedDiceCount(diceCount);
-      onSyncDiceCount(diceCount);
-      if (connectionMode === 'p2p-host') {
-        onSendPeerMessage({ type: 'PARCHISI_CONFIG', mode, diceCount });
-      }
-    },
-    [isHost, connectionMode, onSyncDiceCount, onSendPeerMessage],
-  );
+  // Rematch (Victory Modal "Play Again"): starts a fresh match keeping the EXACT same locked diceCount & mode
+  const handlePlayAgainLocked = useCallback(() => {
+    if (!isHost) return;
+    const lockedDice = stateRef.current.diceCount;
+    const lockedMode = stateRef.current.mode;
+    soundFx.click();
+    setOpenDrawer('none');
+    setNoMovesBanner(false);
+    lastRollSeqRef.current = 0;
+    setCompletedAnimSeq(0);
+    setIsRollingAnim(false);
+    const fresh = startParchisiMatch(lockedMode, Date.now(), lockedDice);
+    commitHostState(fresh);
+  }, [isHost, commitHostState]);
 
-  // Start or Restart match
-  const handleStartMatch = useCallback(
-    (mode: ParchisiMode = selectedMode, diceCount: ParchisiDiceCount = selectedDiceCount) => {
-      if (!isHost) return;
-      soundFx.click();
-      setOpenDrawer('none');
-      setSetupModalOpen(false);
-      setNoMovesBanner(false);
-      lastRollSeqRef.current = 0;
-      setCompletedAnimSeq(0);
-      setIsRollingAnim(false);
-      onSyncDiceCount(diceCount);
-      const fresh = startParchisiMatch(mode, Date.now(), diceCount);
-      commitHostState(fresh);
-      if (connectionMode === 'p2p-host') {
-        onSendPeerMessage({ type: 'PARCHISI_START', mode, diceCount });
-      }
-    },
-    [
-      isHost,
-      selectedMode,
-      selectedDiceCount,
-      onSyncDiceCount,
-      commitHostState,
-      connectionMode,
-      onSendPeerMessage,
-    ],
-  );
+  // Helper to lock Guest action while waiting for Host authoritative stateVersion response
+  const lockGuestAction = useCallback(() => {
+    actionInFlightRef.current = true;
+    setActionInFlight(true);
+    if (guestActionTimeoutRef.current !== null) {
+      window.clearTimeout(guestActionTimeoutRef.current);
+    }
+    guestActionTimeoutRef.current = window.setTimeout(() => {
+      guestActionTimeoutRef.current = null;
+      actionInFlightRef.current = false;
+      setActionInFlight(false);
+    }, 3500);
+  }, []);
 
-  // Roll dice (Host executes directly; Guest sends action)
+  // Roll dice (Host executes directly; Guest sends action with double-tap lock)
   const handleRollDice = useCallback(() => {
     const st = stateRef.current;
     if (st.phase !== 'WAIT_ROLL' || st.turn !== localColor) return;
-    if (isRollingAnim || isMoveAnimating) return;
+    if (isRollingAnim || isMoveAnimating || actionInFlightRef.current) return;
 
     if (isHost) {
       commitHostState(rollParchisiDice(st));
     } else {
+      lockGuestAction();
       onSendPeerMessage({ type: 'PARCHISI_ACTION', action: 'ROLL' });
     }
-  }, [localColor, isRollingAnim, isMoveAnimating, isHost, commitHostState, onSendPeerMessage]);
+  }, [
+    localColor,
+    isRollingAnim,
+    isMoveAnimating,
+    isHost,
+    commitHostState,
+    lockGuestAction,
+    onSendPeerMessage,
+  ]);
 
   // Execute a chosen move option
   const handleExecuteMove = useCallback(
     (move: ParchisiMoveOption) => {
       const st = stateRef.current;
       if (st.phase !== 'WAIT_MOVE' || st.turn !== localColor) return;
-      if (isRollingAnim || isMoveAnimating) return;
+      if (isRollingAnim || isMoveAnimating || actionInFlightRef.current) return;
 
       setSelectedTokenId(null);
       setHoveredTokenId(null);
@@ -482,6 +564,7 @@ export function ParchisiDuoGameView({
       if (isHost) {
         commitHostState(applyParchisiMove(st, move.id));
       } else {
+        lockGuestAction();
         onSendPeerMessage({
           type: 'PARCHISI_ACTION',
           action: 'MOVE_TOKEN',
@@ -490,7 +573,15 @@ export function ParchisiDuoGameView({
         });
       }
     },
-    [localColor, isRollingAnim, isMoveAnimating, isHost, commitHostState, onSendPeerMessage],
+    [
+      localColor,
+      isRollingAnim,
+      isMoveAnimating,
+      isHost,
+      commitHostState,
+      lockGuestAction,
+      onSendPeerMessage,
+    ],
   );
 
   // Token click: immediately execute if only 1 move option applies, else open crisp floating move picker
@@ -542,36 +633,8 @@ export function ParchisiDuoGameView({
         return;
       }
 
-      if (msg.type === 'PARCHISI_CONFIG' && !isHost) {
-        setSelectedMode(msg.mode);
-        setSelectedDiceCount(msg.diceCount);
-        if (stateRef.current.phase === 'READY') {
-          const preview = createInitialParchisiState(msg.mode, Date.now(), msg.diceCount);
-          stateRef.current = preview;
-          setGameState(preview);
-        }
-        return;
-      }
-
       if (msg.type === 'PARCHISI_STATE' && !isHost) {
-        const normalizedState: ParchisiState = {
-          ...msg.state,
-          diceCount: msg.state.diceCount ?? 2,
-        };
-        setSelectedMode(normalizedState.mode);
-        setSelectedDiceCount(normalizedState.diceCount);
-        if (normalizedState.lastMoveAnim === null) {
-          setCompletedAnimSeq(0);
-        }
-        if (normalizedState.rollSeq === 0) {
-          lastRollSeqRef.current = 0;
-          setIsRollingAnim(false);
-        }
-        stateRef.current = normalizedState;
-        setGameState(normalizedState);
-        setSelectedTokenId(null);
-        setHoveredTokenId(null);
-        setHoveredOption(null);
+        applyIncomingAuthoritativeState(msg.state);
         return;
       }
 
@@ -600,9 +663,17 @@ export function ParchisiDuoGameView({
     });
 
     return () => registerPeerHandler(null);
-  }, [registerPeerHandler, isHost, connectionMode, onSendPeerMessage, commitHostState, spawnReaction]);
+  }, [
+    registerPeerHandler,
+    isHost,
+    connectionMode,
+    onSendPeerMessage,
+    applyIncomingAuthoritativeState,
+    commitHostState,
+    spawnReaction,
+  ]);
 
-  // Host Auto-Skip: if active player has 0 legal moves during WAIT_MOVE, advance automatically
+  // Host Auto-Skip: if active player has 0 legal moves during WAIT_MOVE, show toast & advance after 900ms
   useEffect(() => {
     if (gameState.phase !== 'WAIT_MOVE' || isRollingAnim || isMoveAnimating) {
       setNoMovesBanner(false);
@@ -616,17 +687,15 @@ export function ParchisiDuoGameView({
     setNoMovesBanner(true);
     if (!isHost) return;
 
-    const skipDelayMs = gameState.diceCount === 1 ? 800 : 1000;
     const timer = window.setTimeout(() => {
       setNoMovesBanner(false);
       commitHostState(passParchisiTurnOrBonus(stateRef.current));
-    }, skipDelayMs);
+    }, 900);
 
     return () => window.clearTimeout(timer);
   }, [
     gameState.phase,
-    gameState.stateSeq,
-    gameState.diceCount,
+    gameState.stateVersion,
     legalMoves.length,
     isRollingAnim,
     isMoveAnimating,
@@ -783,11 +852,12 @@ export function ParchisiDuoGameView({
 
   const redIsLocal = localColor === 'red';
   const yellowIsLocal = localColor === 'yellow';
-  const showSetupOverlay = setupModalOpen || (gameState.phase === 'READY' && isHost);
 
   return (
     <section
       data-testid="parchisi-game-root"
+      data-state-version={gameState.stateVersion}
+      data-dice-count={gameState.diceCount}
       style={{
         backgroundImage:
           'radial-gradient(circle at 50% 42%, #FFFDF9 0%, #FAF7F2 60%, #F4EFE6 100%)',
@@ -819,7 +889,6 @@ export function ParchisiDuoGameView({
                     pendingBonus={activeBonus}
                     rollSeq={gameState.rollSeq}
                     rolling={isRollingAnim}
-                    shakeIntensity={0}
                     canRoll={false}
                     isActiveTray
                     compact
@@ -862,7 +931,6 @@ export function ParchisiDuoGameView({
                 pendingBonus={activeBonus}
                 rollSeq={gameState.rollSeq}
                 rolling={isRollingAnim}
-                shakeIntensity={0}
                 canRoll={localColor === 'yellow' && canRollNow}
                 isActiveTray
                 compact={gameState.mode === '4p'}
@@ -905,147 +973,18 @@ export function ParchisiDuoGameView({
               onDismissPicker={() => setSelectedTokenId(null)}
             />
 
-            {/* Compact "No legal moves" toast over center hub when auto-skipping */}
+            {/* Compact localized "No legal moves — passing turn" toast over center hub when auto-skipping */}
             {noMovesBanner && (
               <div
                 role="status"
                 data-testid="parchisi-no-moves-toast"
                 className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-white/95 border border-[#EAE4DC] text-xs sm:text-sm font-extrabold text-[#1F242D] shadow-lg whitespace-nowrap"
               >
-                No legal moves
+                {activeBonus !== null ? t.noLegalMovesBonus : t.noLegalMovesPassing}
               </div>
             )}
 
-            {/* Setup / Match Options Modal Overlay (Host-only switch 1v1 / 4P & 1 Dé / 2 Dés) */}
-            {showSetupOverlay && (
-              <div className="absolute inset-0 z-30 flex items-center justify-center p-3 bg-[#1F242D]/35 backdrop-blur-xs rounded-2xl">
-                <div
-                  data-testid="parchisi-setup-modal"
-                  className="w-full max-w-[336px] rounded-3xl bg-white border border-[#EAE4DC] shadow-[0_18px_48px_rgba(31,36,45,0.18)] p-5 text-center space-y-3.5"
-                >
-                  <div className="flex flex-col items-center gap-1">
-                    <span className="inline-flex items-center justify-center w-11 h-11 rounded-2xl bg-[#FEF6DC] border border-[#F3E3BE] text-[#D97706] shadow-xs">
-                      <Crown className="w-5 h-5" />
-                    </span>
-                    <h2 className="text-xl sm:text-2xl font-extrabold tracking-tight text-[#1F242D]">
-                      Official Parcheesi
-                    </h2>
-                    <p className="text-xs text-[#6B7280] font-medium">
-                      {selectedDiceCount === 1
-                        ? '1 Dé · Sortie sur 5 · Rejoue sur 6 · +20 / +10'
-                        : '2 Dés · Sortie sur 5 · Capture +20 · Centre +10'}
-                    </p>
-                  </div>
-
-                  {/* 1 Dé / 2 Dés Pill Selector */}
-                  <div
-                    role="group"
-                    aria-label="Nombre de dés"
-                    className="grid grid-cols-2 gap-2 p-1 rounded-full bg-[#FAF7F2] border border-[#EAE4DC]"
-                  >
-                    <button
-                      type="button"
-                      data-testid="parchisi-dice-count-1"
-                      aria-pressed={selectedDiceCount === 1}
-                      disabled={!isHost}
-                      onClick={() => handleSelectSetupConfig(selectedMode, 1)}
-                      className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap cursor-pointer ${
-                        selectedDiceCount === 1
-                          ? 'bg-[#FF6B57] text-white shadow-[0_4px_12px_rgba(255,107,87,0.32)]'
-                          : 'text-[#6B7280] hover:text-[#1F242D]'
-                      }`}
-                    >
-                      🎲 1 Dé
-                    </button>
-                    <button
-                      type="button"
-                      data-testid="parchisi-dice-count-2"
-                      aria-pressed={selectedDiceCount === 2}
-                      disabled={!isHost}
-                      onClick={() => handleSelectSetupConfig(selectedMode, 2)}
-                      className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap cursor-pointer ${
-                        selectedDiceCount === 2
-                          ? 'bg-[#FF6B57] text-white shadow-[0_4px_12px_rgba(255,107,87,0.32)]'
-                          : 'text-[#6B7280] hover:text-[#1F242D]'
-                      }`}
-                    >
-                      🎲🎲 2 Dés
-                    </button>
-                  </div>
-
-                  {/* Mode selector */}
-                  <div className="grid grid-cols-1 gap-2 text-left">
-                    <button
-                      type="button"
-                      data-testid="parchisi-mode-1v1"
-                      disabled={!isHost}
-                      onClick={() => handleSelectSetupConfig('1v1', selectedDiceCount)}
-                      className={`w-full px-3.5 py-2.5 rounded-2xl border transition-all flex items-center justify-between gap-2 cursor-pointer ${
-                        selectedMode === '1v1'
-                          ? 'bg-[#FFE8E2]/65 border-[#FF6B57] text-[#1F242D] shadow-xs'
-                          : 'bg-[#FAF7F2] border-[#EAE4DC] text-[#6B7280] hover:border-[#FF6B57]/40'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#1F242D] leading-tight flex items-center gap-1.5">
-                          <Users className="w-4 h-4 text-[#FF6B57] shrink-0" />
-                          <span>1v1 Classic</span>
-                        </p>
-                        <p className="text-[11px] text-[#6B7280] mt-0.5">
-                          Red vs Yellow · Opposite corners
-                        </p>
-                      </div>
-                      <span className="text-[11px] font-bold text-[#FF6B57] shrink-0">Default</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      data-testid="parchisi-mode-4p"
-                      disabled={!isHost}
-                      onClick={() => handleSelectSetupConfig('4p', selectedDiceCount)}
-                      className={`w-full px-3.5 py-2.5 rounded-2xl border transition-all flex items-center justify-between gap-2 cursor-pointer ${
-                        selectedMode === '4p'
-                          ? 'bg-[#EFE9FB] border-[#7C5CFC] text-[#1F242D] shadow-xs'
-                          : 'bg-[#FAF7F2] border-[#EAE4DC] text-[#6B7280] hover:border-[#7C5CFC]/40'
-                      }`}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-bold text-[#1F242D] leading-tight flex items-center gap-1.5">
-                          <Crown className="w-4 h-4 text-[#7C5CFC] shrink-0" />
-                          <span>4-Player Classic</span>
-                        </p>
-                        <p className="text-[11px] text-[#6B7280] mt-0.5">
-                          Red, Yellow + Blue & Green AI Bots
-                        </p>
-                      </div>
-                    </button>
-                  </div>
-
-                  <div className="flex items-center gap-2">
-                    {gameState.phase !== 'READY' && (
-                      <button
-                        type="button"
-                        onClick={() => setSetupModalOpen(false)}
-                        className="min-h-[46px] px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold bg-[#FAF7F2] hover:bg-[#F1ECE3] text-[#1F242D] border border-[#EAE4DC] cursor-pointer"
-                      >
-                        {t.cancelBtn}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      data-start="true"
-                      data-testid="parchisi-start-btn"
-                      onClick={() => handleStartMatch(selectedMode, selectedDiceCount)}
-                      className="flex-1 min-h-[46px] px-5 py-2.5 rounded-2xl text-sm sm:text-base font-extrabold text-white bg-[#FF6B57] hover:bg-[#F25743] active:scale-[0.98] shadow-[0_6px_18px_rgba(255,107,87,0.35)] transition-all whitespace-nowrap cursor-pointer"
-                    >
-                      Start Match
-                    </button>
-                  </div>
-                </div>
-              </div>
-            )}
-
-            {/* Victory Modal Overlay (GAME_OVER phase) */}
+            {/* Victory Modal Overlay (GAME_OVER phase) — Play Again keeps exact locked diceCount & mode */}
             {gameState.phase === 'GAME_OVER' && gameState.winner && (
               <div className="absolute inset-0 z-40 flex items-center justify-center p-3 bg-[#1F242D]/40 backdrop-blur-xs rounded-2xl">
                 <div
@@ -1095,7 +1034,7 @@ export function ParchisiDuoGameView({
                         type="button"
                         data-start="true"
                         data-testid="parchisi-play-again-btn"
-                        onClick={() => handleStartMatch(gameState.mode, gameState.diceCount)}
+                        onClick={handlePlayAgainLocked}
                         className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-2xl text-sm font-extrabold text-white bg-[#FF6B57] hover:bg-[#F25743] shadow-sm whitespace-nowrap cursor-pointer"
                       >
                         <RotateCcw className="w-4 h-4 shrink-0" />
@@ -1147,7 +1086,6 @@ export function ParchisiDuoGameView({
                 pendingBonus={activeBonus}
                 rollSeq={gameState.rollSeq}
                 rolling={isRollingAnim}
-                shakeIntensity={0}
                 canRoll={localColor === 'red' && canRollNow}
                 isActiveTray={gameState.turn === 'red' && gameState.phase !== 'READY'}
                 compact={gameState.mode === '4p'}
@@ -1169,7 +1107,6 @@ export function ParchisiDuoGameView({
                     pendingBonus={activeBonus}
                     rollSeq={gameState.rollSeq}
                     rolling={isRollingAnim}
-                    shakeIntensity={0}
                     canRoll={false}
                     isActiveTray
                     compact
@@ -1189,13 +1126,16 @@ export function ParchisiDuoGameView({
                 />
               </>
             ) : (
-              <div className="text-right text-[11px] sm:text-xs font-bold text-[#6B7280] tabular-nums">
+              <div className="text-right text-[11px] sm:text-xs font-bold text-[#6B7280] tabular-nums whitespace-nowrap">
                 {gameState.phase === 'WAIT_ROLL' || gameState.phase === 'WAIT_MOVE' ? (
                   <span>
-                    {Math.ceil(turnSecondsLeft)}s · {gameState.diceCount === 1 ? '1 Dé' : '2 Dés'}
+                    {Math.ceil(turnSecondsLeft)}s
+                    <span className="hidden min-[420px]:inline">
+                      {' '}· {gameState.diceCount === 1 ? '1 Dé' : '2 Dés'}
+                    </span>
                   </span>
                 ) : (
-                  <span>1v1 Classic</span>
+                  <span className="hidden min-[420px]:inline">1v1 Classic</span>
                 )}
               </div>
             )}
@@ -1203,8 +1143,8 @@ export function ParchisiDuoGameView({
         </div>
       </div>
 
-      {/* 4. BOTTOM QUICK BAR (EMOJI · QUICK TAUNTS · LIVE CHAT DRAWER · MODE OPTIONS · SFX) */}
-      <div className="relative z-30 w-full max-w-[660px] flex items-center justify-center gap-1.5 sm:gap-2 pt-1 shrink-0 touch-manipulation select-none">
+      {/* 4. BOTTOM QUICK BAR (EMOJI · QUICK TAUNTS · LIVE CHAT DRAWER · LOCKED MODE BADGE · SFX) */}
+      <div className="relative z-30 w-full max-w-[660px] flex items-center justify-center gap-1 sm:gap-2 pt-1 px-0.5 shrink-0 touch-manipulation select-none">
         {openDrawer !== 'none' && (
           <div
             data-testid={`parchisi-${openDrawer}-drawer`}
@@ -1240,7 +1180,7 @@ export function ParchisiDuoGameView({
           data-testid="parchisi-emoji-btn"
           aria-expanded={openDrawer === 'emoji'}
           onClick={() => setOpenDrawer((prev) => (prev === 'emoji' ? 'none' : 'emoji'))}
-          className={`min-h-[40px] inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold tracking-wide border transition-colors whitespace-nowrap shadow-xs cursor-pointer ${
+          className={`min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1 px-2 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold tracking-wide border transition-colors whitespace-nowrap shadow-xs cursor-pointer ${
             openDrawer === 'emoji'
               ? 'bg-[#FF6B57] text-white border-[#FF6B57]'
               : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
@@ -1255,7 +1195,7 @@ export function ParchisiDuoGameView({
           data-testid="parchisi-chat-btn"
           aria-expanded={openDrawer === 'chat'}
           onClick={() => setOpenDrawer((prev) => (prev === 'chat' ? 'none' : 'chat'))}
-          className={`min-h-[40px] inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold tracking-wide border transition-colors whitespace-nowrap shadow-xs cursor-pointer ${
+          className={`min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1 px-2 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold tracking-wide border transition-colors whitespace-nowrap shadow-xs cursor-pointer ${
             openDrawer === 'chat'
               ? 'bg-[#FF6B57] text-white border-[#FF6B57]'
               : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
@@ -1272,7 +1212,7 @@ export function ParchisiDuoGameView({
             setOpenDrawer('none');
             onOpenLiveChat();
           }}
-          className="relative min-h-[40px] inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold bg-[#FFE8E2] text-[#C8412F] border border-[#FFD1C7] hover:bg-[#FFDAD0] transition-colors whitespace-nowrap shadow-xs cursor-pointer"
+          className="relative min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold bg-[#FFE8E2] text-[#C8412F] border border-[#FFD1C7] hover:bg-[#FFDAD0] transition-colors whitespace-nowrap shadow-xs cursor-pointer"
         >
           <MessageCircle className="w-3.5 h-3.5 shrink-0" />
           <span>{t.chatToggleLabel}</span>
@@ -1283,22 +1223,14 @@ export function ParchisiDuoGameView({
           )}
         </button>
 
-        {isHost && (
-          <button
-            type="button"
-            data-testid="parchisi-mode-btn"
-            onClick={() => {
-              soundFx.click();
-              setOpenDrawer('none');
-              setSetupModalOpen(true);
-            }}
-            title="1v1 / 4P · 1 Dé / 2 Dés"
-            className="min-h-[40px] inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-bold bg-white text-[#1F242D] border border-[#EAE4DC] hover:bg-[#FFFDF9] transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5 text-[#7C5CFC] shrink-0" />
-            <span>{gameState.mode === '4p' ? '4P' : '1v1'}</span>
-          </button>
-        )}
+        {/* Non-clickable Read-Only Locked Match Mode Badge (zero mid-game edits!) */}
+        <span
+          data-testid="parchisi-locked-dice-badge"
+          className="min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold bg-[#FAF7F2] text-[#6B7280] border border-[#EAE4DC] whitespace-nowrap select-none cursor-default"
+        >
+          <span>{gameState.diceCount === 1 ? t.roomMenuDice1 : t.roomMenuDice2}</span>
+          {gameState.mode === '4p' && <span className="text-[#7C5CFC]">· 4P</span>}
+        </span>
 
         <button
           type="button"
@@ -1306,7 +1238,7 @@ export function ParchisiDuoGameView({
           aria-label={sfxMutedLocal ? 'Unmute sound' : 'Mute sound'}
           aria-pressed={sfxMutedLocal}
           onClick={handleToggleSoundMute}
-          className="min-h-[40px] min-w-[40px] inline-flex items-center justify-center rounded-full bg-white text-[#1F242D] border border-[#EAE4DC] hover:bg-[#FFFDF9] transition-colors shrink-0 shadow-xs cursor-pointer"
+          className="min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] inline-flex items-center justify-center rounded-full bg-white text-[#1F242D] border border-[#EAE4DC] hover:bg-[#FFFDF9] transition-colors shrink-0 shadow-xs cursor-pointer"
         >
           {sfxMutedLocal ? (
             <VolumeX className="w-4 h-4 text-[#6B7280]" />

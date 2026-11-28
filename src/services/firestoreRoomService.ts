@@ -14,6 +14,8 @@ import {
 import type {
   ActiveGame,
   ParchisiDiceCount,
+  ParchisiMode,
+  ParchisiState,
   PeerMessage,
   RoomChatMessage,
   RoomRole,
@@ -49,6 +51,8 @@ export interface FirestoreRoomDoc {
   activeGame: ActiveGame;
   scores: Record<string, number>;
   diceCount: ParchisiDiceCount;
+  gameMode?: ParchisiMode;
+  gameState?: ParchisiState | null;
   offer?: SdpPayload | null;
   answer?: SdpPayload | null;
   webrtcGen: number;
@@ -93,6 +97,8 @@ export interface RoomStateSummary {
   status: FirestoreRoomDoc['status'];
   activeGame: ActiveGame;
   diceCount: ParchisiDiceCount;
+  gameMode: ParchisiMode;
+  gameState: ParchisiState | null;
   scores: Record<string, number>;
   hostHasAudio: boolean;
   guestHasAudio: boolean;
@@ -389,6 +395,8 @@ export class FirestoreRoomService {
       status: room.status,
       activeGame: room.activeGame === 'parcheesi' ? 'parcheesi' : null,
       diceCount: room.diceCount === 1 ? 1 : 2,
+      gameMode: room.gameMode === '4p' ? '4p' : '1v1',
+      gameState: room.gameState ?? null,
       scores: room.scores ?? {},
       hostHasAudio: Boolean(room.hostHasAudio),
       guestHasAudio: Boolean(room.guestHasAudio),
@@ -486,6 +494,8 @@ export class FirestoreRoomService {
         activeGame: null,
         scores: {},
         diceCount: diceCount === 1 ? 1 : 2,
+        gameMode: '1v1',
+        gameState: null,
         offer: null,
         answer: null,
         webrtcGen: 0,
@@ -637,16 +647,19 @@ export class FirestoreRoomService {
       const audioPatch =
         role === 'host'
           ? { hostHasAudio: hasAudio, hostMicMuted: micMuted, updatedAt: this.adapter.serverNow() }
-          : {
-              guestName: cleanName,
-              status: room.activeGame === 'parcheesi' ? 'playing' : 'connected',
-              guestHasAudio: hasAudio,
-              guestMicMuted: micMuted,
-              updatedAt: this.adapter.serverNow(),
-            };
-
-      await this.adapter.updateRoom(cleanCode, audioPatch).catch(() => {});
-      if (gen !== this.sessionGen) return false;
+          : room.guestName === cleanName
+            ? {
+                guestHasAudio: hasAudio,
+                guestMicMuted: micMuted,
+                updatedAt: this.adapter.serverNow(),
+              }
+            : {
+                guestName: cleanName,
+                status: room.activeGame === 'parcheesi' ? 'playing' : 'connected',
+                guestHasAudio: hasAudio,
+                guestMicMuted: micMuted,
+                updatedAt: this.adapter.serverNow(),
+              };
 
       const restoredRoom: FirestoreRoomDoc = {
         ...room,
@@ -668,6 +681,9 @@ export class FirestoreRoomService {
         role === 'host' && !restoredRoom.guestName ? 'waiting' : 'connected',
       );
       this.attachRoomListener(cleanCode, gen);
+
+      // Sync audio/presence fields in background without blocking instant UI recovery
+      void this.adapter.updateRoom(cleanCode, audioPatch).catch(() => {});
 
       // Re-establish audio-only WebRTC cleanly after refresh
       if (role === 'host' && restoredRoom.guestName) {
@@ -834,6 +850,12 @@ export class FirestoreRoomService {
 
         const payload = msgDoc.payload;
         if (payload && typeof payload === 'object' && 'type' in payload) {
+          if (payload.type === 'ICE_RESTART_REQ') {
+            if (this.role === 'host') {
+              void this.startHostWebRtcOffer(code, gen, true);
+            }
+            return;
+          }
           this.callbacks.onMessage(payload);
         }
       },
@@ -1111,6 +1133,9 @@ export class FirestoreRoomService {
     }
     if (this.role === 'host') {
       void this.startHostWebRtcOffer(code, gen, true);
+    } else if (this.role === 'guest') {
+      // Signal Host to publish a fresh ICE-restart SDP offer
+      this.sendEvent({ type: 'ICE_RESTART_REQ' });
     }
   }
 
@@ -1173,17 +1198,56 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Host-only: launches Parcheesi simultaneously on both Host & Guest via non-destructive `updateDoc`.
+   * Host-only: launches Parcheesi simultaneously on both Host & Guest via non-destructive `updateDoc`,
+   * freezing `diceCount`, `gameMode`, and persisting the initial authoritative `gameState`.
    */
-  public async startParcheesi(diceCount: ParchisiDiceCount): Promise<void> {
+  public async startParcheesi(
+    diceCount: ParchisiDiceCount,
+    gameMode: ParchisiMode = '1v1',
+    initialGameState: ParchisiState | null = null,
+  ): Promise<void> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
     const safeDice: ParchisiDiceCount = diceCount === 1 ? 1 : 2;
+    const safeMode: ParchisiMode = gameMode === '4p' ? '4p' : '1v1';
+    const cleanState = initialGameState ? stripUndefinedDeep(initialGameState) : null;
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        activeGame: 'parcheesi',
+        status: 'playing',
+        diceCount: safeDice,
+        gameMode: safeMode,
+        gameState: cleanState,
+      };
+    }
     await this.adapter.updateRoom(this.activeRoomCode, {
       activeGame: 'parcheesi',
       status: 'playing',
       diceCount: safeDice,
+      gameMode: safeMode,
+      gameState: cleanState,
       updatedAt: this.adapter.serverNow(),
     });
+  }
+
+  /**
+   * Host-only: persists authoritative Parcheesi `gameState` (and optional `scores`) onto `rooms/{code}`
+   * via non-destructive `updateDoc()`. Never mutates locked `diceCount` or `gameMode`.
+   */
+  public async updateGameState(
+    state: ParchisiState,
+    scores?: Record<string, number>,
+  ): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(state);
+    const patch: Record<string, unknown> = {
+      gameState: cleanState,
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (scores) {
+      patch.scores = scores;
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, patch);
   }
 
   /**
@@ -1192,22 +1256,49 @@ export class FirestoreRoomService {
   public async returnToRoomMenu(): Promise<void> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
     const hasGuest = Boolean(this.latestRoom?.guestName) || this.guestJoinedNotified;
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        activeGame: null,
+        gameState: null,
+        status: hasGuest ? 'connected' : 'waiting',
+      };
+    }
     await this.adapter.updateRoom(this.activeRoomCode, {
       activeGame: null,
+      gameState: null,
       status: hasGuest ? 'connected' : 'waiting',
       updatedAt: this.adapter.serverNow(),
     });
   }
 
   /**
-   * Host-only: updates Parcheesi 1-Dice / 2-Dice preference live in Firestore Room Menu & game.
+   * Host-only: updates Parcheesi 1-Dice / 2-Dice preference ONLY while in Room Menu (`activeGame === null`).
+   * Strictly ignored once a match has started (`activeGame === 'parcheesi'`).
    */
   public syncDiceCount(diceCount: ParchisiDiceCount): void {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (this.latestRoom?.activeGame === 'parcheesi') return;
     const safeDice: ParchisiDiceCount = diceCount === 1 ? 1 : 2;
     void this.adapter
       .updateRoom(this.activeRoomCode, {
         diceCount: safeDice,
+        updatedAt: this.adapter.serverNow(),
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Host-only: updates Parcheesi 1v1 / 4P mode preference ONLY while in Room Menu (`activeGame === null`).
+   * Strictly ignored once a match has started (`activeGame === 'parcheesi'`).
+   */
+  public syncGameMode(gameMode: ParchisiMode): void {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (this.latestRoom?.activeGame === 'parcheesi') return;
+    const safeMode: ParchisiMode = gameMode === '4p' ? '4p' : '1v1';
+    void this.adapter
+      .updateRoom(this.activeRoomCode, {
+        gameMode: safeMode,
         updatedAt: this.adapter.serverNow(),
       })
       .catch(() => {});
@@ -1233,19 +1324,11 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Sends an authoritative Parcheesi game event via `rooms/{code}/messages`.
+   * Sends a Parcheesi action / taunt / ICE-restart event via `rooms/{code}/messages`.
    */
   public sendEvent(msg: PeerMessage): void {
     if (!this.hasEnteredRoom || !this.activeRoomCode) return;
     const cleanPayload = stripUndefinedDeep(msg);
-
-    if (
-      this.role === 'host' &&
-      (cleanPayload.type === 'PARCHISI_CONFIG' || cleanPayload.type === 'PARCHISI_START') &&
-      (cleanPayload.diceCount === 1 || cleanPayload.diceCount === 2)
-    ) {
-      this.syncDiceCount(cleanPayload.diceCount);
-    }
 
     void this.adapter
       .addMessage(this.activeRoomCode, {
@@ -1287,6 +1370,7 @@ export class FirestoreRoomService {
         .updateRoom(prevCode, {
           status: 'closed',
           activeGame: null,
+          gameState: null,
           updatedAt: this.adapter.serverNow(),
         })
         .catch(() => {});

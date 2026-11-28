@@ -28,10 +28,14 @@ service cloud.firestore {
       return val == null || (val is string && val == 'parcheesi');
     }
 
+    function isValidGameMode(val) {
+      return val is string && val in ['1v1', '4p'];
+    }
+
     function isValidSdp(sdpObj, expectedType) {
       return sdpObj == null || (
         sdpObj is map &&
-        sdpObj.keys().hasAll(['type', 'sdp']) &&
+        sdpObj.size() == 2 &&
         sdpObj.keys().hasOnly(['type', 'sdp']) &&
         sdpObj.type is string &&
         sdpObj.type == expectedType &&
@@ -41,7 +45,99 @@ service cloud.firestore {
       );
     }
 
-    function isValidRoom(data) {
+    // Exact 23-key ParchisiState validation: size() == 23 + keys().hasOnly(23-key allowlist) guarantees all 23 required keys with zero shadow fields
+    function isValidGameState(gs, roomDiceCount) {
+      return gs == null || (
+        gs is map &&
+        gs.size() == 23 &&
+        gs.keys().hasOnly([
+          'matchId',
+          'stateVersion',
+          'phase',
+          'mode',
+          'diceCount',
+          'activeColors',
+          'turn',
+          'dice',
+          'usedDice',
+          'pendingBonuses',
+          'rollSeq',
+          'consecutiveDoubles',
+          'extraRollPending',
+          'mustBreakBlockade',
+          'lastMovedTokenId',
+          'tokens',
+          'lastMoveAnim',
+          'lastEventText',
+          'lastEventTone',
+          'winner',
+          'stats',
+          'turnStartedAt',
+          'stateSeq'
+        ]) &&
+        gs.matchId is string &&
+        gs.matchId.size() >= 1 &&
+        gs.matchId.size() <= 64 &&
+        gs.stateVersion is int &&
+        gs.stateVersion >= 0 &&
+        gs.stateVersion <= 100000 &&
+        gs.phase is string &&
+        gs.phase in ['READY', 'WAIT_ROLL', 'WAIT_MOVE', 'GAME_OVER'] &&
+        gs.mode is string &&
+        gs.mode in ['1v1', '4p'] &&
+        gs.diceCount is int &&
+        gs.diceCount in [1, 2] &&
+        gs.diceCount == roomDiceCount &&
+        gs.activeColors is list &&
+        gs.activeColors.size() >= 2 &&
+        gs.activeColors.size() <= 4 &&
+        gs.turn is string &&
+        gs.turn in ['red', 'green', 'yellow', 'blue'] &&
+        (gs.dice == null || (gs.dice is list && gs.dice.size() >= 1 && gs.dice.size() <= 2)) &&
+        gs.usedDice is list &&
+        gs.usedDice.size() >= 1 &&
+        gs.usedDice.size() <= 2 &&
+        gs.pendingBonuses is list &&
+        gs.pendingBonuses.size() <= 8 &&
+        gs.rollSeq is int &&
+        gs.rollSeq >= 0 &&
+        gs.rollSeq <= 100000 &&
+        gs.consecutiveDoubles is int &&
+        gs.consecutiveDoubles >= 0 &&
+        gs.consecutiveDoubles <= 10 &&
+        gs.extraRollPending is bool &&
+        gs.mustBreakBlockade is bool &&
+        gs.lastMovedTokenId is map &&
+        gs.lastMovedTokenId.size() == 4 &&
+        gs.tokens is map &&
+        gs.tokens.size() == 4 &&
+        (gs.lastMoveAnim == null || (gs.lastMoveAnim is map && gs.lastMoveAnim.size() <= 10)) &&
+        gs.lastEventText is string &&
+        gs.lastEventText.size() <= 160 &&
+        gs.lastEventTone is string &&
+        gs.lastEventTone in ['neutral', 'capture', 'bonus', 'safe', 'warning', 'win'] &&
+        (gs.winner == null || (gs.winner is string && gs.winner in ['red', 'green', 'yellow', 'blue'])) &&
+        gs.stats is map &&
+        gs.stats.size() == 4 &&
+        gs.turnStartedAt is int &&
+        gs.stateSeq is int &&
+        gs.stateSeq >= 0 &&
+        gs.stateSeq <= 100000
+      );
+    }
+
+    function isMonotonicGameState(prev, next) {
+      return next == null ||
+        prev == null ||
+        !(prev is map) ||
+        !(next is map) ||
+        !('matchId' in prev) ||
+        !('stateVersion' in prev) ||
+        next.matchId != prev.matchId ||
+        next.stateVersion >= prev.stateVersion;
+    }
+
+    function isValidRoomCore(data) {
       return data is map &&
         data.keys().hasAll([
           'hostName',
@@ -65,6 +161,8 @@ service cloud.firestore {
           'activeGame',
           'scores',
           'diceCount',
+          'gameMode',
+          'gameState',
           'offer',
           'answer',
           'webrtcGen',
@@ -87,6 +185,7 @@ service cloud.firestore {
         data.scores.size() <= 16 &&
         data.diceCount is int &&
         data.diceCount in [1, 2] &&
+        (!('gameMode' in data) || isValidGameMode(data.gameMode)) &&
         data.webrtcGen is int &&
         data.webrtcGen >= 0 &&
         data.webrtcGen <= 1000 &&
@@ -95,9 +194,151 @@ service cloud.firestore {
         data.hostMicMuted is bool &&
         data.guestMicMuted is bool &&
         data.createdAt is timestamp &&
-        data.updatedAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidRoom(data) {
+      return isValidRoomCore(data) &&
+        (!('gameState' in data) || isValidGameState(data.gameState, data.diceCount)) &&
         (!('offer' in data) || isValidSdp(data.offer, 'offer')) &&
         (!('answer' in data) || isValidSdp(data.answer, 'answer'));
+    }
+
+    // Evaluates all allowed room state transitions with a single Map.diff() call and targeted nested validation
+    function isValidRoomUpdate(prev, next) {
+      let changed = next.diff(prev).affectedKeys();
+      return isValidRoomCore(next) &&
+        prev.status != 'closed' &&
+        next.createdAt == prev.createdAt &&
+        next.hostName == prev.hostName &&
+        next.updatedAt == request.time &&
+        (!changed.hasAny(['gameState', 'diceCount']) || !('gameState' in next) || isValidGameState(next.gameState, next.diceCount)) &&
+        (!changed.hasAny(['offer']) || !('offer' in next) || isValidSdp(next.offer, 'offer')) &&
+        (!changed.hasAny(['answer']) || !('answer' in next) || isValidSdp(next.answer, 'answer')) && (
+          // Action 2C: Host commits authoritative Parcheesi gameState & scores while playing (diceCount & gameMode STRICTLY LOCKED)
+          (
+            prev.activeGame == 'parcheesi' &&
+            next.activeGame == 'parcheesi' &&
+            next.status == 'playing' &&
+            next.guestName == prev.guestName &&
+            next.diceCount == prev.diceCount &&
+            (!('gameMode' in prev) || !('gameMode' in next) || next.gameMode == prev.gameMode) &&
+            (!('gameState' in prev) || !('gameState' in next) || isMonotonicGameState(prev.gameState, next.gameState)) &&
+            changed.hasOnly([
+              'gameState',
+              'scores',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 1: Guest joins the room into Room Menu (or rejoins active game) without mutating activeGame or settings
+          (
+            next.status == (prev.activeGame == 'parcheesi' ? 'playing' : 'connected') &&
+            next.activeGame == prev.activeGame &&
+            next.guestName.size() >= 1 &&
+            changed.hasOnly([
+              'guestName',
+              'status',
+              'guestHasAudio',
+              'guestMicMuted',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2A: Host updates diceCount / gameMode / scores ONLY while in Room Menu (activeGame == null)
+          (
+            prev.activeGame == null &&
+            next.activeGame == null &&
+            next.status == prev.status &&
+            next.guestName == prev.guestName &&
+            changed.hasOnly([
+              'diceCount',
+              'gameMode',
+              'scores',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2B: Host launches Parcheesi from Room Menu (freezes diceCount & gameMode with initial gameState)
+          (
+            prev.activeGame == null &&
+            next.activeGame == 'parcheesi' &&
+            next.status == 'playing' &&
+            next.guestName == prev.guestName &&
+            changed.hasOnly([
+              'activeGame',
+              'status',
+              'diceCount',
+              'gameMode',
+              'gameState',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2D: Host returns both players from Parcheesi back to Room Menu (clears activeGame & gameState)
+          (
+            prev.activeGame == 'parcheesi' &&
+            next.activeGame == null &&
+            next.status in ['waiting', 'connected'] &&
+            next.guestName == prev.guestName &&
+            (!('gameState' in next) || next.gameState == null) &&
+            changed.hasOnly([
+              'activeGame',
+              'status',
+              'gameState',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 3: Host publishes or renegotiates audio-only WebRTC offer
+          (
+            next.status in ['connected', 'playing'] &&
+            next.guestName == prev.guestName &&
+            next.activeGame == prev.activeGame &&
+            next.webrtcGen >= prev.webrtcGen &&
+            changed.hasOnly([
+              'offer',
+              'answer',
+              'webrtcGen',
+              'hostHasAudio',
+              'hostMicMuted',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 4: Guest publishes audio-only WebRTC answer
+          (
+            next.status in ['connected', 'playing'] &&
+            next.guestName == prev.guestName &&
+            next.activeGame == prev.activeGame &&
+            next.webrtcGen == prev.webrtcGen &&
+            changed.hasOnly([
+              'answer',
+              'guestHasAudio',
+              'guestMicMuted',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 5: Update microphone / audio availability indicators
+          (
+            next.status == prev.status &&
+            next.guestName == prev.guestName &&
+            next.activeGame == prev.activeGame &&
+            changed.hasOnly([
+              'hostHasAudio',
+              'guestHasAudio',
+              'hostMicMuted',
+              'guestMicMuted',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 6: Close room cleanly (terminal state) on explicit Leave Room
+          (
+            next.status == 'closed' &&
+            next.activeGame == null &&
+            (!('gameState' in next) || next.gameState == null) &&
+            changed.hasOnly([
+              'status',
+              'activeGame',
+              'gameState',
+              'updatedAt'
+            ])
+          )
+        );
     }
 
     function isValidChatMessage(data) {
@@ -173,92 +414,13 @@ service cloud.firestore {
         incoming().webrtcGen == 0 &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
+        (!('gameState' in incoming()) || incoming().gameState == null) &&
         (!('offer' in incoming()) || incoming().offer == null) &&
         (!('answer' in incoming()) || incoming().answer == null);
 
-      // Action-based partial updates with strict validation blueprint & terminal state locking
+      // Action-based partial updates with single-diff evaluation, targeted nested validation, mid-game lock & terminal state locking
       allow update: if isValidRoomCode(code) &&
-        isValidRoom(incoming()) &&
-        existing().status != 'closed' &&
-        incoming().createdAt == existing().createdAt &&
-        incoming().hostName == existing().hostName &&
-        incoming().updatedAt == request.time && (
-          // Action 1: Guest joins the room into the Room Menu (or rejoins active game) without mutating activeGame
-          (
-            incoming().status == (existing().activeGame == 'parcheesi' ? 'playing' : 'connected') &&
-            incoming().activeGame == existing().activeGame &&
-            incoming().guestName.size() >= 1 &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'guestName',
-              'status',
-              'guestHasAudio',
-              'guestMicMuted',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2: Host launches Parcheesi, returns to Room Menu, toggles diceCount, or updates scores
-          (
-            incoming().guestName == existing().guestName &&
-            (
-              (incoming().activeGame == null && incoming().status in ['waiting', 'connected']) ||
-              (incoming().activeGame == 'parcheesi' && incoming().status == 'playing')
-            ) &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'activeGame',
-              'status',
-              'scores',
-              'diceCount',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 3: Host publishes or renegotiates audio-only WebRTC offer
-          (
-            incoming().status in ['connected', 'playing'] &&
-            incoming().guestName == existing().guestName &&
-            incoming().activeGame == existing().activeGame &&
-            incoming().webrtcGen >= existing().webrtcGen &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'offer',
-              'answer',
-              'webrtcGen',
-              'hostHasAudio',
-              'hostMicMuted',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 4: Guest publishes audio-only WebRTC answer
-          (
-            incoming().status in ['connected', 'playing'] &&
-            incoming().guestName == existing().guestName &&
-            incoming().activeGame == existing().activeGame &&
-            incoming().webrtcGen == existing().webrtcGen &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'answer',
-              'guestHasAudio',
-              'guestMicMuted',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 5: Update microphone / audio availability indicators
-          (
-            incoming().status == existing().status &&
-            incoming().guestName == existing().guestName &&
-            incoming().activeGame == existing().activeGame &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'hostHasAudio',
-              'guestHasAudio',
-              'hostMicMuted',
-              'guestMicMuted',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 6: Close room cleanly (terminal state) on explicit Leave Room
-          (
-            incoming().status == 'closed' &&
-            incoming().activeGame == null &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'activeGame', 'updatedAt'])
-          )
-        );
+        isValidRoomUpdate(existing(), incoming());
 
       allow delete: if false;
 

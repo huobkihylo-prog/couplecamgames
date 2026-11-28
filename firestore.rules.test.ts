@@ -4,10 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 /**
- * Security Rules Structural & Dirty Dozen Verification Suite.
+ * Security Rules Structural, Dirty Dozen & Mid-Game Lock Verification Suite.
  *
  * Mirrors every predicate in `/firestore.rules` and verifies both the raw rules file
- * invariants and all 12 adversarial payloads specified in `/security_spec.md`.
+ * invariants and all 14 adversarial payloads specified in `/security_spec.md`.
  */
 
 const RULES_PATH = path.resolve(process.cwd(), 'firestore.rules');
@@ -20,6 +20,8 @@ const VALID_ROOM_KEYS = new Set([
   'activeGame',
   'scores',
   'diceCount',
+  'gameMode',
+  'gameState',
   'offer',
   'answer',
   'webrtcGen',
@@ -47,12 +49,42 @@ const REQUIRED_ROOM_KEYS = [
   'updatedAt',
 ];
 
+const GAME_STATE_KEYS = [
+  'matchId',
+  'stateVersion',
+  'phase',
+  'mode',
+  'diceCount',
+  'activeColors',
+  'turn',
+  'dice',
+  'usedDice',
+  'pendingBonuses',
+  'rollSeq',
+  'consecutiveDoubles',
+  'extraRollPending',
+  'mustBreakBlockade',
+  'lastMovedTokenId',
+  'tokens',
+  'lastMoveAnim',
+  'lastEventText',
+  'lastEventTone',
+  'winner',
+  'stats',
+  'turnStartedAt',
+  'stateSeq',
+];
+
 function isValidRoomCode(code: unknown): boolean {
   return typeof code === 'string' && code.length === 4 && /^[A-Z0-9]{4}$/.test(code);
 }
 
 function isValidActiveGame(val: unknown): boolean {
   return val === null || val === 'parcheesi';
+}
+
+function isValidGameMode(val: unknown): boolean {
+  return val === '1v1' || val === '4p';
 }
 
 function isValidSdp(sdpObj: unknown, expectedType: 'offer' | 'answer'): boolean {
@@ -67,6 +99,45 @@ function isValidSdp(sdpObj: unknown, expectedType: 'offer' | 'answer'): boolean 
     rec.sdp.length >= 1 &&
     rec.sdp.length <= 20000
   );
+}
+
+function isValidGameState(gs: unknown, roomDiceCount: unknown): boolean {
+  if (gs === null) return true;
+  if (!gs || typeof gs !== 'object' || Array.isArray(gs)) return false;
+  const rec = gs as Record<string, unknown>;
+  const keys = Object.keys(rec);
+  if (!GAME_STATE_KEYS.every((k) => keys.includes(k))) return false;
+  if (!keys.every((k) => GAME_STATE_KEYS.includes(k))) return false;
+  if (typeof rec.matchId !== 'string' || rec.matchId.length < 1 || rec.matchId.length > 64) return false;
+  if (typeof rec.stateVersion !== 'number' || !Number.isInteger(rec.stateVersion) || rec.stateVersion < 0 || rec.stateVersion > 100000) return false;
+  if (rec.phase !== 'READY' && rec.phase !== 'WAIT_ROLL' && rec.phase !== 'WAIT_MOVE' && rec.phase !== 'GAME_OVER') return false;
+  if (rec.mode !== '1v1' && rec.mode !== '4p') return false;
+  if ((rec.diceCount !== 1 && rec.diceCount !== 2) || rec.diceCount !== roomDiceCount) return false;
+  if (!Array.isArray(rec.activeColors) || rec.activeColors.length < 2 || rec.activeColors.length > 4) return false;
+  if (rec.turn !== 'red' && rec.turn !== 'green' && rec.turn !== 'yellow' && rec.turn !== 'blue') return false;
+  if (rec.dice !== null && (!Array.isArray(rec.dice) || rec.dice.length < 1 || rec.dice.length > 2)) return false;
+  if (!Array.isArray(rec.usedDice) || rec.usedDice.length < 1 || rec.usedDice.length > 2) return false;
+  if (!Array.isArray(rec.pendingBonuses) || rec.pendingBonuses.length > 8) return false;
+  if (typeof rec.rollSeq !== 'number' || !Number.isInteger(rec.rollSeq) || rec.rollSeq < 0) return false;
+  if (typeof rec.consecutiveDoubles !== 'number' || !Number.isInteger(rec.consecutiveDoubles) || rec.consecutiveDoubles < 0 || rec.consecutiveDoubles > 10) return false;
+  if (typeof rec.extraRollPending !== 'boolean' || typeof rec.mustBreakBlockade !== 'boolean') return false;
+  if (!rec.lastMovedTokenId || typeof rec.lastMovedTokenId !== 'object' || Object.keys(rec.lastMovedTokenId).length !== 4) return false;
+  if (!rec.tokens || typeof rec.tokens !== 'object' || Object.keys(rec.tokens).length !== 4) return false;
+  if (rec.lastMoveAnim !== null && (typeof rec.lastMoveAnim !== 'object' || Object.keys(rec.lastMoveAnim as Record<string, unknown>).length > 10)) return false;
+  if (typeof rec.lastEventText !== 'string' || rec.lastEventText.length > 160) return false;
+  if (!['neutral', 'capture', 'bonus', 'safe', 'warning', 'win'].includes(String(rec.lastEventTone))) return false;
+  if (rec.winner !== null && !['red', 'green', 'yellow', 'blue'].includes(String(rec.winner))) return false;
+  if (!rec.stats || typeof rec.stats !== 'object' || Object.keys(rec.stats).length !== 4) return false;
+  if (typeof rec.turnStartedAt !== 'number' || !Number.isInteger(rec.turnStartedAt)) return false;
+  if (typeof rec.stateSeq !== 'number' || !Number.isInteger(rec.stateSeq) || rec.stateSeq < 0) return false;
+  return true;
+}
+
+function isMonotonicGameState(prev: unknown, next: unknown): boolean {
+  if (next === null || prev === null || prev === undefined) return true;
+  const p = prev as Record<string, unknown>;
+  const n = next as Record<string, unknown>;
+  return n.matchId !== p.matchId || (n.stateVersion as number) >= (p.stateVersion as number);
 }
 
 function isValidRoom(data: Record<string, unknown>): boolean {
@@ -88,6 +159,8 @@ function isValidRoom(data: Record<string, unknown>): boolean {
     return false;
   }
   if (data.diceCount !== 1 && data.diceCount !== 2) return false;
+  if ('gameMode' in data && !isValidGameMode(data.gameMode)) return false;
+  if ('gameState' in data && !isValidGameState(data.gameState, data.diceCount)) return false;
   if (typeof data.webrtcGen !== 'number' || !Number.isInteger(data.webrtcGen) || data.webrtcGen < 0 || data.webrtcGen > 1000) {
     return false;
   }
@@ -115,6 +188,7 @@ function canCreateRoom(code: string, incoming: Record<string, unknown>, requestT
     incoming.webrtcGen === 0 &&
     incoming.createdAt === requestTime &&
     incoming.updatedAt === requestTime &&
+    (!('gameState' in incoming) || incoming.gameState === null) &&
     (!('offer' in incoming) || incoming.offer === null) &&
     (!('answer' in incoming) || incoming.answer === null)
   );
@@ -148,11 +222,36 @@ function canUpdateRoom(
     incoming.guestName.length >= 1 &&
     onlyIn(['guestName', 'status', 'guestHasAudio', 'guestMicMuted', 'updatedAt']);
 
-  const action2 =
+  const action2A =
+    existing.activeGame === null &&
+    incoming.activeGame === null &&
+    incoming.status === existing.status &&
     incoming.guestName === existing.guestName &&
-    ((incoming.activeGame === null && (incoming.status === 'waiting' || incoming.status === 'connected')) ||
-      (incoming.activeGame === 'parcheesi' && incoming.status === 'playing')) &&
-    onlyIn(['activeGame', 'status', 'scores', 'diceCount', 'updatedAt']);
+    onlyIn(['diceCount', 'gameMode', 'scores', 'updatedAt']);
+
+  const action2B =
+    existing.activeGame === null &&
+    incoming.activeGame === 'parcheesi' &&
+    incoming.status === 'playing' &&
+    incoming.guestName === existing.guestName &&
+    onlyIn(['activeGame', 'status', 'diceCount', 'gameMode', 'gameState', 'updatedAt']);
+
+  const action2C =
+    existing.activeGame === 'parcheesi' &&
+    incoming.activeGame === 'parcheesi' &&
+    incoming.status === 'playing' &&
+    incoming.guestName === existing.guestName &&
+    incoming.diceCount === existing.diceCount &&
+    (!('gameState' in existing) || !('gameState' in incoming) || isMonotonicGameState(existing.gameState, incoming.gameState)) &&
+    onlyIn(['gameState', 'scores', 'updatedAt']);
+
+  const action2D =
+    existing.activeGame === 'parcheesi' &&
+    incoming.activeGame === null &&
+    (incoming.status === 'waiting' || incoming.status === 'connected') &&
+    incoming.guestName === existing.guestName &&
+    (!('gameState' in incoming) || incoming.gameState === null) &&
+    onlyIn(['activeGame', 'status', 'gameState', 'updatedAt']);
 
   const action3 =
     (incoming.status === 'connected' || incoming.status === 'playing') &&
@@ -177,9 +276,44 @@ function canUpdateRoom(
   const action6 =
     incoming.status === 'closed' &&
     incoming.activeGame === null &&
-    onlyIn(['status', 'activeGame', 'updatedAt']);
+    (!('gameState' in incoming) || incoming.gameState === null) &&
+    onlyIn(['status', 'activeGame', 'gameState', 'updatedAt']);
 
-  return action1 || action2 || action3 || action4 || action5 || action6;
+  return action1 || action2A || action2B || action2C || action2D || action3 || action4 || action5 || action6;
+}
+
+function makeSampleGameState(overrides?: Partial<Record<string, unknown>>): Record<string, unknown> {
+  return {
+    matchId: 'match-1',
+    stateVersion: 1,
+    phase: 'WAIT_ROLL',
+    mode: '1v1',
+    diceCount: 1,
+    activeColors: ['red', 'yellow'],
+    turn: 'red',
+    dice: null,
+    usedDice: [false],
+    pendingBonuses: [],
+    rollSeq: 0,
+    consecutiveDoubles: 0,
+    extraRollPending: false,
+    mustBreakBlockade: false,
+    lastMovedTokenId: { red: null, green: null, yellow: null, blue: null },
+    tokens: { red: [], green: [], yellow: [], blue: [] },
+    lastMoveAnim: null,
+    lastEventText: 'Red starts!',
+    lastEventTone: 'neutral',
+    winner: null,
+    stats: {
+      red: { captures: 0, doublesRolled: 0, homeEntries: 0 },
+      green: { captures: 0, doublesRolled: 0, homeEntries: 0 },
+      yellow: { captures: 0, doublesRolled: 0, homeEntries: 0 },
+      blue: { captures: 0, doublesRolled: 0, homeEntries: 0 },
+    },
+    turnStartedAt: 1_700_000_000_000,
+    stateSeq: 1,
+    ...overrides,
+  };
 }
 
 function canCreateChatMessage(
@@ -220,17 +354,19 @@ function canCreateCandidate(
   return Object.keys(cand).every((k) => candAllowed.includes(k));
 }
 
-test('firestore.rules enforces default-deny, anti-enumeration, Master Gate, and append-only subcollections', () => {
+test('firestore.rules enforces default-deny, anti-enumeration, Master Gate, mid-game lock, and append-only subcollections', () => {
   assert.match(RULES_SRC, /match \/\{document=\*\*\}\s*\{\s*allow read, write: if false;/);
   assert.match(RULES_SRC, /match \/rooms\/\{code\}[\s\S]*?allow list: if false;/);
   assert.match(RULES_SRC, /allow delete: if false;/);
+  assert.match(RULES_SRC, /function isValidGameState\(gs, roomDiceCount\)/);
+  assert.match(RULES_SRC, /function isMonotonicGameState\(prev, next\)/);
   assert.match(RULES_SRC, /function roomExistsAndActive\(code\)/);
   assert.match(RULES_SRC, /match \/chat\/\{chatId\}[\s\S]*?roomExistsAndActive\(code\)[\s\S]*?allow update, delete: if false;/);
   assert.match(RULES_SRC, /match \/messages\/\{messageId\}[\s\S]*?roomExistsAndActive\(code\)[\s\S]*?allow update, delete: if false;/);
   assert.match(RULES_SRC, /match \/candidates\/\{candidateId\}[\s\S]*?roomExistsAndActive\(code\)[\s\S]*?allow update, delete: if false;/);
 });
 
-test('Dirty Dozen adversarial payloads are all denied while valid Room Menu -> Parcheesi lifecycle succeeds', () => {
+test('Dirty Dozen + mid-game lock adversarial payloads are denied while valid Room Menu -> Parcheesi lifecycle succeeds', () => {
   const t0 = 1_700_000_000_000;
   const t1 = t0 + 1000;
   const validInitialRoom: Record<string, unknown> = {
@@ -240,6 +376,8 @@ test('Dirty Dozen adversarial payloads are all denied while valid Room Menu -> P
     activeGame: null,
     scores: {},
     diceCount: 2,
+    gameMode: '1v1',
+    gameState: null,
     offer: null,
     answer: null,
     webrtcGen: 0,
@@ -292,24 +430,78 @@ test('Dirty Dozen adversarial payloads are all denied while valid Room Menu -> P
     false,
   );
 
-  // Happy path Host launches Parcheesi from Room Menu
-  const playingRoom = {
+  // Happy path Host toggles diceCount in Room Menu (activeGame == null)
+  const menuDice1Room = {
     ...joinedRoom,
+    diceCount: 1,
+    updatedAt: t1 + 25,
+  };
+  assert.equal(canUpdateRoom('A7K4', joinedRoom, menuDice1Room, t1 + 25), true);
+
+  // Happy path Host launches Parcheesi from Room Menu with locked 1-die gameState
+  const gs1 = makeSampleGameState({ matchId: 'match-1', stateVersion: 1, diceCount: 1 });
+  const playingRoom = {
+    ...menuDice1Room,
     activeGame: 'parcheesi',
     status: 'playing',
     diceCount: 1,
+    gameState: gs1,
     updatedAt: t1 + 50,
   };
-  assert.equal(canUpdateRoom('A7K4', joinedRoom, playingRoom, t1 + 50), true);
+  assert.equal(canUpdateRoom('A7K4', menuDice1Room, playingRoom, t1 + 50), true);
 
-  // Happy path Host returns to Room Menu without leaving room
-  const returnedToMenu = {
+  // Happy path Host commits next authoritative stateVersion (v2) during active Parcheesi
+  const gs2 = makeSampleGameState({ matchId: 'match-1', stateVersion: 2, diceCount: 1, rollSeq: 1, stateSeq: 2 });
+  const playingRoomV2 = {
     ...playingRoom,
+    gameState: gs2,
+    updatedAt: t1 + 60,
+  };
+  assert.equal(canUpdateRoom('A7K4', playingRoom, playingRoomV2, t1 + 60), true);
+
+  // Attack 13: Mid-Game diceCount Mutation while activeGame == 'parcheesi' -> DENIED!
+  assert.equal(
+    canUpdateRoom(
+      'A7K4',
+      playingRoomV2,
+      { ...playingRoomV2, diceCount: 2, gameState: makeSampleGameState({ matchId: 'match-1', stateVersion: 3, diceCount: 2 }), updatedAt: t1 + 65 },
+      t1 + 65,
+    ),
+    false,
+  );
+
+  // Attack 14: Stale stateVersion Regression within same matchId -> DENIED!
+  assert.equal(
+    canUpdateRoom(
+      'A7K4',
+      playingRoomV2,
+      { ...playingRoomV2, gameState: gs1, updatedAt: t1 + 70 },
+      t1 + 70,
+    ),
+    false,
+  );
+
+  // Happy path Play Again keeps locked diceCount with a brand-new matchId (stateVersion resets to 1)
+  const gsRematch = makeSampleGameState({ matchId: 'match-2', stateVersion: 1, diceCount: 1 });
+  assert.equal(
+    canUpdateRoom(
+      'A7K4',
+      playingRoomV2,
+      { ...playingRoomV2, gameState: gsRematch, scores: { red: 1 }, updatedAt: t1 + 75 },
+      t1 + 75,
+    ),
+    true,
+  );
+
+  // Happy path Host returns to Room Menu without leaving room (clears gameState)
+  const returnedToMenu = {
+    ...playingRoomV2,
     activeGame: null,
     status: 'connected',
+    gameState: null,
     updatedAt: t1 + 80,
   };
-  assert.equal(canUpdateRoom('A7K4', playingRoom, returnedToMenu, t1 + 80), true);
+  assert.equal(canUpdateRoom('A7K4', playingRoomV2, returnedToMenu, t1 + 80), true);
 
   // Attack 6: Immutable createdAt / hostName Tampering
   assert.equal(
@@ -322,7 +514,7 @@ test('Dirty Dozen adversarial payloads are all denied while valid Room Menu -> P
   );
 
   // Attack 7: Post-Close Terminal Mutation
-  const closedRoom = { ...joinedRoom, status: 'closed', activeGame: null, updatedAt: t1 + 200 };
+  const closedRoom = { ...joinedRoom, status: 'closed', activeGame: null, gameState: null, updatedAt: t1 + 200 };
   assert.equal(canUpdateRoom('A7K4', joinedRoom, closedRoom, t1 + 200), true);
   assert.equal(
     canUpdateRoom('A7K4', closedRoom, { ...closedRoom, status: 'connected', updatedAt: t1 + 300 }, t1 + 300),

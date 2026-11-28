@@ -67,12 +67,20 @@ function allSpentDice(diceCount: ParchisiDiceCount): boolean[] {
   return diceCount === 1 ? [true] : [true, true];
 }
 
+function generateMatchId(nowMs: number): string {
+  return `m-${Math.floor(nowMs)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export function createInitialParchisiState(
   mode: ParchisiMode = '1v1',
   nowMs = Date.now(),
   diceCount: ParchisiDiceCount = 2,
+  matchId?: string,
 ): ParchisiState {
+  const safeNow = Math.floor(nowMs);
   return {
+    matchId: matchId || generateMatchId(safeNow),
+    stateVersion: 0,
     phase: 'READY',
     mode,
     diceCount,
@@ -92,7 +100,7 @@ export function createInitialParchisiState(
     lastEventTone: 'neutral',
     winner: null,
     stats: createEmptyStats(),
-    turnStartedAt: nowMs,
+    turnStartedAt: safeNow,
     stateSeq: 0,
   };
 }
@@ -101,14 +109,40 @@ export function startParchisiMatch(
   mode: ParchisiMode,
   nowMs = Date.now(),
   diceCount: ParchisiDiceCount = 2,
+  matchId?: string,
 ): ParchisiState {
-  const base = createInitialParchisiState(mode, nowMs, diceCount);
+  const base = createInitialParchisiState(mode, nowMs, diceCount, matchId);
   return {
     ...base,
     phase: 'WAIT_ROLL',
     lastEventText: diceCount === 1 ? 'Red starts! Roll the die.' : 'Red starts! Roll both dice.',
+    stateVersion: 1,
     stateSeq: 1,
   };
+}
+
+/**
+ * Monotonic stateVersion guard against delayed Firestore snapshots or out-of-order messages.
+ * Also enforces locked diceCount within an active match so settings never drift mid-game.
+ */
+export function shouldAcceptIncomingParchisiState(
+  local: ParchisiState | null,
+  incoming: ParchisiState | null | undefined,
+): boolean {
+  if (!incoming || typeof incoming !== 'object') return false;
+  if (!local) return true;
+  if (incoming.matchId !== local.matchId) {
+    // New match / rematch / first authoritative sync from Host replaces local placeholder
+    return true;
+  }
+  if (local.phase !== 'READY' && incoming.diceCount !== local.diceCount) {
+    // Reject any mid-game diceCount mutation within the same match
+    return false;
+  }
+  const localVer = typeof local.stateVersion === 'number' ? local.stateVersion : local.stateSeq;
+  const incomingVer =
+    typeof incoming.stateVersion === 'number' ? incoming.stateVersion : incoming.stateSeq;
+  return incomingVer > localVer;
 }
 
 /** Collect all tokens sitting on a specific outer board square (1..68). */
@@ -668,6 +702,9 @@ export function rollParchisiDice(
     blue: { ...state.stats.blue },
   };
 
+  const safeNow = Math.floor(nowMs);
+  const nextVer = Math.max(state.stateVersion ?? state.stateSeq, state.stateSeq) + 1;
+
   // --- 1-Die Mode ---
   if (state.diceCount === 1) {
     const d1 =
@@ -697,8 +734,9 @@ export function rollParchisiDice(
         lastMoveAnim: null,
         lastEventText: `3 sixes in a row! ${colorLabel}'s turn forfeited.`,
         lastEventTone: 'warning',
-        turnStartedAt: nowMs,
-        stateSeq: state.stateSeq + 1,
+        turnStartedAt: safeNow,
+        stateVersion: nextVer,
+        stateSeq: nextVer,
       };
     }
 
@@ -718,8 +756,9 @@ export function rollParchisiDice(
         ? `${colorLabel} rolled 6! Bonus roll earned.`
         : `${colorLabel} rolled ${d1}.`,
       lastEventTone: isSix ? 'bonus' : 'neutral',
-      turnStartedAt: nowMs,
-      stateSeq: state.stateSeq + 1,
+      turnStartedAt: safeNow,
+      stateVersion: nextVer,
+      stateSeq: nextVer,
     };
   }
 
@@ -769,8 +808,9 @@ export function rollParchisiDice(
       lastMoveAnim: null,
       lastEventText: penaltyText,
       lastEventTone: 'warning',
-      turnStartedAt: nowMs,
-      stateSeq: state.stateSeq + 1,
+      turnStartedAt: safeNow,
+      stateVersion: nextVer,
+      stateSeq: nextVer,
     };
   }
 
@@ -793,8 +833,9 @@ export function rollParchisiDice(
     lastMoveAnim: null,
     lastEventText: rolledText,
     lastEventTone: isDoubles ? 'bonus' : 'neutral',
-    turnStartedAt: nowMs,
-    stateSeq: state.stateSeq + 1,
+    turnStartedAt: safeNow,
+    stateVersion: nextVer,
+    stateSeq: nextVer,
   };
 }
 
@@ -878,6 +919,9 @@ export function applyParchisiMove(
     landedSafe: move.landsOnSafe,
   };
 
+  const safeNow = Math.floor(nowMs);
+  const nextVer = Math.max(state.stateVersion ?? state.stateSeq, state.stateSeq) + 1;
+
   // Victory check: all 4 tokens in Center Triangle Goal (71)
   const allHome = nextTokens[color].every((t) => t.progress >= PARCHISI_HOME_PROGRESS);
   if (allHome) {
@@ -894,8 +938,9 @@ export function applyParchisiMove(
       lastEventTone: 'win',
       winner: color,
       stats: nextStats,
-      turnStartedAt: nowMs,
-      stateSeq: state.stateSeq + 1,
+      turnStartedAt: safeNow,
+      stateVersion: nextVer,
+      stateSeq: nextVer,
     };
   }
 
@@ -932,8 +977,9 @@ export function applyParchisiMove(
       lastEventText: eventText,
       lastEventTone: eventTone,
       stats: nextStats,
-      turnStartedAt: nowMs,
-      stateSeq: state.stateSeq + 1,
+      turnStartedAt: safeNow,
+      stateVersion: nextVer,
+      stateSeq: nextVer,
     };
   }
 
@@ -951,8 +997,9 @@ export function applyParchisiMove(
       lastEventText: eventText,
       lastEventTone: eventTone,
       stats: nextStats,
-      turnStartedAt: nowMs,
-      stateSeq: state.stateSeq + 1,
+      turnStartedAt: safeNow,
+      stateVersion: nextVer,
+      stateSeq: nextVer,
     };
   }
 
@@ -975,8 +1022,9 @@ export function applyParchisiMove(
           : `${colorLabel} gets an extra roll for doubles!`,
       lastEventTone: 'bonus',
       stats: nextStats,
-      turnStartedAt: nowMs,
-      stateSeq: state.stateSeq + 1,
+      turnStartedAt: safeNow,
+      stateVersion: nextVer,
+      stateSeq: nextVer,
     };
   }
 
@@ -997,20 +1045,23 @@ export function applyParchisiMove(
     lastEventText: `${COLOR_PALETTE[nextTurn].label}'s turn.`,
     lastEventTone: eventTone,
     stats: nextStats,
-    turnStartedAt: nowMs,
-    stateSeq: state.stateSeq + 1,
+    turnStartedAt: safeNow,
+    stateVersion: nextVer,
+    stateSeq: nextVer,
   };
 }
 
 /**
  * Called automatically when `getLegalParchisiMoves(state).length === 0` during `WAIT_MOVE`.
- * Drops an unplayable +20/+10 bonus smoothly, or advances turn / grants doubles extra roll.
+ * Drops an unplayable +20/+10 bonus smoothly, discards unplayable remaining die, or advances turn / grants doubles extra roll.
  */
 export function passParchisiTurnOrBonus(
   state: ParchisiState,
   nowMs = Date.now(),
 ): ParchisiState {
   if (state.phase !== 'WAIT_MOVE') return state;
+  const safeNow = Math.floor(nowMs);
+  const nextVer = Math.max(state.stateVersion ?? state.stateSeq, state.stateSeq) + 1;
 
   // If a +20/+10 bonus had no legal moves, drop it and continue remaining bonuses or remaining dice
   if (state.pendingBonuses.length > 0) {
@@ -1025,8 +1076,9 @@ export function passParchisiTurnOrBonus(
         pendingBonuses: remainingBonuses,
         lastEventText: `No legal move for +${dropped} bonus — continuing turn.`,
         lastEventTone: 'neutral',
-        turnStartedAt: nowMs,
-        stateSeq: state.stateSeq + 1,
+        turnStartedAt: safeNow,
+        stateVersion: nextVer,
+        stateSeq: nextVer,
       };
     }
 
@@ -1045,8 +1097,9 @@ export function passParchisiTurnOrBonus(
             ? `No legal move for +${dropped} bonus — bonus roll for 6!`
             : `No legal move for +${dropped} bonus — roll doubles bonus!`,
         lastEventTone: 'bonus',
-        turnStartedAt: nowMs,
-        stateSeq: state.stateSeq + 1,
+        turnStartedAt: safeNow,
+        stateVersion: nextVer,
+        stateSeq: nextVer,
       };
     }
 
@@ -1063,12 +1116,13 @@ export function passParchisiTurnOrBonus(
       mustBreakBlockade: false,
       lastEventText: `No legal move for +${dropped} bonus — ${COLOR_PALETTE[nextTurn].label}'s turn.`,
       lastEventTone: 'neutral',
-      turnStartedAt: nowMs,
-      stateSeq: state.stateSeq + 1,
+      turnStartedAt: safeNow,
+      stateVersion: nextVer,
+      stateSeq: nextVer,
     };
   }
 
-  // In 1-Die mode, if no pawn can play the rolled die value (or 3 consecutive sixes forfeited), advance to next player
+  // In 2-Dice mode with doubles, if remaining die has 0 legal moves, discard it and grant the doubles extra roll
   if (state.diceCount === 2 && state.extraRollPending) {
     return {
       ...state,
@@ -1080,8 +1134,9 @@ export function passParchisiTurnOrBonus(
       mustBreakBlockade: false,
       lastEventText: `No legal moves — extra roll for doubles!`,
       lastEventTone: 'bonus',
-      turnStartedAt: nowMs,
-      stateSeq: state.stateSeq + 1,
+      turnStartedAt: safeNow,
+      stateVersion: nextVer,
+      stateSeq: nextVer,
     };
   }
 
@@ -1098,8 +1153,9 @@ export function passParchisiTurnOrBonus(
     mustBreakBlockade: false,
     lastEventText: `${COLOR_PALETTE[nextTurn].label}'s turn.`,
     lastEventTone: 'neutral',
-    turnStartedAt: nowMs,
-    stateSeq: state.stateSeq + 1,
+    turnStartedAt: safeNow,
+    stateVersion: nextVer,
+    stateSeq: nextVer,
   };
 }
 
@@ -1186,60 +1242,4 @@ export function chooseAiParchisiMove(state: ParchisiState): ParchisiMoveOption |
   }
 
   return best;
-}
-
-// --- Hand-Shake Dice Roll Detector (for optional MediaPipe HandLandmarker toggle) ---
-
-export interface HandShakeDetectorState {
-  lastX: number;
-  lastY: number;
-  initialized: boolean;
-  energy: number;
-  lastTriggerMs: number;
-}
-
-export function createHandShakeState(): HandShakeDetectorState {
-  return {
-    lastX: 0.5,
-    lastY: 0.5,
-    initialized: false,
-    energy: 0,
-    lastTriggerMs: 0,
-  };
-}
-
-export function stepHandShakeDetector(
-  detector: HandShakeDetectorState,
-  handDetected: boolean,
-  x: number,
-  y: number,
-  nowMs: number,
-): { triggered: boolean; intensity: number } {
-  if (!handDetected) {
-    detector.initialized = false;
-    detector.energy *= 0.8;
-    return { triggered: false, intensity: Math.min(1, detector.energy) };
-  }
-
-  if (!detector.initialized) {
-    detector.initialized = true;
-    detector.lastX = x;
-    detector.lastY = y;
-    return { triggered: false, intensity: Math.min(1, detector.energy) };
-  }
-
-  const speed = Math.hypot(x - detector.lastX, y - detector.lastY);
-  detector.lastX = x;
-  detector.lastY = y;
-
-  detector.energy = Math.min(1.4, detector.energy * 0.82 + speed * 4.5);
-
-  const canTrigger = nowMs - detector.lastTriggerMs > 1600;
-  if (canTrigger && detector.energy >= 0.92) {
-    detector.lastTriggerMs = nowMs;
-    detector.energy = 0;
-    return { triggered: true, intensity: 1 };
-  }
-
-  return { triggered: false, intensity: Math.min(1, detector.energy / 0.92) };
 }

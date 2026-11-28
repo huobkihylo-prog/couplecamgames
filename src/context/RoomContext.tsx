@@ -15,12 +15,15 @@ import type {
   FloatingQuickReaction,
   MicAccessStatus,
   ParchisiDiceCount,
+  ParchisiMode,
+  ParchisiState,
   PeerMessage,
   QuickReactionEmoji,
   RoomChatMessage,
   RoomRole,
 } from '../types/duoplay';
 import { FirestoreRoomService } from '../services/firestoreRoomService';
+import { startParchisiMatch } from '../game/parchisiLogic';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
   clearPersistedRoomSession,
@@ -51,6 +54,8 @@ export interface RoomContextValue {
   partnerName: string;
   activeGame: ActiveGame;
   diceCount: ParchisiDiceCount;
+  gameMode: ParchisiMode;
+  roomGameState: ParchisiState | null;
   parcheesiWins: number;
   recordParchisiVictory: () => void;
 
@@ -60,6 +65,8 @@ export interface RoomContextValue {
   micMuted: boolean;
   micStatus: MicAccessStatus;
   micHint: string | null;
+  audioAutoplayBlocked: boolean;
+  unlockRemoteAudio: () => Promise<void>;
   hostHasAudio: boolean;
   guestHasAudio: boolean;
   hostMicMuted: boolean;
@@ -85,6 +92,8 @@ export interface RoomContextValue {
   startParcheesi: () => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
+  setGameMode: (mode: ParchisiMode) => void;
+  commitRoomGameState: (state: ParchisiState, scores?: Record<string, number>) => Promise<void>;
   requestLocalAudio: () => Promise<MediaStream | null>;
   toggleMic: () => void;
 
@@ -174,6 +183,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [guestName, setGuestName] = useState<string>('');
   const [activeGame, setActiveGame] = useState<ActiveGame>(null);
   const [diceCount, setDiceCountState] = useState<ParchisiDiceCount>(2);
+  const [gameMode, setGameModeState] = useState<ParchisiMode>('1v1');
+  const [roomGameState, setRoomGameState] = useState<ParchisiState | null>(null);
   const [parcheesiWins, setParcheesiWins] = useState<number>(0);
 
   // Audio-only voice state
@@ -182,6 +193,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [micMuted, setMicMuted] = useState<boolean>(false);
   const [micStatus, setMicStatus] = useState<MicAccessStatus>('idle');
   const [micHint, setMicHint] = useState<string | null>(null);
+  const [audioAutoplayBlocked, setAudioAutoplayBlocked] = useState<boolean>(false);
   const [hostHasAudio, setHostHasAudio] = useState<boolean>(false);
   const [guestHasAudio, setGuestHasAudio] = useState<boolean>(false);
   const [hostMicMuted, setHostMicMuted] = useState<boolean>(false);
@@ -206,6 +218,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   micMutedRef.current = micMuted;
   const diceCountRef = useRef<ParchisiDiceCount>(diceCount);
   diceCountRef.current = diceCount;
+  const gameModeRef = useRef<ParchisiMode>(gameMode);
+  gameModeRef.current = gameMode;
   const chatOpenRef = useRef<boolean>(chatOpen);
   chatOpenRef.current = chatOpen;
   const activeGameRef = useRef<ActiveGame>(activeGame);
@@ -241,6 +255,20 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const unlockRemoteAudio = useCallback(async (): Promise<void> => {
+    const audioEl = remoteAudioRef.current;
+    if (!audioEl || !audioEl.srcObject) {
+      setAudioAutoplayBlocked(false);
+      return;
+    }
+    try {
+      await audioEl.play();
+      setAudioAutoplayBlocked(false);
+    } catch {
+      setAudioAutoplayBlocked(true);
+    }
+  }, []);
+
   // Keep the single persistent root <audio> element attached to remoteStream across ALL screens
   useEffect(() => {
     const audioEl = remoteAudioRef.current;
@@ -249,11 +277,18 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       if (audioEl.srcObject !== remoteStream) {
         audioEl.srcObject = remoteStream;
       }
-      audioEl.play().catch(() => {
-        // Mobile autoplay resumes automatically on next tap
-      });
+      audioEl
+        .play()
+        .then(() => {
+          setAudioAutoplayBlocked(false);
+        })
+        .catch(() => {
+          // iOS Safari / Android Chrome autoplay policy blocked remote audio until explicit user tap
+          setAudioAutoplayBlocked(true);
+        });
     } else {
       audioEl.srcObject = null;
+      setAudioAutoplayBlocked(false);
     }
   }, [remoteStream]);
 
@@ -263,7 +298,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     const unlock = () => {
       const el = remoteAudioRef.current;
       if (el && el.srcObject && el.paused) {
-        el.play().catch(() => {});
+        el.play()
+          .then(() => setAudioAutoplayBlocked(false))
+          .catch(() => {});
       }
     };
     window.addEventListener('pointerdown', unlock, { passive: true });
@@ -302,7 +339,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             }
             setConnectionMode('idle');
             setActiveGame(null);
+            setRoomGameState(null);
             setRemoteStream(null);
+            setAudioAutoplayBlocked(false);
             setGuestName('');
             setChatMessages([]);
             setUnreadChatCount(0);
@@ -317,6 +356,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setGuestName(summary.guestName);
           setActiveGame(summary.activeGame);
           setDiceCountState(summary.diceCount);
+          setGameModeState(summary.gameMode);
+          setRoomGameState(summary.gameState);
           setHostHasAudio(summary.hostHasAudio);
           setGuestHasAudio(summary.guestHasAudio);
           setHostMicMuted(summary.hostMicMuted);
@@ -521,6 +562,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomCode('');
     setGuestName('');
     setActiveGame(null);
+    setRoomGameState(null);
     setChatMessages([]);
     setUnreadChatCount(0);
     setChatOpenState(false);
@@ -539,11 +581,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setHostName(cleanName);
     setGuestName('Camille IA');
     setRemoteStream(null);
+    setAudioAutoplayBlocked(false);
     setConnectionMode('solo');
     setConnectionStatus('connected');
     setStatusMessage('');
     setRoomCode('SOLO');
     setActiveGame(null);
+    setRoomGameState(null);
     setChatMessages([
       {
         id: 'solo-welcome',
@@ -559,16 +603,23 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   /**
    * Host-only launch of Parcheesi from the Room Menu.
+   * Freezes diceCount & gameMode into the authoritative initial gameState immediately.
    */
   const startParcheesi = useCallback(async (): Promise<void> => {
+    const lockedDice = diceCountRef.current;
+    const lockedMode = gameModeRef.current;
+    const initialState = startParchisiMatch(lockedMode, Date.now(), lockedDice);
+
     if (connectionModeRef.current === 'solo') {
+      setRoomGameState(initialState);
       setActiveGame('parcheesi');
       return;
     }
     if (connectionModeRef.current !== 'p2p-host') return;
+    setRoomGameState(initialState);
     setActiveGame('parcheesi');
     try {
-      await serviceRef.current?.startParcheesi(diceCountRef.current);
+      await serviceRef.current?.startParcheesi(lockedDice, lockedMode, initialState);
     } catch (err) {
       console.warn('[Parcheesi RoomContext] startParcheesi failed:', err);
     }
@@ -579,10 +630,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
    */
   const returnToRoomMenu = useCallback(async (): Promise<void> => {
     if (connectionModeRef.current === 'solo') {
+      setRoomGameState(null);
       setActiveGame(null);
       return;
     }
     if (connectionModeRef.current !== 'p2p-host') return;
+    setRoomGameState(null);
     setActiveGame(null);
     try {
       await serviceRef.current?.returnToRoomMenu();
@@ -591,13 +644,44 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /**
+   * Strictly editable ONLY while in Room Menu (`activeGame === null`).
+   * Locked and ignored once a Parcheesi match has started!
+   */
   const setDiceCount = useCallback((count: ParchisiDiceCount): void => {
+    if (activeGameRef.current === 'parcheesi') return;
     const safe: ParchisiDiceCount = count === 1 ? 1 : 2;
     setDiceCountState(safe);
     if (connectionModeRef.current === 'p2p-host') {
       serviceRef.current?.syncDiceCount(safe);
     }
   }, []);
+
+  /**
+   * Strictly editable ONLY while in Room Menu (`activeGame === null`).
+   * Locked and ignored once a Parcheesi match has started!
+   */
+  const setGameMode = useCallback((mode: ParchisiMode): void => {
+    if (activeGameRef.current === 'parcheesi') return;
+    const safe: ParchisiMode = mode === '4p' ? '4p' : '1v1';
+    setGameModeState(safe);
+    if (connectionModeRef.current === 'p2p-host') {
+      serviceRef.current?.syncGameMode(safe);
+    }
+  }, []);
+
+  const commitRoomGameState = useCallback(
+    async (state: ParchisiState, scores?: Record<string, number>): Promise<void> => {
+      setRoomGameState(state);
+      if (connectionModeRef.current !== 'p2p-host') return;
+      try {
+        await serviceRef.current?.updateGameState(state, scores);
+      } catch (err) {
+        console.warn('[Parcheesi RoomContext] commitRoomGameState failed:', err);
+      }
+    },
+    [],
+  );
 
   const toggleMic = useCallback((): void => {
     if (!localStreamRef.current) {
@@ -802,6 +886,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       partnerName,
       activeGame,
       diceCount,
+      gameMode,
+      roomGameState,
       parcheesiWins,
       recordParchisiVictory,
       localStream,
@@ -809,6 +895,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       micMuted,
       micStatus,
       micHint,
+      audioAutoplayBlocked,
+      unlockRemoteAudio,
       hostHasAudio,
       guestHasAudio,
       hostMicMuted,
@@ -830,6 +918,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startParcheesi,
       returnToRoomMenu,
       setDiceCount,
+      setGameMode,
+      commitRoomGameState,
       requestLocalAudio,
       toggleMic,
       sendData,
@@ -855,6 +945,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       partnerName,
       activeGame,
       diceCount,
+      gameMode,
+      roomGameState,
       parcheesiWins,
       recordParchisiVictory,
       localStream,
@@ -862,6 +954,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       micMuted,
       micStatus,
       micHint,
+      audioAutoplayBlocked,
+      unlockRemoteAudio,
       hostHasAudio,
       guestHasAudio,
       hostMicMuted,
@@ -883,6 +977,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startParcheesi,
       returnToRoomMenu,
       setDiceCount,
+      setGameMode,
+      commitRoomGameState,
       requestLocalAudio,
       toggleMic,
       sendData,

@@ -14,6 +14,7 @@ import type {
   FloatingQuickReaction,
   MicAccessStatus,
   ParchisiDiceCount,
+  ParchisiMode,
   QuickReactionEmoji,
   RoomChatMessage,
   RoomRole,
@@ -33,6 +34,7 @@ interface RoomMenuViewProps {
   guestName: string;
   guestConnected: boolean;
   diceCount: ParchisiDiceCount;
+  gameMode: ParchisiMode;
   parcheesiWins: number;
   micMuted: boolean;
   micStatus: MicAccessStatus;
@@ -46,6 +48,7 @@ interface RoomMenuViewProps {
   chatMessages: RoomChatMessage[];
   floatingReactions: FloatingQuickReaction[];
   onSetDiceCount: (count: ParchisiDiceCount) => void;
+  onSetGameMode: (mode: ParchisiMode) => void;
   onStartParcheesi: () => void;
   onToggleMic: () => void;
   onRequestLeaveRoom: () => void;
@@ -64,6 +67,7 @@ export function RoomMenuView({
   guestName,
   guestConnected,
   diceCount,
+  gameMode,
   parcheesiWins,
   micMuted,
   micStatus,
@@ -77,6 +81,7 @@ export function RoomMenuView({
   chatMessages,
   floatingReactions,
   onSetDiceCount,
+  onSetGameMode,
   onStartParcheesi,
   onToggleMic,
   onRequestLeaveRoom,
@@ -391,6 +396,47 @@ export function RoomMenuView({
                   >
                     {t.roomMenuDice2}
                   </button>
+                </div>
+
+                {/* Pre-game Board Mode selector (1v1 Classic vs 4P + 2 AI) — locked once match starts */}
+                <div className="pt-1 space-y-2">
+                  <span className="block text-xs font-extrabold uppercase tracking-wider text-[#6B7280]">
+                    {t.roomMenuModeLabel}
+                  </span>
+                  <div
+                    role="group"
+                    aria-label={t.roomMenuModeLabel}
+                    className="grid grid-cols-2 gap-2 p-1 rounded-full bg-white border border-[#EAE4DC]"
+                  >
+                    <button
+                      type="button"
+                      data-testid="room-menu-mode-1v1"
+                      aria-pressed={gameMode === '1v1'}
+                      disabled={!canControlGame}
+                      onClick={() => onSetGameMode('1v1')}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap ${
+                        gameMode === '1v1'
+                          ? 'bg-[#1F242D] text-white shadow-xs'
+                          : 'text-[#6B7280] hover:text-[#1F242D]'
+                      } ${canControlGame ? 'cursor-pointer' : 'cursor-default opacity-90'}`}
+                    >
+                      {t.roomMenuMode1v1}
+                    </button>
+                    <button
+                      type="button"
+                      data-testid="room-menu-mode-4p"
+                      aria-pressed={gameMode === '4p'}
+                      disabled={!canControlGame}
+                      onClick={() => onSetGameMode('4p')}
+                      className={`min-h-[40px] px-3 py-1.5 rounded-full text-xs sm:text-sm font-extrabold transition-all whitespace-nowrap ${
+                        gameMode === '4p'
+                          ? 'bg-[#7C5CFC] text-white shadow-xs'
+                          : 'text-[#6B7280] hover:text-[#1F242D]'
+                      } ${canControlGame ? 'cursor-pointer' : 'cursor-default opacity-90'}`}
+                    >
+                      {t.roomMenuMode4p}
+                    </button>
+                  </div>
                 </div>
               </div>
 

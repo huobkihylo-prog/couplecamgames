@@ -11,18 +11,27 @@ const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
 
+const ANON_AUTH_UNAVAILABLE_KEY = 'couplecam_anon_auth_unavail_v1';
+const ANON_AUTH_TIMEOUT_MS = 1800;
+
 let authInitPromise: Promise<void> | null = null;
-let anonAuthUnavailable = false;
+let anonAuthUnavailable = (() => {
+  try {
+    return typeof window !== 'undefined' && window.sessionStorage?.getItem(ANON_AUTH_UNAVAILABLE_KEY) === '1';
+  } catch {
+    return false;
+  }
+})();
 
 /**
  * Ensures an anonymous Firebase Auth session is initiated non-blockingly when available.
- * Never throws or blocks Solo AI mode if Anonymous Auth is disabled or temporarily offline.
+ * Bounded by a 1.8s timeout so room creation, joining, and page-refresh auto-reconnect never stall.
  */
 export function ensureAnonymousAuth(): Promise<void> {
   if (typeof window === 'undefined') return Promise.resolve();
   if (auth.currentUser || anonAuthUnavailable) return Promise.resolve();
   if (!authInitPromise) {
-    authInitPromise = signInAnonymously(auth)
+    const signInAttempt = signInAnonymously(auth)
       .then(() => undefined)
       .catch((err: unknown) => {
         const code =
@@ -34,11 +43,22 @@ export function ensureAnonymousAuth(): Promise<void> {
           code === 'auth/operation-not-allowed'
         ) {
           anonAuthUnavailable = true;
+          try {
+            window.sessionStorage?.setItem(ANON_AUTH_UNAVAILABLE_KEY, '1');
+          } catch {
+            // Ignore restricted storage
+          }
         }
       })
       .finally(() => {
         authInitPromise = null;
       });
+
+    const timeoutGuard = new Promise<void>((resolve) => {
+      window.setTimeout(resolve, ANON_AUTH_TIMEOUT_MS);
+    });
+
+    authInitPromise = Promise.race([signInAttempt, timeoutGuard]);
   }
   return authInitPromise;
 }

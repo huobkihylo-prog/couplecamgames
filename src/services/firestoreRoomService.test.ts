@@ -17,6 +17,7 @@ import {
   type StorageLike,
 } from '../utils/roomSessionStorage';
 import type { PeerMessage, RoomChatMessage } from '../types/duoplay';
+import { rollParchisiDice, startParchisiMatch } from '../game/parchisiLogic';
 
 /**
  * Deterministic in-memory Firestore adapter for testing the complete Host/Guest lifecycle:
@@ -222,12 +223,30 @@ test('Host and Guest land in Room Menu (activeGame: null); Parcheesi ONLY starts
   assert.equal(guestChats[0].text, 'Coucou Nadia !');
   assert.equal(hostChats[1].kind, 'reaction');
 
-  // 5. Host explicitly starts Parcheesi -> BOTH enter Parcheesi simultaneously
-  await host.startParcheesi(1);
+  // 5. Host explicitly starts Parcheesi with initial authoritative gameState -> BOTH enter Parcheesi simultaneously
+  const initialGs = startParchisiMatch('1v1', 1000, 1, 'match-room-test');
+  await host.startParcheesi(1, '1v1', initialGs);
   assert.equal(hostSummary!.activeGame, 'parcheesi');
   assert.equal(hostSummary!.status, 'playing');
   assert.equal(guestSummary!.activeGame, 'parcheesi');
   assert.equal(guestSummary!.status, 'playing');
+  assert.equal(guestSummary!.gameState?.matchId, 'match-room-test');
+  assert.equal(guestSummary!.gameState?.diceCount, 1);
+
+  // Mid-game lock: attempting to change diceCount or gameMode while activeGame === 'parcheesi' is strictly ignored!
+  host.syncDiceCount(2);
+  host.syncGameMode('4p');
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(hostSummary!.diceCount, 1);
+  assert.equal(guestSummary!.diceCount, 1);
+  assert.equal(guestSummary!.gameMode, '1v1');
+
+  // Authoritative gameState update propagates live to Guest via room doc
+  const rolledGs = rollParchisiDice(initialGs, [5], Math.random, 1100);
+  await host.updateGameState(rolledGs, { red: 1 });
+  assert.equal(guestSummary!.gameState?.stateVersion, 2);
+  assert.deepEqual(guestSummary!.gameState?.dice, [5]);
+  assert.equal(guestSummary!.scores.red, 1);
 
   // Parcheesi event relay works cleanly
   host.sendEvent({ type: 'PARCHISI_START', mode: '1v1', diceCount: 1 });
@@ -240,8 +259,13 @@ test('Host and Guest land in Room Menu (activeGame: null); Parcheesi ONLY starts
   assert.equal(host.isConnected(), true);
   assert.equal(guest.isConnected(), true);
 
-  // 7. Host returns to Room Menu -> BOTH return smoothly without closing room or losing chat
+  // 7. Host returns to Room Menu -> BOTH return smoothly without closing room or losing chat, AND settings unlock again!
   await host.returnToRoomMenu();
+  assert.equal(hostSummary!.gameState, null);
+  assert.equal(guestSummary!.gameState, null);
+  host.syncDiceCount(2);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(guestSummary!.diceCount, 2);
   assert.equal(hostSummary!.activeGame, null);
   assert.equal(hostSummary!.status, 'connected');
   assert.equal(guestSummary!.activeGame, null);
@@ -274,7 +298,8 @@ test('Auto-Reconnect restores exact active Parcheesi game & chat history from se
   await guest1.joinGuestRoom('B9Q2', 'Nadia', null, false);
   savePersistedRoomSession({ roomCode: 'B9Q2', role: 'guest', playerName: 'Nadia' }, storage);
 
-  await host.startParcheesi(2);
+  const liveGs = rollParchisiDice(startParchisiMatch('1v1', 1000, 2, 'match-rejoin'), [5, 3], Math.random, 1200);
+  await host.startParcheesi(2, '1v1', liveGs);
 
   // Simulate Guest browser refresh: destroy local listeners WITHOUT closing remote doc
   guest1.destroy({ closeRemoteDoc: false });
@@ -302,6 +327,8 @@ test('Auto-Reconnect restores exact active Parcheesi game & chat history from se
   assert.equal(ok, true);
   assert.equal(restoredSummary!.activeGame, 'parcheesi');
   assert.equal(restoredSummary!.hostName, 'Alex');
+  assert.equal(restoredSummary!.gameState?.matchId, 'match-rejoin');
+  assert.equal(restoredSummary!.gameState?.stateVersion, 2);
   assert.equal(restoredChats.some((c) => c.text === 'On joue !'), true);
 
   // Explicit Leave clears storage

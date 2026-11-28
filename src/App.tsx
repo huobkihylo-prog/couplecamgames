@@ -47,11 +47,15 @@ function CoupleCamApp() {
     partnerName,
     activeGame,
     diceCount,
+    gameMode,
+    roomGameState,
     parcheesiWins,
     recordParchisiVictory,
     micMuted,
     micStatus,
     micHint,
+    audioAutoplayBlocked,
+    unlockRemoteAudio,
     hostHasAudio,
     guestHasAudio,
     hostMicMuted,
@@ -73,6 +77,8 @@ function CoupleCamApp() {
     startParcheesi,
     returnToRoomMenu,
     setDiceCount,
+    setGameMode,
+    commitRoomGameState,
     toggleMic,
     sendData,
     onData,
@@ -309,6 +315,7 @@ function CoupleCamApp() {
                 guestName={guestName}
                 guestConnected={guestConnected}
                 diceCount={diceCount}
+                gameMode={gameMode}
                 parcheesiWins={parcheesiWins}
                 micMuted={micMuted}
                 micStatus={micStatus}
@@ -322,6 +329,7 @@ function CoupleCamApp() {
                 chatMessages={chatMessages}
                 floatingReactions={floatingReactions}
                 onSetDiceCount={setDiceCount}
+                onSetGameMode={setGameMode}
                 onStartParcheesi={handleStartParcheesi}
                 onToggleMic={toggleMic}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
@@ -352,8 +360,10 @@ function CoupleCamApp() {
                   localName={playerName}
                   partnerName={partnerName}
                   connectionMode={connectionMode}
-                  initialDiceCount={diceCount}
-                  onSyncDiceCount={setDiceCount}
+                  lockedDiceCount={diceCount}
+                  lockedGameMode={gameMode}
+                  roomGameState={roomGameState}
+                  onCommitRoomGameState={commitRoomGameState}
                   micMuted={micMuted}
                   partnerMicMuted={partnerMicMuted}
                   localSpeaking={localSpeaking}
@@ -403,6 +413,22 @@ function CoupleCamApp() {
               </motion.div>
             </GameErrorBoundary>
           )}
+        </div>
+      )}
+
+      {/* Mobile Audio Autoplay Recovery Pill (shown ONLY when iOS/Android blocks remote audio.play()) */}
+      {inRoom && audioAutoplayBlocked && (
+        <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-3">
+          <button
+            type="button"
+            data-testid="tap-to-hear-partner"
+            onClick={() => {
+              void unlockRemoteAudio();
+            }}
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FF6B57] hover:bg-[#F25743] text-white text-xs sm:text-sm font-extrabold shadow-[0_10px_28px_rgba(255,107,87,0.45)] border-2 border-white whitespace-nowrap animate-bounce cursor-pointer"
+          >
+            <span>{t.tapToHearPartner}</span>
+          </button>
         </div>
       )}
 

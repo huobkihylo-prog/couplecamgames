@@ -40,6 +40,9 @@ export type PeerMessage =
     }
   | {
       type: 'PARCHISI_SYNC_REQ';
+    }
+  | {
+      type: 'ICE_RESTART_REQ';
     };
 
 export type ParchisiColor = 'red' | 'green' | 'yellow' | 'blue';
@@ -99,9 +102,13 @@ export interface ParchisiPlayerStats {
 }
 
 export interface ParchisiState {
+  /** Unique match identifier so rematches reset cleanly while preserving monotonic stateVersion guards */
+  matchId: string;
+  /** Monotonically increasing version counter incremented on every authoritative roll/move/pass */
+  stateVersion: number;
   phase: ParchisiPhase;
   mode: ParchisiMode;
-  /** Number of dice in play: 1 (single-die Parcheesi) or 2 (classic 2-dice Parcheesi) */
+  /** Number of dice in play: 1 (single-die Parcheesi) or 2 (classic 2-dice Parcheesi) — locked once match starts */
   diceCount: ParchisiDiceCount;
   activeColors: ParchisiColor[];
   turn: ParchisiColor;

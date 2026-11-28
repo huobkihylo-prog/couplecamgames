@@ -62,6 +62,9 @@ export interface TranslationDictionary {
   roomMenuDice1: string;
   roomMenuDice2: string;
   roomMenuDiceHostHint: string;
+  roomMenuModeLabel: string;
+  roomMenuMode1v1: string;
+  roomMenuMode4p: string;
   roomMenuParcheesiBadge: string;
   roomMenuParcheesiTitle: string;
   roomMenuParcheesiDesc: string;
@@ -73,6 +76,10 @@ export interface TranslationDictionary {
   voiceMuted: string;
   voiceNoMic: string;
   voiceWaitingSlot: string;
+  tapToHearPartner: string;
+  // Parcheesi In-Match
+  noLegalMovesPassing: string;
+  noLegalMovesBonus: string;
   // Live Chat & Reactions
   chatTitle: string;
   chatEmpty: string;
@@ -153,6 +160,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     roomMenuDice1: '🎲 1 Dé',
     roomMenuDice2: '🎲🎲 2 Dés',
     roomMenuDiceHostHint: 'Choisi par l’hôte',
+    roomMenuModeLabel: 'Plateau',
+    roomMenuMode1v1: '1v1 Classique',
+    roomMenuMode4p: '4 Joueurs (+2 IA)',
     roomMenuParcheesiBadge: 'PLATEAU CLASSIQUE · 68 CASES',
     roomMenuParcheesiTitle: 'Parcheesi Royal',
     roomMenuParcheesiDesc: 'Sortie sur 5, captures +20, arrivée +10, animations fluides 60 fps.',
@@ -164,6 +174,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     voiceMuted: 'Micro coupé',
     voiceNoMic: 'Chat uniquement',
     voiceWaitingSlot: 'En attente d’un joueur…',
+    tapToHearPartner: '🔊 Appuie pour entendre ton partenaire',
+    noLegalMovesPassing: 'Aucun coup possible — tour suivant',
+    noLegalMovesBonus: 'Bonus impossible — suite du tour',
     chatTitle: 'Chat en direct',
     chatEmpty: 'Dis bonjour ou envoie une réaction !',
     chatPlaceholder: 'Écrire un message…',
@@ -238,6 +251,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     roomMenuDice1: '🎲 1 Dice',
     roomMenuDice2: '🎲🎲 2 Dice',
     roomMenuDiceHostHint: 'Host choice',
+    roomMenuModeLabel: 'Board Mode',
+    roomMenuMode1v1: '1v1 Classic',
+    roomMenuMode4p: '4 Players (+2 AI)',
     roomMenuParcheesiBadge: 'CLASSIC BOARD · 68 TILES',
     roomMenuParcheesiTitle: 'Royal Parcheesi',
     roomMenuParcheesiDesc: 'Exit on 5, capture +20, center home +10, smooth 60fps animations.',
@@ -249,6 +265,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     voiceMuted: 'Mic muted',
     voiceNoMic: 'Chat only',
     voiceWaitingSlot: 'Waiting for player…',
+    tapToHearPartner: '🔊 Tap to hear partner',
+    noLegalMovesPassing: 'No legal moves — passing turn',
+    noLegalMovesBonus: 'No legal move for bonus',
     chatTitle: 'Live Chat',
     chatEmpty: 'Say hello or send a quick reaction!',
     chatPlaceholder: 'Type a message…',
@@ -323,6 +342,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     roomMenuDice1: '🎲 نرد 1',
     roomMenuDice2: '🎲🎲 نردان 2',
     roomMenuDiceHostHint: 'اختيار المضيف',
+    roomMenuModeLabel: 'نمط اللوحة',
+    roomMenuMode1v1: '1 ضد 1 كلاسيكي',
+    roomMenuMode4p: '4 لاعبين (+2 ذكاء)',
     roomMenuParcheesiBadge: 'لوحة كلاسيكية · 68 خانة',
     roomMenuParcheesiTitle: 'بارشيسي الملكي',
     roomMenuParcheesiDesc: 'خروج بالرقم 5، أكل +20، وصول +10، حركات سلسة 60 إطار/ث.',
@@ -334,6 +356,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     voiceMuted: 'مكتوم',
     voiceNoMic: 'دردشة فقط',
     voiceWaitingSlot: 'في انتظار لاعب…',
+    tapToHearPartner: '🔊 اضغط لسماع شريكك',
+    noLegalMovesPassing: 'لا توجد حركة — تمرير الدور',
+    noLegalMovesBonus: 'تعذرت حركة المكافأة',
     chatTitle: 'دردشة مباشرة',
     chatEmpty: 'قل مرحباً أو أرسل تفاعلاً سريعاً!',
     chatPlaceholder: 'اكتب رسالة…',

@@ -2,7 +2,7 @@
   "entities": {
     "Room": {
       "title": "Parcheesi Voice Room",
-      "description": "Real-time multiplayer room state, host-controlled Parcheesi launch state, and audio-only WebRTC SDP signaling.",
+      "description": "Real-time multiplayer room state, host-controlled Parcheesi launch & locked match settings, authoritative Parcheesi gameState, and audio-only WebRTC SDP signaling.",
       "type": "object",
       "properties": {
         "hostName": {
@@ -34,7 +34,16 @@
         "diceCount": {
           "type": "number",
           "enum": [1, 2],
-          "description": "Selected Parcheesi dice count (1 or 2), controlled by the host and synced live."
+          "description": "Selected Parcheesi dice count (1 or 2), editable ONLY in Room Menu and strictly locked while activeGame == 'parcheesi'."
+        },
+        "gameMode": {
+          "type": "string",
+          "enum": ["1v1", "4p"],
+          "description": "Selected Parcheesi board mode (1v1 or 4p), editable ONLY in Room Menu and strictly locked while activeGame == 'parcheesi'."
+        },
+        "gameState": {
+          "type": ["object", "null"],
+          "description": "Authoritative Parcheesi match snapshot with monotonic stateVersion and matchId, persisted on the room document for instant sync and page-refresh recovery."
         },
         "offer": {
           "type": ["object", "null"],
@@ -128,7 +137,7 @@
     },
     "RoomMessage": {
       "title": "Room Parcheesi Event",
-      "description": "Authoritative Parcheesi move, dice roll, board state sync, or quick taunt event inside a room.",
+      "description": "Authoritative Parcheesi move, dice roll, ICE restart signal, or quick taunt event inside a room.",
       "type": "object",
       "properties": {
         "sender": {
