@@ -182,6 +182,62 @@
         }
       },
       "required": ["sender", "webrtcGen", "candidate", "createdAt"]
+    },
+    "VoiceSession": {
+      "title": "Per-Session Audio WebRTC Handshake",
+      "description": "Isolated per-handshake SDP offer/answer document under /rooms/{code}/voice/{sessionId} preventing stale signaling collisions.",
+      "type": "object",
+      "properties": {
+        "offer": {
+          "type": "object",
+          "description": "Host audio-only SDP offer created after acquiring mic or recvonly audio transceiver."
+        },
+        "answer": {
+          "type": ["object", "null"],
+          "description": "Guest audio-only SDP answer written after attaching audio track and setting remote offer."
+        },
+        "hostHasAudio": {
+          "type": "boolean",
+          "description": "Whether the host attached an outbound microphone audio track for this voice session."
+        },
+        "guestHasAudio": {
+          "type": "boolean",
+          "description": "Whether the guest attached an outbound microphone audio track for this voice session."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the host initiated this voice session."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this voice session was last updated."
+        }
+      },
+      "required": ["offer", "answer", "hostHasAudio", "guestHasAudio", "createdAt", "updatedAt"]
+    },
+    "VoiceIceCandidate": {
+      "title": "Per-Session Audio WebRTC ICE Candidate",
+      "description": "Append-only trickle ICE candidate scoped strictly to one voice handshake session.",
+      "type": "object",
+      "properties": {
+        "sender": {
+          "type": "string",
+          "enum": ["host", "guest"],
+          "description": "Role of the peer that gathered this ICE candidate."
+        },
+        "candidate": {
+          "type": "object",
+          "description": "RTCIceCandidateInit payload (candidate, sdpMid, sdpMLineIndex, usernameFragment)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the candidate was added."
+        }
+      },
+      "required": ["sender", "candidate", "createdAt"]
     }
   },
   "firestore": {
@@ -195,11 +251,19 @@
     },
     "/rooms/{code}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/RoomMessage" },
-      "description": "Append-only real-time Parcheesi game events, moves, dice rolls, and board states for a room."
+      "description": "Append-only real-time Parcheesi game events, moves, dice rolls, and voice renegotiation triggers for a room."
     },
     "/rooms/{code}/candidates/{candidateId}": {
       "schema": { "$ref": "#/entities/IceCandidate" },
-      "description": "Append-only audio-only WebRTC trickle ICE candidates exchanged between host and guest."
+      "description": "Legacy append-only audio-only WebRTC trickle ICE candidates."
+    },
+    "/rooms/{code}/voice/{sessionId}": {
+      "schema": { "$ref": "#/entities/VoiceSession" },
+      "description": "Per-handshake audio-only WebRTC SDP offer/answer documents scoped by unique sessionId."
+    },
+    "/rooms/{code}/voice/{sessionId}/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/VoiceIceCandidate" },
+      "description": "Append-only trickle ICE candidates scoped strictly to a single voice handshake session."
     }
   }
 }

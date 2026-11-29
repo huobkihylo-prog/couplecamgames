@@ -21,8 +21,10 @@ import type {
   QuickReactionEmoji,
   RoomChatMessage,
   RoomRole,
+  VoiceConnectionStatus,
 } from '../types/duoplay';
 import { FirestoreRoomService } from '../services/firestoreRoomService';
+import { VoiceCallManager } from '../services/voiceCallManager';
 import { startParchisiMatch } from '../game/parchisiLogic';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
@@ -65,6 +67,8 @@ export interface RoomContextValue {
   micMuted: boolean;
   micStatus: MicAccessStatus;
   micHint: string | null;
+  voiceStatus: VoiceConnectionStatus;
+  retryVoiceCall: () => void;
   audioAutoplayBlocked: boolean;
   unlockRemoteAudio: () => Promise<void>;
   hostHasAudio: boolean;
@@ -72,6 +76,7 @@ export interface RoomContextValue {
   hostMicMuted: boolean;
   guestMicMuted: boolean;
   localSpeaking: boolean;
+  localAudioLevel: number;
   remoteSpeaking: boolean;
 
   // Live Chat & Quick Reactions (persistent across Room Menu <-> Parcheesi)
@@ -111,12 +116,23 @@ const SOLO_AI_REPLIES = [
   'Oh bien joué ! 🔥',
 ] as const;
 
-function useAudioSpeakingLevel(stream: MediaStream | null, muted: boolean): boolean {
-  const [speaking, setSpeaking] = useState(false);
+/**
+ * Analyzes ONLY `localStream` for the visual mic speaking bar.
+ * CRITICAL: NEVER attach AudioContext to `remoteStream` or `remoteAudioRef`
+ * (doing so silences remote WebRTC playback on iOS Safari & Chrome).
+ */
+function useLocalAudioMeter(
+  stream: MediaStream | null,
+  muted: boolean,
+): { speaking: boolean; level: number } {
+  const [meter, setMeter] = useState<{ speaking: boolean; level: number }>({
+    speaking: false,
+    level: 0,
+  });
 
   useEffect(() => {
     if (!stream || muted || stream.getAudioTracks().length === 0) {
-      setSpeaking(false);
+      setMeter({ speaking: false, level: 0 });
       return;
     }
     const AudioCtx =
@@ -148,10 +164,16 @@ function useAudioSpeakingLevel(stream: MediaStream | null, muted: boolean): bool
           sumSq += norm * norm;
         }
         const rms = Math.sqrt(sumSq / data.length);
-        setSpeaking(rms > 0.045);
-      }, 110);
+        const level = Math.min(1, rms * 5.2);
+        const speaking = rms > 0.04;
+        setMeter((prev) =>
+          prev.speaking === speaking && Math.abs(prev.level - level) < 0.04
+            ? prev
+            : { speaking, level },
+        );
+      }, 90);
     } catch {
-      setSpeaking(false);
+      setMeter({ speaking: false, level: 0 });
     }
 
     return () => {
@@ -163,11 +185,11 @@ function useAudioSpeakingLevel(stream: MediaStream | null, muted: boolean): bool
       } catch {
         // Ignore AudioContext cleanup errors
       }
-      setSpeaking(false);
+      setMeter({ speaking: false, level: 0 });
     };
   }, [stream, muted]);
 
-  return speaking;
+  return meter;
 }
 
 export function RoomProvider({ children }: { children: ReactNode }) {
@@ -193,6 +215,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [micMuted, setMicMuted] = useState<boolean>(false);
   const [micStatus, setMicStatus] = useState<MicAccessStatus>('idle');
   const [micHint, setMicHint] = useState<string | null>(null);
+  const [voiceStatus, setVoiceStatus] = useState<VoiceConnectionStatus>('idle');
+  const [remoteSpeaking, setRemoteSpeaking] = useState<boolean>(false);
   const [audioAutoplayBlocked, setAudioAutoplayBlocked] = useState<boolean>(false);
   const [hostHasAudio, setHostHasAudio] = useState<boolean>(false);
   const [guestHasAudio, setGuestHasAudio] = useState<boolean>(false);
@@ -206,6 +230,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [floatingReactions, setFloatingReactions] = useState<FloatingQuickReaction[]>([]);
 
   const serviceRef = useRef<FirestoreRoomService | null>(null);
+  const voiceManagerRef = useRef<VoiceCallManager | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const audioRequestPromiseRef = useRef<Promise<MediaStream | null> | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
@@ -229,8 +254,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const dataSubscribersRef = useRef<Set<(msg: PeerMessage) => void>>(new Set());
   const reactionSeqRef = useRef<number>(1);
 
-  const localSpeaking = useAudioSpeakingLevel(localStream, micMuted);
-  const remoteSpeaking = useAudioSpeakingLevel(remoteStream, false);
+  const { speaking: localSpeaking, level: localAudioLevel } = useLocalAudioMeter(
+    localStream,
+    micMuted,
+  );
 
   const setPlayerName = useCallback((name: string) => {
     setPlayerNameState(name);
@@ -256,20 +283,36 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   );
 
   const unlockRemoteAudio = useCallback(async (): Promise<void> => {
+    if (voiceManagerRef.current) {
+      await voiceManagerRef.current.unlockRemoteAudioPlayback();
+      return;
+    }
     const audioEl = remoteAudioRef.current;
-    if (!audioEl || !audioEl.srcObject) {
+    if (!audioEl) {
+      setAudioAutoplayBlocked(false);
+      return;
+    }
+    audioEl.muted = false;
+    audioEl.volume = 1;
+    if (!audioEl.srcObject) {
+      try {
+        const p = audioEl.play();
+        if (p && typeof p.catch === 'function') p.catch(() => {});
+      } catch {
+        // Ignore empty-src warm-up
+      }
       setAudioAutoplayBlocked(false);
       return;
     }
     try {
       await audioEl.play();
-      setAudioAutoplayBlocked(false);
+      setAudioAutoplayBlocked(audioEl.paused);
     } catch {
       setAudioAutoplayBlocked(true);
     }
   }, []);
 
-  // Keep the single persistent root <audio> element attached to remoteStream across ALL screens
+  // Keep the single persistent root <audio> element bound & unmuted across ALL screens
   useEffect(() => {
     const audioEl = remoteAudioRef.current;
     if (!audioEl) return;
@@ -277,10 +320,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       if (audioEl.srcObject !== remoteStream) {
         audioEl.srcObject = remoteStream;
       }
+      audioEl.muted = false;
+      audioEl.volume = 1;
       audioEl
         .play()
         .then(() => {
-          setAudioAutoplayBlocked(false);
+          setAudioAutoplayBlocked(audioEl.paused);
         })
         .catch(() => {
           // iOS Safari / Android Chrome autoplay policy blocked remote audio until explicit user tap
@@ -298,8 +343,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     const unlock = () => {
       const el = remoteAudioRef.current;
       if (el && el.srcObject && el.paused) {
+        el.muted = false;
+        el.volume = 1;
         el.play()
-          .then(() => setAudioAutoplayBlocked(false))
+          .then(() => setAudioAutoplayBlocked(el.paused))
           .catch(() => {});
       }
     };
@@ -337,10 +384,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             if (status === 'disconnected') {
               clearPersistedRoomSession();
             }
+            voiceManagerRef.current?.stop();
             setConnectionMode('idle');
             setActiveGame(null);
             setRoomGameState(null);
             setRemoteStream(null);
+            setRemoteSpeaking(false);
+            setVoiceStatus('idle');
             setAudioAutoplayBlocked(false);
             setGuestName('');
             setChatMessages([]);
@@ -363,8 +413,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setHostMicMuted(summary.hostMicMuted);
           setGuestMicMuted(summary.guestMicMuted);
         },
-        onRemoteStream: (stream) => {
-          setRemoteStream(stream);
+        onRemoteStream: () => {
+          // Remote audio stream is owned exclusively by VoiceCallManager
+        },
+        onVoiceRenegotiateRequested: () => {
+          voiceManagerRef.current?.handleRenegotiationRequest();
         },
         onMessage: (msg) => {
           for (const listener of dataSubscribersRef.current) {
@@ -443,6 +496,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         setMicStatus('granted');
         setMicHint(null);
         serviceRef.current?.setLocalAudioStream(stream, micMutedRef.current);
+        voiceManagerRef.current?.notifyLocalStreamUpdated(stream);
         return stream;
       } catch {
         setMicStatus('denied');
@@ -457,10 +511,36 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     return req;
   }, []);
 
+  const ensureVoiceManager = useCallback((): VoiceCallManager => {
+    if (!voiceManagerRef.current) {
+      voiceManagerRef.current = new VoiceCallManager({
+        ensureLocalAudioStream: requestLocalAudio,
+        getLocalMicMuted: () => micMutedRef.current,
+        getRemoteAudioElement: () => remoteAudioRef.current,
+        onVoiceStatusChange: (next) => setVoiceStatus(next),
+        onRemoteStreamChange: (stream) => setRemoteStream(stream),
+        onRemoteSpeakingChange: (speaking) => setRemoteSpeaking(speaking),
+        onAutoplayBlockedChange: (blocked) => setAudioAutoplayBlocked(blocked),
+        onRequestHostRenegotiate: () => {
+          serviceRef.current?.sendEvent({ type: 'ICE_RESTART_REQ' });
+        },
+      });
+    }
+    return voiceManagerRef.current;
+  }, [requestLocalAudio]);
+
+  const retryVoiceCall = useCallback((): void => {
+    void unlockRemoteAudio();
+    ensureVoiceManager().retryConnection();
+  }, [ensureVoiceManager, unlockRemoteAudio]);
+
   const createRoom = useCallback(
     async (nameOverride?: string): Promise<string | null> => {
       const cleanName = sanitizePlayerName(nameOverride ?? playerNameRef.current, 'Hôte');
       const initialCode = normalizeRoomCode(generateRoomCode());
+
+      // Bless persistent root <audio> element synchronously during Create Room click
+      void unlockRemoteAudio();
 
       setPlayerNameState(cleanName);
       setRole('host');
@@ -473,7 +553,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setConnectionMode('p2p-host');
       setStatusMessage('');
 
-      // Enter Firestore room immediately (audio permission runs non-blockingly in parallel)
+      // Enter Firestore room immediately (mic is acquired in parallel & awaited before SDP offer once Guest joins)
       const svc = ensureService();
       void requestLocalAudio();
       const createdCode = await svc.createHostRoom(
@@ -492,13 +572,16 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       }
       return createdCode;
     },
-    [ensureService, requestLocalAudio],
+    [ensureService, requestLocalAudio, unlockRemoteAudio],
   );
 
   const joinRoom = useCallback(
     async (code: string, nameOverride?: string): Promise<boolean> => {
       const cleanCode = normalizeRoomCode(code);
       const cleanName = sanitizePlayerName(nameOverride ?? playerNameRef.current, 'Invité');
+
+      // Bless persistent root <audio> element synchronously during Join Room click
+      void unlockRemoteAudio();
 
       setPlayerNameState(cleanName);
       setRole('guest');
@@ -527,15 +610,18 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       }
       return joined;
     },
-    [ensureService, requestLocalAudio],
+    [ensureService, requestLocalAudio, unlockRemoteAudio],
   );
 
   const cancelRoom = useCallback((): void => {
     const shouldClose = connectionModeRef.current === 'p2p-host';
     inDuoRoomRef.current = false;
     clearPersistedRoomSession();
+    voiceManagerRef.current?.stop();
     serviceRef.current?.destroy({ closeRemoteDoc: shouldClose });
     setRemoteStream(null);
+    setRemoteSpeaking(false);
+    setVoiceStatus('idle');
     setConnectionMode('idle');
     setConnectionStatus('disconnected');
     setStatusMessage('');
@@ -554,8 +640,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest';
     inDuoRoomRef.current = false;
     clearPersistedRoomSession();
+    voiceManagerRef.current?.stop();
     serviceRef.current?.destroy({ closeRemoteDoc: shouldClose });
     setRemoteStream(null);
+    setRemoteSpeaking(false);
+    setVoiceStatus('idle');
     setConnectionMode('idle');
     setConnectionStatus('disconnected');
     setStatusMessage('');
@@ -573,6 +662,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest';
     inDuoRoomRef.current = false;
     clearPersistedRoomSession();
+    voiceManagerRef.current?.stop();
     serviceRef.current?.destroy({ closeRemoteDoc: shouldClose });
 
     const cleanName = sanitizePlayerName(nameOverride ?? playerNameRef.current, 'Alex');
@@ -581,6 +671,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setHostName(cleanName);
     setGuestName('Camille IA');
     setRemoteStream(null);
+    setRemoteSpeaking(false);
+    setVoiceStatus('idle');
     setAudioAutoplayBlocked(false);
     setConnectionMode('solo');
     setConnectionStatus('connected');
@@ -684,6 +776,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   );
 
   const toggleMic = useCallback((): void => {
+    // Unlock remote audio playback synchronously on Mic click (iOS Safari / mobile gesture)
+    void unlockRemoteAudio();
+
     if (!localStreamRef.current) {
       // Clicking Mic when permission hasn't been granted yet attempts non-blocking audio request
       void requestLocalAudio();
@@ -693,13 +788,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     }
     setMicMuted((prev) => {
       const next = !prev;
+      // Mute button rule: ONLY toggle track.enabled (NEVER stop track or close RTCPeerConnection)
       localStreamRef.current?.getAudioTracks().forEach((track) => {
         track.enabled = !next;
       });
       serviceRef.current?.syncMicMuted(next);
       return next;
     });
-  }, [requestLocalAudio]);
+  }, [requestLocalAudio, unlockRemoteAudio]);
 
   const sendChatMessage = useCallback(async (text: string): Promise<void> => {
     const trimmed = text.trim().slice(0, 280);
@@ -841,15 +937,6 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Stop local audio tracks ONLY on full provider unmount
-  useEffect(() => {
-    return () => {
-      localStreamRef.current?.getTracks().forEach((t) => t.stop());
-      // NEVER close the remote Firestore doc on page refresh/unmount so auto-reconnect works!
-      serviceRef.current?.destroy({ closeRemoteDoc: false });
-    };
-  }, []);
-
   const isHost = connectionMode === 'p2p-host';
   const isGuest = connectionMode === 'p2p-guest';
   const isAIMode = connectionMode === 'solo';
@@ -858,12 +945,48 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     ((isHost || isGuest) &&
       (connectionStatus === 'waiting' || connectionStatus === 'connected'));
   const guestConnected = isAIMode || Boolean(guestName.trim());
+  const bothDuoPlayersPresent =
+    !isAIMode &&
+    inRoom &&
+    Boolean(roomCode) &&
+    Boolean(hostName.trim()) &&
+    Boolean(guestName.trim());
   const isConnected = connectionStatus === 'connected';
   const partnerName = isAIMode
     ? 'Camille IA'
     : isHost
       ? guestName || ''
       : hostName || 'Hôte';
+
+  // Single root WebRTC voice handshake lifecycle:
+  // Starts ONLY once both hostName and guestName exist in Firestore, guarded against React StrictMode double-invoke.
+  useEffect(() => {
+    let isCancelled = false;
+    if (!bothDuoPlayersPresent) {
+      voiceManagerRef.current?.stop();
+      return;
+    }
+
+    const mgr = ensureVoiceManager();
+    if (!isCancelled) {
+      mgr.start(roomCode, role);
+    }
+
+    return () => {
+      isCancelled = true;
+      mgr.stop();
+    };
+  }, [bothDuoPlayersPresent, ensureVoiceManager, role, roomCode]);
+
+  // Stop local audio tracks & voice call ONLY on full provider unmount
+  useEffect(() => {
+    return () => {
+      voiceManagerRef.current?.stop();
+      localStreamRef.current?.getTracks().forEach((t) => t.stop());
+      // NEVER close the remote Firestore doc on page refresh/unmount so auto-reconnect works!
+      serviceRef.current?.destroy({ closeRemoteDoc: false });
+    };
+  }, []);
 
   const value = useMemo<RoomContextValue>(
     () => ({
@@ -895,6 +1018,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       micMuted,
       micStatus,
       micHint,
+      voiceStatus,
+      retryVoiceCall,
       audioAutoplayBlocked,
       unlockRemoteAudio,
       hostHasAudio,
@@ -902,6 +1027,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       hostMicMuted,
       guestMicMuted,
       localSpeaking,
+      localAudioLevel,
       remoteSpeaking,
       chatMessages,
       unreadChatCount,
@@ -954,6 +1080,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       micMuted,
       micStatus,
       micHint,
+      voiceStatus,
+      retryVoiceCall,
       audioAutoplayBlocked,
       unlockRemoteAudio,
       hostHasAudio,
@@ -961,6 +1089,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       hostMicMuted,
       guestMicMuted,
       localSpeaking,
+      localAudioLevel,
       remoteSpeaking,
       chatMessages,
       unreadChatCount,
@@ -988,8 +1117,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   return (
     <RoomContext.Provider value={value}>
-      {/* Single persistent audio-only element at root: NEVER unmounts between Room Menu & Parcheesi */}
-      <audio ref={remoteAudioRef} data-testid="remote-voice-audio" autoPlay playsInline className="hidden" />
+      {/* Single persistent audio-only element at root: NEVER unmounts or uses display:none between Room Menu & Parcheesi */}
+      <audio
+        ref={remoteAudioRef}
+        data-testid="remote-voice-audio"
+        autoPlay
+        playsInline
+        className="block fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
+      />
       {children}
     </RoomContext.Provider>
   );

@@ -6,6 +6,12 @@ export type ConnectionStatus = 'disconnected' | 'creating' | 'waiting' | 'connec
 export type RoomRole = 'host' | 'guest';
 export type QuickReactionEmoji = '❤️' | '😂' | '🔥';
 export type MicAccessStatus = 'idle' | 'granted' | 'denied' | 'unavailable';
+export type VoiceConnectionStatus =
+  | 'idle'
+  | 'connecting'
+  | 'connected-active'
+  | 'connected-no-packets'
+  | 'failed';
 
 export interface RoomChatMessage {
   id: string;

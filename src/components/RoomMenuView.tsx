@@ -18,11 +18,13 @@ import type {
   QuickReactionEmoji,
   RoomChatMessage,
   RoomRole,
+  VoiceConnectionStatus,
 } from '../types/duoplay';
 import { buildRoomShareUrl, copyTextToClipboard } from '../utils/clipboard';
 import { useI18n } from '../i18n/LanguageContext';
 import { VoiceAvatarCard } from './VoiceAvatarCard';
 import { LiveChatPanel } from './LiveChatPanel';
+import { LocalSpeakingBars, VoiceStatusBadge } from './VoiceStatusBadge';
 
 interface RoomMenuViewProps {
   roomCode: string;
@@ -39,6 +41,9 @@ interface RoomMenuViewProps {
   micMuted: boolean;
   micStatus: MicAccessStatus;
   micHint: string | null;
+  hasLocalMic: boolean;
+  localAudioLevel: number;
+  voiceStatus: VoiceConnectionStatus;
   hostHasAudio: boolean;
   guestHasAudio: boolean;
   hostMicMuted: boolean;
@@ -51,6 +56,7 @@ interface RoomMenuViewProps {
   onSetGameMode: (mode: ParchisiMode) => void;
   onStartParcheesi: () => void;
   onToggleMic: () => void;
+  onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
   onSendChatMessage: (text: string) => Promise<void>;
   onSendQuickReaction: (emoji: QuickReactionEmoji) => Promise<void>;
@@ -72,6 +78,9 @@ export function RoomMenuView({
   micMuted,
   micStatus,
   micHint,
+  hasLocalMic,
+  localAudioLevel,
+  voiceStatus,
   hostHasAudio,
   guestHasAudio,
   hostMicMuted,
@@ -84,6 +93,7 @@ export function RoomMenuView({
   onSetGameMode,
   onStartParcheesi,
   onToggleMic,
+  onRetryVoiceCall,
   onRequestLeaveRoom,
   onSendChatMessage,
   onSendQuickReaction,
@@ -200,7 +210,7 @@ export function RoomMenuView({
                 </div>
 
                 {/* Quick Voice & Leave controls */}
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
                   <button
                     type="button"
                     data-testid="room-menu-mic-toggle"
@@ -217,7 +227,16 @@ export function RoomMenuView({
                       <Mic className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
                     )}
                     <span>{micMuted ? t.micMuted : t.micActive}</span>
+                    <LocalSpeakingBars
+                      level={localAudioLevel}
+                      muted={micMuted}
+                      hasMic={hasLocalMic}
+                    />
                   </button>
+
+                  {!isAIMode && (
+                    <VoiceStatusBadge status={voiceStatus} onRetry={onRetryVoiceCall} />
+                  )}
 
                   <button
                     type="button"

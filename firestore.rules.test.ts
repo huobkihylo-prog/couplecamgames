@@ -604,3 +604,113 @@ test('Dirty Dozen + mid-game lock adversarial payloads are denied while valid Ro
     false,
   );
 });
+
+test('firestore.rules secures /rooms/{code}/voice/{sessionId} and /candidates/{candidateId}', () => {
+  // Structural assertions on deployed voice rules
+  assert.match(
+    RULES_SRC,
+    /match \/voice\/\{sessionId\}[\s\S]*?isValidId\(sessionId\)[\s\S]*?isValidVoiceSession\(incoming\(\)\)[\s\S]*?incoming\(\)\.answer == null/,
+  );
+  assert.match(
+    RULES_SRC,
+    /existing\(\)\.answer == null[\s\S]*?incoming\(\)\.answer != null[\s\S]*?incoming\(\)\.offer == existing\(\)\.offer[\s\S]*?affectedKeys\(\)\.hasOnly\(\['answer', 'guestHasAudio', 'updatedAt'\]\)/,
+  );
+  assert.match(
+    RULES_SRC,
+    /match \/voice\/\{sessionId\}[\s\S]*?allow delete: if false;[\s\S]*?match \/candidates\/\{candidateId\}[\s\S]*?isValidVoiceCandidate\(incoming\(\)\)[\s\S]*?allow update, delete: if false;/,
+  );
+
+  const isValidId = (id: unknown) =>
+    typeof id === 'string' && id.length >= 1 && id.length <= 128 && /^[a-zA-Z0-9_-]+$/.test(id);
+
+  const canCreateVoiceSession = (
+    code: string,
+    sessionId: string,
+    parentRoom: Record<string, unknown> | null,
+    incoming: Record<string, unknown>,
+    requestTime: number,
+  ) => {
+    if (!isValidRoomCode(code) || !isValidId(sessionId) || !parentRoom || parentRoom.status === 'closed') {
+      return false;
+    }
+    const keys = Object.keys(incoming);
+    const allowed = ['offer', 'answer', 'hostHasAudio', 'guestHasAudio', 'createdAt', 'updatedAt'];
+    if (!allowed.every((k) => keys.includes(k)) || !keys.every((k) => allowed.includes(k))) return false;
+    if (!incoming.offer || !isValidSdp(incoming.offer, 'offer')) return false;
+    if (incoming.answer !== null) return false;
+    if (typeof incoming.hostHasAudio !== 'boolean' || typeof incoming.guestHasAudio !== 'boolean') return false;
+    return incoming.createdAt === requestTime && incoming.updatedAt === requestTime;
+  };
+
+  const canAnswerVoiceSession = (
+    code: string,
+    sessionId: string,
+    parentRoom: Record<string, unknown> | null,
+    existing: Record<string, unknown>,
+    incoming: Record<string, unknown>,
+    requestTime: number,
+  ) => {
+    if (!isValidRoomCode(code) || !isValidId(sessionId) || !parentRoom || parentRoom.status === 'closed') {
+      return false;
+    }
+    if (existing.answer !== null) return false;
+    if (!incoming.answer || !isValidSdp(incoming.answer, 'answer')) return false;
+    if (JSON.stringify(incoming.offer) !== JSON.stringify(existing.offer)) return false;
+    if (incoming.hostHasAudio !== existing.hostHasAudio) return false;
+    if (incoming.createdAt !== existing.createdAt) return false;
+    if (incoming.updatedAt !== requestTime) return false;
+    const changed = affectedKeys(incoming, existing);
+    return changed.every((k) => ['answer', 'guestHasAudio', 'updatedAt'].includes(k));
+  };
+
+  const t0 = 1_700_000_000_000;
+  const t1 = t0 + 500;
+  const activeRoom = { status: 'connected' };
+  const closedRoom = { status: 'closed' };
+
+  const validVoiceCreate = {
+    offer: { type: 'offer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' },
+    answer: null,
+    hostHasAudio: true,
+    guestHasAudio: false,
+    createdAt: t0,
+    updatedAt: t0,
+  };
+
+  // Valid Host create
+  assert.equal(canCreateVoiceSession('A7K4', 'v-1700000000-abc123', activeRoom, validVoiceCreate, t0), true);
+  // Invalid sessionId denied
+  assert.equal(canCreateVoiceSession('A7K4', '../bad/id', activeRoom, validVoiceCreate, t0), false);
+  // Closed room denied
+  assert.equal(canCreateVoiceSession('A7K4', 'v-1700000000-abc123', closedRoom, validVoiceCreate, t0), false);
+
+  // Valid Guest answer ONCE
+  const answeredSession = {
+    ...validVoiceCreate,
+    answer: { type: 'answer', sdp: 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n' },
+    guestHasAudio: true,
+    updatedAt: t1,
+  };
+  assert.equal(
+    canAnswerVoiceSession('A7K4', 'v-1700000000-abc123', activeRoom, validVoiceCreate, answeredSession, t1),
+    true,
+  );
+  // Second overwrite of existing answer DENIED
+  assert.equal(
+    canAnswerVoiceSession('A7K4', 'v-1700000000-abc123', activeRoom, answeredSession, { ...answeredSession, updatedAt: t1 + 10 }, t1 + 10),
+    false,
+  );
+  // Mutating Host offer while answering DENIED
+  assert.equal(
+    canAnswerVoiceSession(
+      'A7K4',
+      'v-1700000000-abc123',
+      activeRoom,
+      validVoiceCreate,
+      { ...answeredSession, offer: { type: 'offer', sdp: 'tampered' } },
+      t1,
+    ),
+    false,
+  );
+});
+

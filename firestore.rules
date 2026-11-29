@@ -374,6 +374,17 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidCandidatePayload(cand) {
+      return cand is map &&
+        cand.keys().hasAll(['candidate']) &&
+        cand.keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment']) &&
+        cand.candidate is string &&
+        cand.candidate.size() <= 2048 &&
+        (!('sdpMid' in cand) || cand.sdpMid == null || (cand.sdpMid is string && cand.sdpMid.size() <= 64)) &&
+        (!('sdpMLineIndex' in cand) || cand.sdpMLineIndex == null || (cand.sdpMLineIndex is int && cand.sdpMLineIndex >= 0 && cand.sdpMLineIndex <= 32)) &&
+        (!('usernameFragment' in cand) || cand.usernameFragment == null || (cand.usernameFragment is string && cand.usernameFragment.size() <= 128));
+    }
+
     function isValidCandidate(data) {
       return data is map &&
         data.keys().hasAll(['sender', 'webrtcGen', 'candidate', 'createdAt']) &&
@@ -383,14 +394,30 @@ service cloud.firestore {
         data.webrtcGen is int &&
         data.webrtcGen >= 0 &&
         data.webrtcGen <= 1000 &&
-        data.candidate is map &&
-        data.candidate.keys().hasAll(['candidate']) &&
-        data.candidate.keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment']) &&
-        data.candidate.candidate is string &&
-        data.candidate.candidate.size() <= 2048 &&
-        (!('sdpMid' in data.candidate) || data.candidate.sdpMid == null || (data.candidate.sdpMid is string && data.candidate.sdpMid.size() <= 64)) &&
-        (!('sdpMLineIndex' in data.candidate) || data.candidate.sdpMLineIndex == null || (data.candidate.sdpMLineIndex is int && data.candidate.sdpMLineIndex >= 0 && data.candidate.sdpMLineIndex <= 32)) &&
-        (!('usernameFragment' in data.candidate) || data.candidate.usernameFragment == null || (data.candidate.usernameFragment is string && data.candidate.usernameFragment.size() <= 128)) &&
+        isValidCandidatePayload(data.candidate) &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidVoiceSession(data) {
+      return data is map &&
+        data.keys().hasAll(['offer', 'answer', 'hostHasAudio', 'guestHasAudio', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['offer', 'answer', 'hostHasAudio', 'guestHasAudio', 'createdAt', 'updatedAt']) &&
+        data.offer != null &&
+        isValidSdp(data.offer, 'offer') &&
+        isValidSdp(data.answer, 'answer') &&
+        data.hostHasAudio is bool &&
+        data.guestHasAudio is bool &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidVoiceCandidate(data) {
+      return data is map &&
+        data.keys().hasAll(['sender', 'candidate', 'createdAt']) &&
+        data.keys().hasOnly(['sender', 'candidate', 'createdAt']) &&
+        data.sender is string &&
+        data.sender in ['host', 'guest'] &&
+        isValidCandidatePayload(data.candidate) &&
         data.createdAt is timestamp;
     }
 
@@ -464,6 +491,51 @@ service cloud.firestore {
           roomExistsAndActive(code);
 
         allow update, delete: if false;
+      }
+
+      // Subcollection: /rooms/{code}/voice/{sessionId} (Per-handshake isolated audio WebRTC signaling)
+      match /voice/{sessionId} {
+        allow get: if isValidRoomCode(code) && isValidId(sessionId);
+        allow list: if isValidRoomCode(code);
+
+        // Host creates a fresh voice session with a non-null SDP offer and null answer
+        allow create: if isValidRoomCode(code) &&
+          isValidId(sessionId) &&
+          isValidVoiceSession(incoming()) &&
+          incoming().answer == null &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          roomExistsAndActive(code);
+
+        // Guest writes its SDP answer ONCE onto the active session (offer, hostHasAudio & createdAt strictly immutable)
+        allow update: if isValidRoomCode(code) &&
+          isValidId(sessionId) &&
+          isValidVoiceSession(incoming()) &&
+          existing().answer == null &&
+          incoming().answer != null &&
+          incoming().offer == existing().offer &&
+          incoming().hostHasAudio == existing().hostHasAudio &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['answer', 'guestHasAudio', 'updatedAt']) &&
+          roomExistsAndActive(code);
+
+        allow delete: if false;
+
+        // Subcollection: /rooms/{code}/voice/{sessionId}/candidates/{candidateId}
+        match /candidates/{candidateId} {
+          allow get: if isValidRoomCode(code) && isValidId(sessionId) && isValidId(candidateId);
+          allow list: if isValidRoomCode(code) && isValidId(sessionId);
+
+          allow create: if isValidRoomCode(code) &&
+            isValidId(sessionId) &&
+            isValidId(candidateId) &&
+            isValidVoiceCandidate(incoming()) &&
+            incoming().createdAt == request.time &&
+            roomExistsAndActive(code);
+
+          allow update, delete: if false;
+        }
       }
     }
   }

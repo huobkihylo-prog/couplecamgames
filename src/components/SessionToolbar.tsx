@@ -11,11 +11,12 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import type { ConnectionMode, ScreenView } from '../types/duoplay';
+import type { ConnectionMode, ScreenView, VoiceConnectionStatus } from '../types/duoplay';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { useI18n } from '../i18n/LanguageContext';
 import { CoupleCamLogo } from './CoupleCamLogo';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { LocalSpeakingBars, VoiceStatusBadge } from './VoiceStatusBadge';
 
 interface SessionToolbarProps {
   screen: ScreenView;
@@ -23,10 +24,14 @@ interface SessionToolbarProps {
   roomCode: string;
   isHostOrAi: boolean;
   micMuted: boolean;
+  hasLocalMic: boolean;
+  localAudioLevel: number;
+  voiceStatus: VoiceConnectionStatus;
   sfxMuted: boolean;
   chatOpen: boolean;
   unreadChatCount: number;
   onToggleMic: () => void;
+  onRetryVoiceCall: () => void;
   onToggleSfx: () => void;
   onToggleChat: () => void;
   onReturnToRoomMenu: () => void;
@@ -40,10 +45,14 @@ export function SessionToolbar({
   roomCode,
   isHostOrAi,
   micMuted,
+  hasLocalMic,
+  localAudioLevel,
+  voiceStatus,
   sfxMuted,
   chatOpen,
   unreadChatCount,
   onToggleMic,
+  onRetryVoiceCall,
   onToggleSfx,
   onToggleChat,
   onReturnToRoomMenu,
@@ -119,7 +128,9 @@ export function SessionToolbar({
                 onClick={handleCopyCode}
                 title={t.copyCodeBtn}
                 aria-label={`${t.roomLabel} #${roomCode} — ${t.copyCodeBtn}`}
-                className="min-h-[34px] inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white border border-[#EAE4DC] hover:border-[#FF6B57]/45 text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                className={`min-h-[34px] ${
+                  isInParcheesi ? 'hidden sm:inline-flex' : 'inline-flex'
+                } items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white border border-[#EAE4DC] hover:border-[#FF6B57]/45 text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer`}
               >
                 <span className="w-2 h-2 rounded-full bg-[#16A34A] shrink-0" />
                 <span className="hidden sm:inline text-[#6B7280] font-semibold">
@@ -142,9 +153,17 @@ export function SessionToolbar({
           )}
         </div>
 
-        {/* Right: Mic Toggle + Live Chat Drawer Toggle (in Parcheesi) + Settings Popover (ZERO Camera / Mirror) */}
-        <div className="flex items-center gap-1.5 shrink-0">
-          {/* Mic Toggle */}
+        {/* Right: Voice Status Badge + Mic Toggle (with local speaking bar) + Live Chat Drawer Toggle + Settings */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+          {connectionMode !== 'solo' && (
+            <VoiceStatusBadge
+              status={voiceStatus}
+              onRetry={onRetryVoiceCall}
+              compact
+            />
+          )}
+
+          {/* Mic Toggle + Live Local Audio Level Bars */}
           <button
             type="button"
             data-testid="toolbar-mic-btn"
@@ -152,13 +171,14 @@ export function SessionToolbar({
             title={micMuted ? t.micMuted : t.micActive}
             aria-label={micMuted ? t.micMuted : t.micActive}
             aria-pressed={micMuted}
-            className={`w-9 h-9 inline-flex items-center justify-center rounded-full border transition-all shrink-0 shadow-sm cursor-pointer ${
+            className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-full border transition-all shrink-0 shadow-sm cursor-pointer ${
               micMuted
                 ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5]'
                 : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
             }`}
           >
             {micMuted ? <MicOff className="w-4 h-4 shrink-0" /> : <Mic className="w-4 h-4 shrink-0" />}
+            <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
           </button>
 
           {/* Slide-over Live Chat Toggle during Parcheesi */}

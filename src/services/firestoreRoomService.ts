@@ -116,6 +116,7 @@ export interface FirestoreRoomCallbacks {
   onRemoteStream: (stream: MediaStream | null) => void;
   onMessage: (msg: PeerMessage) => void;
   onChatMessage?: (msg: RoomChatMessage, isFromRemote: boolean, isInitialHistory: boolean) => void;
+  onVoiceRenegotiateRequested?: () => void;
 }
 
 export interface RoomSnapshotMeta {
@@ -590,11 +591,6 @@ export class FirestoreRoomService {
       this.emitRoomSummary(cleanCode, updatedRoom);
       this.enterRoomSession(cleanCode, gen, 'connected');
       this.attachRoomListener(cleanCode, gen);
-
-      // If Host already published an audio WebRTC offer, answer in background
-      if (room.offer && room.webrtcGen > 0) {
-        void this.handleGuestIncomingOffer(cleanCode, room.offer, room.webrtcGen, gen);
-      }
       return true;
     } catch (err) {
       if (gen !== this.sessionGen) return false;
@@ -684,13 +680,6 @@ export class FirestoreRoomService {
 
       // Sync audio/presence fields in background without blocking instant UI recovery
       void this.adapter.updateRoom(cleanCode, audioPatch).catch(() => {});
-
-      // Re-establish audio-only WebRTC cleanly after refresh
-      if (role === 'host' && restoredRoom.guestName) {
-        void this.startHostWebRtcOffer(cleanCode, gen, false);
-      } else if (role === 'guest' && restoredRoom.offer && restoredRoom.webrtcGen > 0) {
-        void this.handleGuestIncomingOffer(cleanCode, restoredRoom.offer, restoredRoom.webrtcGen, gen);
-      }
       return true;
     } catch {
       if (gen !== this.sessionGen) return false;
@@ -748,39 +737,11 @@ export class FirestoreRoomService {
             this.guestJoinedNotified = true;
             this.lastKnownGuestHasAudio = Boolean(room.guestHasAudio);
             this.callbacks.onStatusChange('connected');
-            // Start non-blocking background audio-only WebRTC offer
-            void this.startHostWebRtcOffer(code, gen, false);
             return;
           }
 
           if (this.guestJoinedNotified) {
-            // Apply Guest audio WebRTC answer once per webrtcGen
-            if (
-              room.answer &&
-              room.webrtcGen === this.webrtcGen &&
-              this.appliedAnswerGen !== room.webrtcGen
-            ) {
-              this.appliedAnswerGen = room.webrtcGen;
-              void this.handleHostIncomingAnswer(room.answer, gen);
-            }
-
-            // If Guest enabled mic after joining without one, renegotiate audio cleanly
-            const guestNowHasAudio = Boolean(room.guestHasAudio);
-            if (guestNowHasAudio && !this.lastKnownGuestHasAudio) {
-              this.lastKnownGuestHasAudio = true;
-              void this.startHostWebRtcOffer(code, gen, false);
-            } else {
-              this.lastKnownGuestHasAudio = guestNowHasAudio;
-            }
-          }
-        } else if (this.role === 'guest') {
-          if (
-            this.hasEnteredRoom &&
-            room.offer &&
-            room.webrtcGen > 0 &&
-            room.webrtcGen !== this.appliedOfferGen
-          ) {
-            void this.handleGuestIncomingOffer(code, room.offer, room.webrtcGen, gen);
+            this.lastKnownGuestHasAudio = Boolean(room.guestHasAudio);
           }
         }
       },
@@ -852,7 +813,7 @@ export class FirestoreRoomService {
         if (payload && typeof payload === 'object' && 'type' in payload) {
           if (payload.type === 'ICE_RESTART_REQ') {
             if (this.role === 'host') {
-              void this.startHostWebRtcOffer(code, gen, true);
+              this.callbacks.onVoiceRenegotiateRequested?.();
             }
             return;
           }
@@ -1140,7 +1101,8 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Hot-activates or swaps local audio-only microphone track mid-session without dropping the room.
+   * Syncs local audio availability & mute state to Firestore room presence indicators.
+   * Actual WebRTC track attachment & renegotiation is owned exclusively by VoiceCallManager.
    */
   public setLocalAudioStream(stream: MediaStream | null, micMuted = this.localMicMuted): void {
     this.localStream = stream;
@@ -1148,7 +1110,6 @@ export class FirestoreRoomService {
     if (!this.hasEnteredRoom || !this.activeRoomCode) return;
 
     const code = this.activeRoomCode;
-    const gen = this.sessionGen;
     const hasAudio = Boolean(stream && stream.getAudioTracks().length > 0);
 
     void this.adapter
@@ -1159,28 +1120,6 @@ export class FirestoreRoomService {
         updatedAt: this.adapter.serverNow(),
       })
       .catch(() => {});
-
-    if (!hasAudio || !stream) return;
-
-    if (!this.pc) {
-      if (this.role === 'host' && this.guestJoinedNotified) {
-        void this.startHostWebRtcOffer(code, gen, false);
-      }
-      return;
-    }
-
-    const newAudio = stream.getAudioTracks()[0] ?? null;
-    const senders = typeof this.pc.getSenders === 'function' ? this.pc.getSenders() : [];
-    const audioSender = senders.find((s) => s.track?.kind === 'audio');
-
-    if (audioSender && newAudio) {
-      void audioSender.replaceTrack(newAudio).catch(() => {});
-      return;
-    }
-
-    if (this.role === 'host' && this.guestJoinedNotified) {
-      void this.startHostWebRtcOffer(code, gen, false);
-    }
   }
 
   /**

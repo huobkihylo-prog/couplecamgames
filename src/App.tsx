@@ -51,9 +51,12 @@ function CoupleCamApp() {
     roomGameState,
     parcheesiWins,
     recordParchisiVictory,
+    localStream,
     micMuted,
     micStatus,
     micHint,
+    voiceStatus,
+    retryVoiceCall,
     audioAutoplayBlocked,
     unlockRemoteAudio,
     hostHasAudio,
@@ -61,6 +64,7 @@ function CoupleCamApp() {
     hostMicMuted,
     guestMicMuted,
     localSpeaking,
+    localAudioLevel,
     remoteSpeaking,
     chatMessages,
     unreadChatCount,
@@ -237,6 +241,7 @@ function CoupleCamApp() {
   }, []);
 
   const partnerMicMuted = isHost ? guestMicMuted : hostMicMuted;
+  const hasLocalMic = Boolean(localStream && localStream.getAudioTracks().length > 0);
 
   return (
     <MotionConfig reducedMotion="user">
@@ -286,10 +291,14 @@ function CoupleCamApp() {
             roomCode={roomCode}
             isHostOrAi={isHost || isAIMode}
             micMuted={micMuted}
+            hasLocalMic={hasLocalMic}
+            localAudioLevel={localAudioLevel}
+            voiceStatus={voiceStatus}
             sfxMuted={sfxMuted}
             chatOpen={chatOpen}
             unreadChatCount={unreadChatCount}
             onToggleMic={toggleMic}
+            onRetryVoiceCall={retryVoiceCall}
             onToggleSfx={handleToggleSfx}
             onToggleChat={() => setChatOpen(!chatOpen)}
             onReturnToRoomMenu={handleReturnToRoomMenu}
@@ -320,6 +329,9 @@ function CoupleCamApp() {
                 micMuted={micMuted}
                 micStatus={micStatus}
                 micHint={micHint}
+                hasLocalMic={hasLocalMic}
+                localAudioLevel={localAudioLevel}
+                voiceStatus={voiceStatus}
                 hostHasAudio={hostHasAudio}
                 guestHasAudio={guestHasAudio}
                 hostMicMuted={hostMicMuted}
@@ -332,6 +344,7 @@ function CoupleCamApp() {
                 onSetGameMode={setGameMode}
                 onStartParcheesi={handleStartParcheesi}
                 onToggleMic={toggleMic}
+                onRetryVoiceCall={retryVoiceCall}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
                 onSendChatMessage={sendChatMessage}
                 onSendQuickReaction={sendQuickReaction}
