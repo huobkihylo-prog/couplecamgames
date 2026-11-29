@@ -714,3 +714,11 @@ test('firestore.rules secures /rooms/{code}/voice/{sessionId} and /candidates/{c
   );
 });
 
+test('firestore.rules validates Monopoly activeGame, exact 27-key monopolyState, and monotonic stateVersion', () => {
+  assert.match(RULES_SRC, /function isValidActiveGame\(val\)[\s\S]*?val in \['parcheesi', 'monopoly'\]/);
+  assert.match(RULES_SRC, /function isValidMonopolyState\(ms\)[\s\S]*?ms\.size\(\) == 27/);
+  assert.match(RULES_SRC, /prev\.activeGame == 'monopoly'[\s\S]*?isMonotonicGameState\(prev\.monopolyState, next\.monopolyState\)/);
+  assert.match(RULES_SRC, /prev\.activeGame in \['parcheesi', 'monopoly'\][\s\S]*?next\.activeGame == null/);
+});
+
+

@@ -20,6 +20,7 @@ import type {
   RoomChatMessage,
   RoomRole,
 } from '../types/duoplay';
+import type { MonopolyState } from '../game/monopolyTypes';
 import {
   db,
   ensureAnonymousAuth,
@@ -53,6 +54,7 @@ export interface FirestoreRoomDoc {
   diceCount: ParchisiDiceCount;
   gameMode?: ParchisiMode;
   gameState?: ParchisiState | null;
+  monopolyState?: MonopolyState | null;
   offer?: SdpPayload | null;
   answer?: SdpPayload | null;
   webrtcGen: number;
@@ -99,6 +101,7 @@ export interface RoomStateSummary {
   diceCount: ParchisiDiceCount;
   gameMode: ParchisiMode;
   gameState: ParchisiState | null;
+  monopolyState: MonopolyState | null;
   scores: Record<string, number>;
   hostHasAudio: boolean;
   guestHasAudio: boolean;
@@ -394,10 +397,16 @@ export class FirestoreRoomService {
       hostName: room.hostName || 'Hôte',
       guestName: room.guestName || '',
       status: room.status,
-      activeGame: room.activeGame === 'parcheesi' ? 'parcheesi' : null,
+      activeGame:
+        room.activeGame === 'parcheesi'
+          ? 'parcheesi'
+          : room.activeGame === 'monopoly'
+            ? 'monopoly'
+            : null,
       diceCount: room.diceCount === 1 ? 1 : 2,
       gameMode: room.gameMode === '4p' ? '4p' : '1v1',
       gameState: room.gameState ?? null,
+      monopolyState: room.monopolyState ?? null,
       scores: room.scores ?? {},
       hostHasAudio: Boolean(room.hostHasAudio),
       guestHasAudio: Boolean(room.guestHasAudio),
@@ -497,6 +506,7 @@ export class FirestoreRoomService {
         diceCount: diceCount === 1 ? 1 : 2,
         gameMode: '1v1',
         gameState: null,
+        monopolyState: null,
         offer: null,
         answer: null,
         webrtcGen: 0,
@@ -567,7 +577,9 @@ export class FirestoreRoomService {
       }
 
       const nextStatus: FirestoreRoomDoc['status'] =
-        room.activeGame === 'parcheesi' ? 'playing' : 'connected';
+        room.activeGame === 'parcheesi' || room.activeGame === 'monopoly'
+          ? 'playing'
+          : 'connected';
       const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
 
       await this.adapter.updateRoom(cleanCode, {
@@ -651,7 +663,10 @@ export class FirestoreRoomService {
               }
             : {
                 guestName: cleanName,
-                status: room.activeGame === 'parcheesi' ? 'playing' : 'connected',
+                status:
+                  room.activeGame === 'parcheesi' || room.activeGame === 'monopoly'
+                    ? 'playing'
+                    : 'connected',
                 guestHasAudio: hasAudio,
                 guestMicMuted: micMuted,
                 updatedAt: this.adapter.serverNow(),
@@ -663,7 +678,10 @@ export class FirestoreRoomService {
           ? { hostHasAudio: hasAudio, hostMicMuted: micMuted }
           : {
               guestName: cleanName,
-              status: room.activeGame === 'parcheesi' ? 'playing' : 'connected',
+              status:
+                room.activeGame === 'parcheesi' || room.activeGame === 'monopoly'
+                  ? 'playing'
+                  : 'connected',
               guestHasAudio: hasAudio,
               guestMicMuted: micMuted,
             }),
@@ -1190,6 +1208,47 @@ export class FirestoreRoomService {
   }
 
   /**
+   * Host-only: launches Monopoly simultaneously on both Host & Guest via non-destructive `updateDoc`.
+   */
+  public async startMonopoly(initialMonopolyState: MonopolyState): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(initialMonopolyState);
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        activeGame: 'monopoly',
+        status: 'playing',
+        monopolyState: cleanState,
+      };
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      activeGame: 'monopoly',
+      status: 'playing',
+      monopolyState: cleanState,
+      updatedAt: this.adapter.serverNow(),
+    });
+  }
+
+  /**
+   * Host-only: persists authoritative Monopoly `monopolyState` (and optional `scores`) onto `rooms/{code}`.
+   */
+  public async updateMonopolyState(
+    state: MonopolyState,
+    scores?: Record<string, number>,
+  ): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(state);
+    const patch: Record<string, unknown> = {
+      monopolyState: cleanState,
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (scores) {
+      patch.scores = scores;
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, patch);
+  }
+
+  /**
    * Host-only: returns both Host & Guest smoothly to the Room Menu WITHOUT closing the room or voice call.
    */
   public async returnToRoomMenu(): Promise<void> {
@@ -1200,12 +1259,14 @@ export class FirestoreRoomService {
         ...this.latestRoom,
         activeGame: null,
         gameState: null,
+        monopolyState: null,
         status: hasGuest ? 'connected' : 'waiting',
       };
     }
     await this.adapter.updateRoom(this.activeRoomCode, {
       activeGame: null,
       gameState: null,
+      monopolyState: null,
       status: hasGuest ? 'connected' : 'waiting',
       updatedAt: this.adapter.serverNow(),
     });
@@ -1310,6 +1371,7 @@ export class FirestoreRoomService {
           status: 'closed',
           activeGame: null,
           gameState: null,
+          monopolyState: null,
           updatedAt: this.adapter.serverNow(),
         })
         .catch(() => {});

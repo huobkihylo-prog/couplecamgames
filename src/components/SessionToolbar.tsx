@@ -85,14 +85,14 @@ export function SessionToolbar({
     }
   };
 
-  const isInParcheesi = screen === 'parcheesi';
+  const isInGame = screen === 'parcheesi' || screen === 'monopoly';
 
   return (
     <header className="sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/92 backdrop-blur-xl px-2.5 sm:px-6 py-2 shadow-[0_2px_14px_rgba(31,36,45,0.04)]">
       <div className="max-w-6xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
-        {/* Left: Brand Logo (or Host Back-to-Room-Menu button inside Parcheesi) + Room Code Pill */}
+        {/* Left: Brand Logo (or Host Back-to-Room-Menu button inside active game) + Room Code Pill */}
         <div className="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
-          {isInParcheesi && isHostOrAi ? (
+          {isInGame && isHostOrAi ? (
             <button
               type="button"
               data-testid="toolbar-back-room-menu"
@@ -113,7 +113,7 @@ export function SessionToolbar({
             <span
               data-testid="toolbar-status-pill"
               className={`${
-                isInParcheesi ? 'hidden sm:inline-flex' : 'inline-flex'
+                isInGame ? 'hidden sm:inline-flex' : 'inline-flex'
               } items-center gap-1 sm:gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#EAE4DC] text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-sm whitespace-nowrap shrink-0`}
             >
               <span aria-hidden="true">🤖</span>
@@ -129,7 +129,7 @@ export function SessionToolbar({
                 title={t.copyCodeBtn}
                 aria-label={`${t.roomLabel} #${roomCode} — ${t.copyCodeBtn}`}
                 className={`min-h-[34px] ${
-                  isInParcheesi ? 'hidden sm:inline-flex' : 'inline-flex'
+                  isInGame ? 'hidden sm:inline-flex' : 'inline-flex'
                 } items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white border border-[#EAE4DC] hover:border-[#FF6B57]/45 text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer`}
               >
                 <span className="w-2 h-2 rounded-full bg-[#16A34A] shrink-0" />
@@ -181,8 +181,8 @@ export function SessionToolbar({
             <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
           </button>
 
-          {/* Slide-over Live Chat Toggle during Parcheesi */}
-          {isInParcheesi && (
+          {/* Slide-over Live Chat Toggle during active game */}
+          {isInGame && (
             <button
               type="button"
               data-testid="toolbar-chat-btn"

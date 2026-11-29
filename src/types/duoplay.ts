@@ -1,6 +1,8 @@
+import type { MonopolyAction, MonopolyTokenId } from '../game/monopolyTypes';
+
 export type Language = 'fr' | 'en' | 'ar';
-export type ActiveGame = 'parcheesi' | null;
-export type ScreenView = 'lobby' | 'room-menu' | 'parcheesi';
+export type ActiveGame = 'parcheesi' | 'monopoly' | null;
+export type ScreenView = 'lobby' | 'room-menu' | 'parcheesi' | 'monopoly';
 export type ConnectionMode = 'idle' | 'p2p-host' | 'p2p-guest' | 'solo';
 export type ConnectionStatus = 'disconnected' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
 export type RoomRole = 'host' | 'guest';
@@ -46,6 +48,15 @@ export type PeerMessage =
     }
   | {
       type: 'PARCHISI_SYNC_REQ';
+    }
+  | {
+      type: 'MONOPOLY_ACTION';
+      action: MonopolyAction;
+    }
+  | {
+      type: 'MONOPOLY_START';
+      hostToken?: MonopolyTokenId;
+      guestToken?: MonopolyTokenId;
     }
   | {
       type: 'ICE_RESTART_REQ';

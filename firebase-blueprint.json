@@ -24,12 +24,12 @@
         },
         "activeGame": {
           "type": ["string", "null"],
-          "enum": [null, "parcheesi"],
-          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi' only when Host launches Parcheesi."
+          "enum": [null, "parcheesi", "monopoly"],
+          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi' or 'monopoly' only when Host launches that game."
         },
         "scores": {
           "type": "object",
-          "description": "Map of Parcheesi victory counters for the current room session."
+          "description": "Map of victory counters for the current room session."
         },
         "diceCount": {
           "type": "number",
@@ -44,6 +44,10 @@
         "gameState": {
           "type": ["object", "null"],
           "description": "Authoritative Parcheesi match snapshot with monotonic stateVersion and matchId, persisted on the room document for instant sync and page-refresh recovery."
+        },
+        "monopolyState": {
+          "type": ["object", "null"],
+          "description": "Authoritative classic Monopoly match snapshot with monotonic stateVersion and matchId, persisted on the room document for instant sync and page-refresh recovery."
         },
         "offer": {
           "type": ["object", "null"],

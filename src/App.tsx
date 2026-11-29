@@ -9,6 +9,8 @@ import { LobbyView } from './components/LobbyView';
 import { SessionToolbar } from './components/SessionToolbar';
 import { RoomMenuView } from './components/RoomMenuView';
 import { ParchisiDuoGameView } from './components/ParchisiDuoGameView';
+import { MonopolyGameView } from './components/monopoly/MonopolyGameView';
+import type { MonopolyTokenId } from './game/monopolyTypes';
 import { LiveChatPanel } from './components/LiveChatPanel';
 import { LeaveRoomModal } from './components/LeaveRoomModal';
 import { ToastStack, type AppToast } from './components/ToastStack';
@@ -49,8 +51,11 @@ function CoupleCamApp() {
     diceCount,
     gameMode,
     roomGameState,
+    roomMonopolyState,
     parcheesiWins,
+    monopolyWins,
     recordParchisiVictory,
+    recordMonopolyVictory,
     localStream,
     micMuted,
     micStatus,
@@ -79,10 +84,12 @@ function CoupleCamApp() {
     leaveRoom,
     startSoloMode,
     startParcheesi,
+    startMonopoly,
     returnToRoomMenu,
     setDiceCount,
     setGameMode,
     commitRoomGameState,
+    commitMonopolyState,
     toggleMic,
     sendData,
     onData,
@@ -107,12 +114,14 @@ function CoupleCamApp() {
     }, 2800);
   }, []);
 
-  // Derive the 3 persistent screens directly from RoomContext (RoomProvider NEVER unmounts!)
+  // Derive persistent screens directly from RoomContext (RoomProvider NEVER unmounts!)
   const screen: ScreenView = !inRoom
     ? 'lobby'
     : activeGame === 'parcheesi'
       ? 'parcheesi'
-      : 'room-menu';
+      : activeGame === 'monopoly'
+        ? 'monopoly'
+        : 'room-menu';
 
   // Mirror current top-level screen to document.body.dataset.state for testability
   useEffect(() => {
@@ -182,6 +191,11 @@ function CoupleCamApp() {
       void startParcheesi();
       return;
     }
+    if (auto === 'monopoly') {
+      startSoloMode(playerName || 'Alex');
+      void startMonopoly('hat', 'car');
+      return;
+    }
     if (initialJoinCode.length === 4) {
       const saved = loadPersistedRoomSession();
       if (saved && saved.roomCode === initialJoinCode) {
@@ -218,6 +232,15 @@ function CoupleCamApp() {
     pendingGameMessagesRef.current = [];
     void startParcheesi();
   }, [startParcheesi]);
+
+  const handleStartMonopoly = useCallback(
+    (hostToken: MonopolyTokenId, guestToken: MonopolyTokenId) => {
+      soundFx.click();
+      pendingGameMessagesRef.current = [];
+      void startMonopoly(hostToken, guestToken);
+    },
+    [startMonopoly],
+  );
 
   const handleReturnToRoomMenu = useCallback(() => {
     soundFx.click();
@@ -326,6 +349,7 @@ function CoupleCamApp() {
                 diceCount={diceCount}
                 gameMode={gameMode}
                 parcheesiWins={parcheesiWins}
+                monopolyWins={monopolyWins}
                 micMuted={micMuted}
                 micStatus={micStatus}
                 micHint={micHint}
@@ -343,6 +367,7 @@ function CoupleCamApp() {
                 onSetDiceCount={setDiceCount}
                 onSetGameMode={setGameMode}
                 onStartParcheesi={handleStartParcheesi}
+                onStartMonopoly={handleStartMonopoly}
                 onToggleMic={toggleMic}
                 onRetryVoiceCall={retryVoiceCall}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
@@ -413,6 +438,72 @@ function CoupleCamApp() {
                 )}
 
                 {/* Slide-over Live Chat Drawer inside Parcheesi */}
+                {chatOpen && (
+                  <LiveChatPanel
+                    messages={chatMessages}
+                    localRole={role}
+                    onSendMessage={sendChatMessage}
+                    onSendReaction={sendQuickReaction}
+                    variant="drawer"
+                    onClose={() => setChatOpen(false)}
+                  />
+                )}
+              </motion.div>
+            </GameErrorBoundary>
+          )}
+
+          {screen === 'monopoly' && (
+            <GameErrorBoundary
+              resetKey={`${roomCode}-${screen}`}
+              canReturnToRoomMenu={isHost || isAIMode}
+              onReturnToRoomMenu={handleReturnToRoomMenu}
+              title={t.errorBoundaryTitle}
+              subtitle={t.errorBoundarySub}
+              returnLabel={t.backToRoomMenu}
+            >
+              <motion.div
+                key="monopoly-screen"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
+              >
+                <MonopolyGameView
+                  localName={playerName}
+                  partnerName={partnerName}
+                  connectionMode={connectionMode}
+                  roomMonopolyState={roomMonopolyState}
+                  onCommitMonopolyState={commitMonopolyState}
+                  onRecordVictory={recordMonopolyVictory}
+                  onSendPeerMessage={sendData}
+                  registerPeerHandler={registerPeerHandler}
+                  onReturnToRoomMenu={handleReturnToRoomMenu}
+                />
+
+                {/* Floating Quick Reactions during Monopoly */}
+                {floatingReactions.length > 0 && (
+                  <div
+                    aria-hidden="true"
+                    className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center overflow-hidden"
+                  >
+                    <div className="relative w-72 h-36">
+                      {floatingReactions.map((r) => (
+                        <div
+                          key={r.id}
+                          style={{ left: `calc(50% + ${r.offsetX}px)` }}
+                          className="absolute bottom-0 -translate-x-1/2 flex flex-col items-center animate-bounce"
+                        >
+                          <span className="text-3xl drop-shadow-sm">{r.emoji}</span>
+                          <span className="mt-0.5 px-2 py-0.5 rounded-full bg-white/95 border border-[#EAE4DC] text-[10px] font-bold text-[#1F242D] shadow-xs whitespace-nowrap">
+                            {r.senderName}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* Slide-over Live Chat Drawer inside Monopoly */}
                 {chatOpen && (
                   <LiveChatPanel
                     messages={chatMessages}

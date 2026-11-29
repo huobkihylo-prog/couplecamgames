@@ -26,6 +26,8 @@ import type {
 import { FirestoreRoomService } from '../services/firestoreRoomService';
 import { VoiceCallManager } from '../services/voiceCallManager';
 import { startParchisiMatch } from '../game/parchisiLogic';
+import { createInitialMonopolyState } from '../game/monopolyLogic';
+import type { MonopolyState, MonopolyTokenId } from '../game/monopolyTypes';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
   clearPersistedRoomSession,
@@ -58,8 +60,11 @@ export interface RoomContextValue {
   diceCount: ParchisiDiceCount;
   gameMode: ParchisiMode;
   roomGameState: ParchisiState | null;
+  roomMonopolyState: MonopolyState | null;
   parcheesiWins: number;
+  monopolyWins: number;
   recordParchisiVictory: () => void;
+  recordMonopolyVictory: () => void;
 
   // Audio-only voice state (ZERO video)
   localStream: MediaStream | null;
@@ -95,10 +100,12 @@ export interface RoomContextValue {
   leaveRoom: () => void;
   startSoloMode: (name?: string) => void;
   startParcheesi: () => Promise<void>;
+  startMonopoly: (hostToken?: MonopolyTokenId, guestToken?: MonopolyTokenId) => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
   setGameMode: (mode: ParchisiMode) => void;
   commitRoomGameState: (state: ParchisiState, scores?: Record<string, number>) => Promise<void>;
+  commitMonopolyState: (state: MonopolyState, scores?: Record<string, number>) => Promise<void>;
   requestLocalAudio: () => Promise<MediaStream | null>;
   toggleMic: () => void;
 
@@ -207,7 +214,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [diceCount, setDiceCountState] = useState<ParchisiDiceCount>(2);
   const [gameMode, setGameModeState] = useState<ParchisiMode>('1v1');
   const [roomGameState, setRoomGameState] = useState<ParchisiState | null>(null);
+  const [roomMonopolyState, setRoomMonopolyState] = useState<MonopolyState | null>(null);
   const [parcheesiWins, setParcheesiWins] = useState<number>(0);
+  const [monopolyWins, setMonopolyWins] = useState<number>(0);
 
   // Audio-only voice state
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -249,6 +258,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   chatOpenRef.current = chatOpen;
   const activeGameRef = useRef<ActiveGame>(activeGame);
   activeGameRef.current = activeGame;
+  const hostNameRef = useRef<string>(hostName);
+  hostNameRef.current = hostName;
+  const guestNameRef = useRef<string>(guestName);
+  guestNameRef.current = guestName;
   const inDuoRoomRef = useRef<boolean>(false);
 
   const dataSubscribersRef = useRef<Set<(msg: PeerMessage) => void>>(new Set());
@@ -388,6 +401,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             setConnectionMode('idle');
             setActiveGame(null);
             setRoomGameState(null);
+            setRoomMonopolyState(null);
             setRemoteStream(null);
             setRemoteSpeaking(false);
             setVoiceStatus('idle');
@@ -408,6 +422,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setDiceCountState(summary.diceCount);
           setGameModeState(summary.gameMode);
           setRoomGameState(summary.gameState);
+          setRoomMonopolyState(summary.monopolyState);
           setHostHasAudio(summary.hostHasAudio);
           setGuestHasAudio(summary.guestHasAudio);
           setHostMicMuted(summary.hostMicMuted);
@@ -444,7 +459,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           if (
             isFromRemote &&
             !isInitialHistory &&
-            activeGameRef.current === 'parcheesi' &&
+            (activeGameRef.current === 'parcheesi' || activeGameRef.current === 'monopoly') &&
             !chatOpenRef.current
           ) {
             setUnreadChatCount((c) => c + 1);
@@ -652,6 +667,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setGuestName('');
     setActiveGame(null);
     setRoomGameState(null);
+    setRoomMonopolyState(null);
     setChatMessages([]);
     setUnreadChatCount(0);
     setChatOpenState(false);
@@ -666,6 +682,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     serviceRef.current?.destroy({ closeRemoteDoc: shouldClose });
 
     const cleanName = sanitizePlayerName(nameOverride ?? playerNameRef.current, 'Alex');
+    playerNameRef.current = cleanName;
+    hostNameRef.current = cleanName;
+    guestNameRef.current = 'Camille IA';
+    connectionModeRef.current = 'solo';
+
     setPlayerNameState(cleanName);
     setRole('host');
     setHostName(cleanName);
@@ -680,12 +701,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomCode('SOLO');
     setActiveGame(null);
     setRoomGameState(null);
+    setRoomMonopolyState(null);
     setChatMessages([
       {
         id: 'solo-welcome',
         sender: 'guest',
         senderName: 'Camille IA',
-        text: 'Bienvenue dans le salon Parcheesi ! Choisis 1 Dé ou 2 Dés et lance la partie quand tu veux 🎲',
+        text: 'Bienvenue ! Choisis Parcheesi ou Monopoly pour jouer contre moi 🎲🎩',
         kind: 'text',
         createdAtMs: Date.now(),
       },
@@ -718,16 +740,50 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
-   * Host-only return from Parcheesi to Room Menu without disconnecting room or audio.
+   * Host-only launch of Monopoly from the Room Menu.
+   */
+  const startMonopoly = useCallback(
+    async (
+      hostToken: MonopolyTokenId = 'hat',
+      guestToken: MonopolyTokenId = 'car',
+    ): Promise<void> => {
+      const hName = sanitizePlayerName(hostNameRef.current || playerNameRef.current, 'Hôte');
+      const gName =
+        connectionModeRef.current === 'solo'
+          ? 'Camille IA'
+          : sanitizePlayerName(guestNameRef.current, 'Invité');
+      const initialState = createInitialMonopolyState(hName, gName, hostToken, guestToken, Date.now());
+
+      if (connectionModeRef.current === 'solo') {
+        setRoomMonopolyState(initialState);
+        setActiveGame('monopoly');
+        return;
+      }
+      if (connectionModeRef.current !== 'p2p-host') return;
+      setRoomMonopolyState(initialState);
+      setActiveGame('monopoly');
+      try {
+        await serviceRef.current?.startMonopoly(initialState);
+      } catch (err) {
+        console.warn('[Monopoly RoomContext] startMonopoly failed:', err);
+      }
+    },
+    [],
+  );
+
+  /**
+   * Host-only return from Parcheesi or Monopoly to Room Menu without disconnecting room or audio.
    */
   const returnToRoomMenu = useCallback(async (): Promise<void> => {
     if (connectionModeRef.current === 'solo') {
       setRoomGameState(null);
+      setRoomMonopolyState(null);
       setActiveGame(null);
       return;
     }
     if (connectionModeRef.current !== 'p2p-host') return;
     setRoomGameState(null);
+    setRoomMonopolyState(null);
     setActiveGame(null);
     try {
       await serviceRef.current?.returnToRoomMenu();
@@ -770,6 +826,19 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         await serviceRef.current?.updateGameState(state, scores);
       } catch (err) {
         console.warn('[Parcheesi RoomContext] commitRoomGameState failed:', err);
+      }
+    },
+    [],
+  );
+
+  const commitMonopolyState = useCallback(
+    async (state: MonopolyState, scores?: Record<string, number>): Promise<void> => {
+      setRoomMonopolyState(state);
+      if (connectionModeRef.current !== 'p2p-host') return;
+      try {
+        await serviceRef.current?.updateMonopolyState(state, scores);
+      } catch (err) {
+        console.warn('[Monopoly RoomContext] commitMonopolyState failed:', err);
       }
     },
     [],
@@ -884,6 +953,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   const recordParchisiVictory = useCallback(() => {
     setParcheesiWins((w) => w + 1);
+  }, []);
+
+  const recordMonopolyVictory = useCallback(() => {
+    setMonopolyWins((w) => w + 1);
   }, []);
 
   // Auto-Reconnect from `sessionStorage` on mount (restores exact Room Menu or active Parcheesi game!)
@@ -1011,8 +1084,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       diceCount,
       gameMode,
       roomGameState,
+      roomMonopolyState,
       parcheesiWins,
+      monopolyWins,
       recordParchisiVictory,
+      recordMonopolyVictory,
       localStream,
       remoteStream,
       micMuted,
@@ -1042,10 +1118,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       leaveRoom,
       startSoloMode,
       startParcheesi,
+      startMonopoly,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
       commitRoomGameState,
+      commitMonopolyState,
       requestLocalAudio,
       toggleMic,
       sendData,
@@ -1073,8 +1151,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       diceCount,
       gameMode,
       roomGameState,
+      roomMonopolyState,
       parcheesiWins,
+      monopolyWins,
       recordParchisiVictory,
+      recordMonopolyVictory,
       localStream,
       remoteStream,
       micMuted,
@@ -1104,10 +1185,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       leaveRoom,
       startSoloMode,
       startParcheesi,
+      startMonopoly,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
       commitRoomGameState,
+      commitMonopolyState,
       requestLocalAudio,
       toggleMic,
       sendData,

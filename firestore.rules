@@ -25,7 +25,7 @@ service cloud.firestore {
     }
 
     function isValidActiveGame(val) {
-      return val == null || (val is string && val == 'parcheesi');
+      return val == null || (val is string && val in ['parcheesi', 'monopoly']);
     }
 
     function isValidGameMode(val) {
@@ -45,7 +45,7 @@ service cloud.firestore {
       );
     }
 
-    // Exact 23-key ParchisiState validation: size() == 23 + keys().hasOnly(23-key allowlist) guarantees all 23 required keys with zero shadow fields
+    // Exact 23-key ParchisiState validation
     function isValidGameState(gs, roomDiceCount) {
       return gs == null || (
         gs is map &&
@@ -126,6 +126,90 @@ service cloud.firestore {
       );
     }
 
+    // Exact 27-key MonopolyState validation
+    function isValidMonopolyState(ms) {
+      return ms == null || (
+        ms is map &&
+        ms.size() == 27 &&
+        ms.keys().hasOnly([
+          'matchId',
+          'stateVersion',
+          'turn',
+          'phase',
+          'dice',
+          'diceRollSeq',
+          'doublesCount',
+          'hasRolledThisTurn',
+          'extraRollPending',
+          'players',
+          'ownership',
+          'houses',
+          'mortgaged',
+          'chanceDeck',
+          'chestDeck',
+          'pendingSpaceIndex',
+          'auction',
+          'trade',
+          'debt',
+          'lastCard',
+          'lastMoveAnim',
+          'lastEventText',
+          'eventLog',
+          'winner',
+          'winReason',
+          'turnCount',
+          'updatedAt'
+        ]) &&
+        ms.matchId is string &&
+        ms.matchId.size() >= 1 &&
+        ms.matchId.size() <= 64 &&
+        ms.stateVersion is int &&
+        ms.stateVersion >= 0 &&
+        ms.stateVersion <= 100000 &&
+        ms.turn is string &&
+        ms.turn in ['host', 'guest'] &&
+        ms.phase is string &&
+        ms.phase in ['WAIT_ROLL', 'BUY_OR_AUCTION', 'AUCTION', 'MANAGE_TURN', 'RAISE_FUNDS', 'TRADE_PENDING', 'GAME_OVER'] &&
+        (ms.dice == null || (ms.dice is list && ms.dice.size() == 2)) &&
+        ms.diceRollSeq is int &&
+        ms.diceRollSeq >= 0 &&
+        ms.diceRollSeq <= 100000 &&
+        ms.doublesCount is int &&
+        ms.doublesCount >= 0 &&
+        ms.doublesCount <= 10 &&
+        ms.hasRolledThisTurn is bool &&
+        ms.extraRollPending is bool &&
+        ms.players is map &&
+        ms.players.size() == 2 &&
+        ms.ownership is map &&
+        ms.ownership.size() <= 40 &&
+        ms.houses is map &&
+        ms.houses.size() <= 40 &&
+        ms.mortgaged is map &&
+        ms.mortgaged.size() <= 40 &&
+        ms.chanceDeck is list &&
+        ms.chanceDeck.size() <= 20 &&
+        ms.chestDeck is list &&
+        ms.chestDeck.size() <= 20 &&
+        (ms.pendingSpaceIndex == null || (ms.pendingSpaceIndex is int && ms.pendingSpaceIndex >= 0 && ms.pendingSpaceIndex < 40)) &&
+        (ms.auction == null || (ms.auction is map && ms.auction.size() <= 8)) &&
+        (ms.trade == null || (ms.trade is map && ms.trade.size() <= 12)) &&
+        (ms.debt == null || (ms.debt is map && ms.debt.size() <= 8)) &&
+        (ms.lastCard == null || (ms.lastCard is map && ms.lastCard.size() <= 8)) &&
+        (ms.lastMoveAnim == null || (ms.lastMoveAnim is map && ms.lastMoveAnim.size() <= 6)) &&
+        ms.lastEventText is string &&
+        ms.lastEventText.size() <= 200 &&
+        ms.eventLog is list &&
+        ms.eventLog.size() <= 24 &&
+        (ms.winner == null || (ms.winner is string && ms.winner in ['host', 'guest'])) &&
+        (ms.winReason == null || (ms.winReason is string && ms.winReason.size() <= 200)) &&
+        ms.turnCount is int &&
+        ms.turnCount >= 0 &&
+        ms.turnCount <= 100000 &&
+        ms.updatedAt is int
+      );
+    }
+
     function isMonotonicGameState(prev, next) {
       return next == null ||
         prev == null ||
@@ -163,6 +247,7 @@ service cloud.firestore {
           'diceCount',
           'gameMode',
           'gameState',
+          'monopolyState',
           'offer',
           'answer',
           'webrtcGen',
@@ -200,6 +285,7 @@ service cloud.firestore {
     function isValidRoom(data) {
       return isValidRoomCore(data) &&
         (!('gameState' in data) || isValidGameState(data.gameState, data.diceCount)) &&
+        (!('monopolyState' in data) || isValidMonopolyState(data.monopolyState)) &&
         (!('offer' in data) || isValidSdp(data.offer, 'offer')) &&
         (!('answer' in data) || isValidSdp(data.answer, 'answer'));
     }
@@ -213,6 +299,7 @@ service cloud.firestore {
         next.hostName == prev.hostName &&
         next.updatedAt == request.time &&
         (!changed.hasAny(['gameState', 'diceCount']) || !('gameState' in next) || isValidGameState(next.gameState, next.diceCount)) &&
+        (!changed.hasAny(['monopolyState']) || !('monopolyState' in next) || isValidMonopolyState(next.monopolyState)) &&
         (!changed.hasAny(['offer']) || !('offer' in next) || isValidSdp(next.offer, 'offer')) &&
         (!changed.hasAny(['answer']) || !('answer' in next) || isValidSdp(next.answer, 'answer')) && (
           // Action 2C: Host commits authoritative Parcheesi gameState & scores while playing (diceCount & gameMode STRICTLY LOCKED)
@@ -230,9 +317,22 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
+          // Action 2C-M: Host commits authoritative Monopoly monopolyState & scores while playing
+          (
+            prev.activeGame == 'monopoly' &&
+            next.activeGame == 'monopoly' &&
+            next.status == 'playing' &&
+            next.guestName == prev.guestName &&
+            (!('monopolyState' in prev) || !('monopolyState' in next) || isMonotonicGameState(prev.monopolyState, next.monopolyState)) &&
+            changed.hasOnly([
+              'monopolyState',
+              'scores',
+              'updatedAt'
+            ])
+          ) ||
           // Action 1: Guest joins the room into Room Menu (or rejoins active game) without mutating activeGame or settings
           (
-            next.status == (prev.activeGame == 'parcheesi' ? 'playing' : 'connected') &&
+            next.status == (prev.activeGame in ['parcheesi', 'monopoly'] ? 'playing' : 'connected') &&
             next.activeGame == prev.activeGame &&
             next.guestName.size() >= 1 &&
             changed.hasOnly([
@@ -271,17 +371,32 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
-          // Action 2D: Host returns both players from Parcheesi back to Room Menu (clears activeGame & gameState)
+          // Action 2B-M: Host launches Monopoly from Room Menu with initial monopolyState
           (
-            prev.activeGame == 'parcheesi' &&
+            prev.activeGame == null &&
+            next.activeGame == 'monopoly' &&
+            next.status == 'playing' &&
+            next.guestName == prev.guestName &&
+            changed.hasOnly([
+              'activeGame',
+              'status',
+              'monopolyState',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2D: Host returns both players from Parcheesi or Monopoly back to Room Menu
+          (
+            prev.activeGame in ['parcheesi', 'monopoly'] &&
             next.activeGame == null &&
             next.status in ['waiting', 'connected'] &&
             next.guestName == prev.guestName &&
             (!('gameState' in next) || next.gameState == null) &&
+            (!('monopolyState' in next) || next.monopolyState == null) &&
             changed.hasOnly([
               'activeGame',
               'status',
               'gameState',
+              'monopolyState',
               'updatedAt'
             ])
           ) ||
@@ -331,10 +446,12 @@ service cloud.firestore {
             next.status == 'closed' &&
             next.activeGame == null &&
             (!('gameState' in next) || next.gameState == null) &&
+            (!('monopolyState' in next) || next.monopolyState == null) &&
             changed.hasOnly([
               'status',
               'activeGame',
               'gameState',
+              'monopolyState',
               'updatedAt'
             ])
           )
@@ -442,6 +559,7 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time &&
         (!('gameState' in incoming()) || incoming().gameState == null) &&
+        (!('monopolyState' in incoming()) || incoming().monopolyState == null) &&
         (!('offer' in incoming()) || incoming().offer == null) &&
         (!('answer' in incoming()) || incoming().answer == null);
 
