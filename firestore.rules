@@ -248,6 +248,7 @@ service cloud.firestore {
           'gameMode',
           'gameState',
           'monopolyState',
+          'voice',
           'offer',
           'answer',
           'webrtcGen',
@@ -282,10 +283,43 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidVoiceField(v) {
+      return v == null || (
+        v is map &&
+        v.keys().hasAll([
+          'sessionId',
+          'offer',
+          'answer',
+          'hostCandidates',
+          'guestCandidates'
+        ]) &&
+        v.keys().hasOnly([
+          'sessionId',
+          'offer',
+          'answer',
+          'hostCandidates',
+          'guestCandidates'
+        ]) &&
+        v.sessionId is string &&
+        v.sessionId.size() >= 1 &&
+        v.sessionId.size() <= 64 &&
+        v.sessionId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        isValidSdp(v.offer, 'offer') &&
+        isValidSdp(v.answer, 'answer') &&
+        v.hostCandidates is list &&
+        v.hostCandidates.size() <= 80 &&
+        (v.hostCandidates.size() == 0 || (v.hostCandidates[0] is string && v.hostCandidates[0].size() <= 2048)) &&
+        v.guestCandidates is list &&
+        v.guestCandidates.size() <= 80 &&
+        (v.guestCandidates.size() == 0 || (v.guestCandidates[0] is string && v.guestCandidates[0].size() <= 2048))
+      );
+    }
+
     function isValidRoom(data) {
       return isValidRoomCore(data) &&
         (!('gameState' in data) || isValidGameState(data.gameState, data.diceCount)) &&
         (!('monopolyState' in data) || isValidMonopolyState(data.monopolyState)) &&
+        (!('voice' in data) || isValidVoiceField(data.voice)) &&
         (!('offer' in data) || isValidSdp(data.offer, 'offer')) &&
         (!('answer' in data) || isValidSdp(data.answer, 'answer'));
     }
@@ -300,6 +334,7 @@ service cloud.firestore {
         next.updatedAt == request.time &&
         (!changed.hasAny(['gameState', 'diceCount']) || !('gameState' in next) || isValidGameState(next.gameState, next.diceCount)) &&
         (!changed.hasAny(['monopolyState']) || !('monopolyState' in next) || isValidMonopolyState(next.monopolyState)) &&
+        (!changed.hasAny(['voice']) || !('voice' in next) || isValidVoiceField(next.voice)) &&
         (!changed.hasAny(['offer']) || !('offer' in next) || isValidSdp(next.offer, 'offer')) &&
         (!changed.hasAny(['answer']) || !('answer' in next) || isValidSdp(next.answer, 'answer')) && (
           // Action 2C: Host commits authoritative Parcheesi gameState & scores while playing (diceCount & gameMode STRICTLY LOCKED)
@@ -424,6 +459,20 @@ service cloud.firestore {
             changed.hasOnly([
               'answer',
               'guestHasAudio',
+              'guestMicMuted',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 3V: Isolated WebRTC audio signaling stored directly on rooms/{code}.voice (offer/answer/candidates)
+          (
+            next.status in ['waiting', 'connected', 'playing'] &&
+            next.guestName == prev.guestName &&
+            next.activeGame == prev.activeGame &&
+            changed.hasOnly([
+              'voice',
+              'hostHasAudio',
+              'guestHasAudio',
+              'hostMicMuted',
               'guestMicMuted',
               'updatedAt'
             ])
@@ -560,6 +609,7 @@ service cloud.firestore {
         incoming().updatedAt == request.time &&
         (!('gameState' in incoming()) || incoming().gameState == null) &&
         (!('monopolyState' in incoming()) || incoming().monopolyState == null) &&
+        (!('voice' in incoming()) || incoming().voice == null) &&
         (!('offer' in incoming()) || incoming().offer == null) &&
         (!('answer' in incoming()) || incoming().answer == null);
 

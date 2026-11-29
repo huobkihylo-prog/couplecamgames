@@ -55,76 +55,88 @@ interface VoiceStatusBadgeProps {
 }
 
 /**
- * Compact live WebRTC voice diagnostics badge placed right next to the Mic button.
- * Driven by `pc.iceConnectionState` + 2-second `pc.getStats()` `inbound-rtp` audio packet checks.
+ * Live diagnostic voice status pill displayed right next to the 🎙️ Mic button:
+ * - 🟡 Waiting for partner...
+ * - 🟡 Negotiating (Offer/Answer)...
+ * - 🟡 Connecting (ICE)...
+ * - 🟢 Voice Live (confirmed via pc.getStats() inbound audio bytesReceived increasing)
+ * - 🔴 Blocked by Network — Tap to Retry
  */
 export function VoiceStatusBadge({ status, onRetry, compact = false }: VoiceStatusBadgeProps) {
   if (status === 'idle') return null;
 
-  if (status === 'connecting') {
+  if (status === 'waiting-partner') {
     return (
       <span
         data-testid="voice-status-badge"
         data-voice-status={status}
-        title="Connecting..."
-        className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#FEF6DC] border border-[#FDE68A] text-[#92400E] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0"
+        title="Waiting for partner..."
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FEF6DC] border border-[#FDE68A] text-[#92400E] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0"
       >
         <span aria-hidden="true">🟡</span>
-        <span className={compact ? 'hidden md:inline' : 'inline'}>Connecting...</span>
+        <span className={compact ? 'hidden md:inline' : 'inline'}>Waiting for partner...</span>
       </span>
     );
   }
 
-  if (status === 'connected-active') {
+  if (status === 'negotiating') {
     return (
       <span
         data-testid="voice-status-badge"
         data-voice-status={status}
-        title="Connected (Audio Active)"
-        className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#E6F6EF] border border-[#BBF7D0] text-[#15803D] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0"
+        title="Negotiating (Offer/Answer)..."
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FEF6DC] border border-[#FDE68A] text-[#92400E] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0"
       >
-        <span aria-hidden="true">🟢</span>
+        <span aria-hidden="true">🟡</span>
         <span className={compact ? 'hidden md:inline' : 'inline'}>
-          Connected (Audio Active)
+          Negotiating (Offer/Answer)...
         </span>
       </span>
     );
   }
 
-  if (status === 'connected-no-packets') {
+  if (status === 'connecting-ice') {
     return (
-      <button
-        type="button"
+      <span
         data-testid="voice-status-badge"
         data-voice-status={status}
-        onClick={onRetry}
-        title="Connected (No Audio Packets) — Tap to Reconnect"
-        aria-label="Connected (No Audio Packets) — Tap to Reconnect"
-        className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#FFF7ED] hover:bg-[#FFEDD5] border border-[#FDBA74] text-[#C2410C] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+        title="Connecting (ICE)..."
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FEF6DC] border border-[#FDE68A] text-[#92400E] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0"
       >
-        <span aria-hidden="true">🟠</span>
-        <span className={compact ? 'hidden sm:inline' : 'inline'}>
-          Connected (No Audio Packets)
-        </span>
-        <RefreshCw className="w-3 h-3 shrink-0" />
-      </button>
+        <span aria-hidden="true">🟡</span>
+        <span className={compact ? 'hidden md:inline' : 'inline'}>Connecting (ICE)...</span>
+      </span>
     );
   }
 
-  // status === 'failed'
+  if (status === 'voice-live') {
+    return (
+      <span
+        data-testid="voice-status-badge"
+        data-voice-status={status}
+        title="Voice Live"
+        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#E6F6EF] border border-[#BBF7D0] text-[#15803D] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0"
+      >
+        <span aria-hidden="true">🟢</span>
+        <span className={compact ? 'hidden sm:inline' : 'inline'}>Voice Live</span>
+      </span>
+    );
+  }
+
+  // status === 'blocked-failed'
   return (
     <button
       type="button"
       data-testid="voice-status-badge"
       data-voice-status={status}
       onClick={onRetry}
-      title="Blocked / Failed — Tap to Retry"
-      aria-label="Blocked / Failed — Tap to Retry"
-      className="inline-flex items-center gap-1 px-2 py-1 rounded-full bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FCA5A5] text-[#DC2626] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
+      title="Blocked by Network — Tap to Retry"
+      aria-label="Blocked by Network — Tap to Retry"
+      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FCA5A5] text-[#DC2626] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
     >
       <span aria-hidden="true">🔴</span>
       <span className={compact ? 'hidden sm:inline' : 'inline'}>
-        Blocked / Failed — Tap to Retry
+        Blocked by Network — Tap to Retry
       </span>
       <RefreshCw className="w-3 h-3 shrink-0" />
     </button>

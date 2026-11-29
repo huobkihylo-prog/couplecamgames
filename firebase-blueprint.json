@@ -49,13 +49,17 @@
           "type": ["object", "null"],
           "description": "Authoritative classic Monopoly match snapshot with monotonic stateVersion and matchId, persisted on the room document for instant sync and page-refresh recovery."
         },
+        "voice": {
+          "type": ["object", "null"],
+          "description": "Dedicated audio-only WebRTC signaling object stored directly on rooms/{code} ({ sessionId, offer, answer, hostCandidates, guestCandidates })."
+        },
         "offer": {
           "type": ["object", "null"],
-          "description": "Latest audio-only WebRTC SDP offer created by the host (or null before negotiation)."
+          "description": "Legacy audio-only WebRTC SDP offer created by the host (or null before negotiation)."
         },
         "answer": {
           "type": ["object", "null"],
-          "description": "Latest audio-only WebRTC SDP answer created by the guest (or null before negotiation)."
+          "description": "Legacy audio-only WebRTC SDP answer created by the guest (or null before negotiation)."
         },
         "webrtcGen": {
           "type": "number",

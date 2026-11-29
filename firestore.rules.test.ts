@@ -721,4 +721,11 @@ test('firestore.rules validates Monopoly activeGame, exact 27-key monopolyState,
   assert.match(RULES_SRC, /prev\.activeGame in \['parcheesi', 'monopoly'\][\s\S]*?next\.activeGame == null/);
 });
 
+test('firestore.rules validates dedicated rooms/{code}.voice field with bounded candidate arrays and Action 3V', () => {
+  assert.match(RULES_SRC, /function isValidVoiceField\(v\)[\s\S]*?'sessionId'[\s\S]*?'offer'[\s\S]*?'answer'[\s\S]*?'hostCandidates'[\s\S]*?'guestCandidates'/);
+  assert.match(RULES_SRC, /v\.hostCandidates\.size\(\) <= 80[\s\S]*?v\.guestCandidates\.size\(\) <= 80/);
+  assert.match(RULES_SRC, /Action 3V[\s\S]*?changed\.hasOnly\(\[\s*'voice'/);
+});
+
+
 

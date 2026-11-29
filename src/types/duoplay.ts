@@ -10,10 +10,24 @@ export type QuickReactionEmoji = '❤️' | '😂' | '🔥';
 export type MicAccessStatus = 'idle' | 'granted' | 'denied' | 'unavailable';
 export type VoiceConnectionStatus =
   | 'idle'
-  | 'connecting'
-  | 'connected-active'
-  | 'connected-no-packets'
-  | 'failed';
+  | 'waiting-partner'
+  | 'negotiating'
+  | 'connecting-ice'
+  | 'voice-live'
+  | 'blocked-failed';
+
+export interface RoomVoiceSdp {
+  type: 'offer' | 'answer';
+  sdp: string;
+}
+
+export interface RoomVoiceSignaling {
+  sessionId: string;
+  offer: { type: 'offer'; sdp: string } | null;
+  answer: { type: 'answer'; sdp: string } | null;
+  hostCandidates: string[];
+  guestCandidates: string[];
+}
 
 export interface RoomChatMessage {
   id: string;

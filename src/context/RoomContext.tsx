@@ -24,7 +24,7 @@ import type {
   VoiceConnectionStatus,
 } from '../types/duoplay';
 import { FirestoreRoomService } from '../services/firestoreRoomService';
-import { VoiceCallManager } from '../services/voiceCallManager';
+import { useVoiceCall } from '../hooks/useVoiceCall';
 import { startParchisiMatch } from '../game/parchisiLogic';
 import { createInitialMonopolyState } from '../game/monopolyLogic';
 import type { MonopolyState, MonopolyTokenId } from '../game/monopolyTypes';
@@ -218,15 +218,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [parcheesiWins, setParcheesiWins] = useState<number>(0);
   const [monopolyWins, setMonopolyWins] = useState<number>(0);
 
-  // Audio-only voice state
+  // Audio-only voice state (remoteStream, voiceStatus, remoteSpeaking, audioAutoplayBlocked owned by useVoiceCall)
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
-  const [remoteStream, setRemoteStream] = useState<MediaStream | null>(null);
   const [micMuted, setMicMuted] = useState<boolean>(false);
   const [micStatus, setMicStatus] = useState<MicAccessStatus>('idle');
   const [micHint, setMicHint] = useState<string | null>(null);
-  const [voiceStatus, setVoiceStatus] = useState<VoiceConnectionStatus>('idle');
-  const [remoteSpeaking, setRemoteSpeaking] = useState<boolean>(false);
-  const [audioAutoplayBlocked, setAudioAutoplayBlocked] = useState<boolean>(false);
   const [hostHasAudio, setHostHasAudio] = useState<boolean>(false);
   const [guestHasAudio, setGuestHasAudio] = useState<boolean>(false);
   const [hostMicMuted, setHostMicMuted] = useState<boolean>(false);
@@ -239,10 +235,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [floatingReactions, setFloatingReactions] = useState<FloatingQuickReaction[]>([]);
 
   const serviceRef = useRef<FirestoreRoomService | null>(null);
-  const voiceManagerRef = useRef<VoiceCallManager | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
   const audioRequestPromiseRef = useRef<Promise<MediaStream | null> | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
+  const hostRenegotiateRef = useRef<() => void>(() => {});
+  const notifyMicGrantedRef = useRef<() => void>(() => {});
 
   const connectionModeRef = useRef<ConnectionMode>(connectionMode);
   connectionModeRef.current = connectionMode;
@@ -295,77 +292,26 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const unlockRemoteAudio = useCallback(async (): Promise<void> => {
-    if (voiceManagerRef.current) {
-      await voiceManagerRef.current.unlockRemoteAudioPlayback();
-      return;
-    }
-    const audioEl = remoteAudioRef.current;
-    if (!audioEl) {
-      setAudioAutoplayBlocked(false);
-      return;
-    }
-    audioEl.muted = false;
-    audioEl.volume = 1;
-    if (!audioEl.srcObject) {
-      try {
-        const p = audioEl.play();
-        if (p && typeof p.catch === 'function') p.catch(() => {});
-      } catch {
-        // Ignore empty-src warm-up
-      }
-      setAudioAutoplayBlocked(false);
-      return;
-    }
-    try {
-      await audioEl.play();
-      setAudioAutoplayBlocked(audioEl.paused);
-    } catch {
-      setAudioAutoplayBlocked(true);
-    }
-  }, []);
-
-  // Keep the single persistent root <audio> element bound & unmuted across ALL screens
-  useEffect(() => {
-    const audioEl = remoteAudioRef.current;
-    if (!audioEl) return;
-    if (remoteStream) {
-      if (audioEl.srcObject !== remoteStream) {
-        audioEl.srcObject = remoteStream;
-      }
-      audioEl.muted = false;
-      audioEl.volume = 1;
-      audioEl
-        .play()
-        .then(() => {
-          setAudioAutoplayBlocked(audioEl.paused);
-        })
-        .catch(() => {
-          // iOS Safari / Android Chrome autoplay policy blocked remote audio until explicit user tap
-          setAudioAutoplayBlocked(true);
-        });
-    } else {
-      audioEl.srcObject = null;
-      setAudioAutoplayBlocked(false);
-    }
-  }, [remoteStream]);
-
-  // Resume remote audio playback on any user gesture (iOS Safari / mobile browsers)
-  useEffect(() => {
-    if (!remoteStream) return;
-    const unlock = () => {
-      const el = remoteAudioRef.current;
-      if (el && el.srcObject && el.paused) {
-        el.muted = false;
-        el.volume = 1;
-        el.play()
-          .then(() => setAudioAutoplayBlocked(el.paused))
-          .catch(() => {});
-      }
-    };
-    window.addEventListener('pointerdown', unlock, { passive: true });
-    return () => window.removeEventListener('pointerdown', unlock);
-  }, [remoteStream]);
+  const isHost = connectionMode === 'p2p-host';
+  const isGuest = connectionMode === 'p2p-guest';
+  const isAIMode = connectionMode === 'solo';
+  const inRoom =
+    isAIMode ||
+    ((isHost || isGuest) &&
+      (connectionStatus === 'waiting' || connectionStatus === 'connected'));
+  const inDuoRoom = !isAIMode && inRoom;
+  const guestConnected = isAIMode || Boolean(guestName.trim());
+  const bothDuoPlayersPresent =
+    inDuoRoom &&
+    Boolean(roomCode) &&
+    Boolean(hostName.trim()) &&
+    Boolean(guestName.trim());
+  const isConnected = connectionStatus === 'connected';
+  const partnerName = isAIMode
+    ? 'Camille IA'
+    : isHost
+      ? guestName || ''
+      : hostName || 'Hôte';
 
   const ensureService = useCallback((): FirestoreRoomService => {
     if (!serviceRef.current) {
@@ -397,15 +343,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             if (status === 'disconnected') {
               clearPersistedRoomSession();
             }
-            voiceManagerRef.current?.stop();
             setConnectionMode('idle');
             setActiveGame(null);
             setRoomGameState(null);
             setRoomMonopolyState(null);
-            setRemoteStream(null);
-            setRemoteSpeaking(false);
-            setVoiceStatus('idle');
-            setAudioAutoplayBlocked(false);
             setGuestName('');
             setChatMessages([]);
             setUnreadChatCount(0);
@@ -429,10 +370,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setGuestMicMuted(summary.guestMicMuted);
         },
         onRemoteStream: () => {
-          // Remote audio stream is owned exclusively by VoiceCallManager
+          // Remote audio stream is owned exclusively by useVoiceCall
         },
         onVoiceRenegotiateRequested: () => {
-          voiceManagerRef.current?.handleRenegotiationRequest();
+          hostRenegotiateRef.current();
         },
         onMessage: (msg) => {
           for (const listener of dataSubscribersRef.current) {
@@ -511,11 +452,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         setMicStatus('granted');
         setMicHint(null);
         serviceRef.current?.setLocalAudioStream(stream, micMutedRef.current);
-        voiceManagerRef.current?.notifyLocalStreamUpdated(stream);
+        notifyMicGrantedRef.current();
         return stream;
       } catch {
         setMicStatus('denied');
-        setMicHint('Micro non autorisé — tu peux toujours jouer à Parcheesi et discuter dans le chat.');
+        setMicHint('Micro non autorisé — tu peux toujours jouer et discuter dans le chat.');
         return null;
       } finally {
         audioRequestPromiseRef.current = null;
@@ -526,28 +467,31 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     return req;
   }, []);
 
-  const ensureVoiceManager = useCallback((): VoiceCallManager => {
-    if (!voiceManagerRef.current) {
-      voiceManagerRef.current = new VoiceCallManager({
-        ensureLocalAudioStream: requestLocalAudio,
-        getLocalMicMuted: () => micMutedRef.current,
-        getRemoteAudioElement: () => remoteAudioRef.current,
-        onVoiceStatusChange: (next) => setVoiceStatus(next),
-        onRemoteStreamChange: (stream) => setRemoteStream(stream),
-        onRemoteSpeakingChange: (speaking) => setRemoteSpeaking(speaking),
-        onAutoplayBlockedChange: (blocked) => setAudioAutoplayBlocked(blocked),
-        onRequestHostRenegotiate: () => {
-          serviceRef.current?.sendEvent({ type: 'ICE_RESTART_REQ' });
-        },
-      });
-    }
-    return voiceManagerRef.current;
-  }, [requestLocalAudio]);
-
-  const retryVoiceCall = useCallback((): void => {
-    void unlockRemoteAudio();
-    ensureVoiceManager().retryConnection();
-  }, [ensureVoiceManager, unlockRemoteAudio]);
+  // Single root isolated WebRTC voice call hook — NEVER unmounts between Room Menu, Parcheesi, and Monopoly!
+  const {
+    voiceStatus,
+    remoteStream,
+    remoteSpeaking,
+    audioAutoplayBlocked,
+    unlockRemoteAudio,
+    retryVoiceCall,
+    handleHostRenegotiationRequest,
+    notifyLocalMicGranted,
+  } = useVoiceCall({
+    roomCode,
+    role,
+    inDuoRoom,
+    bothPlayersPresent: bothDuoPlayersPresent,
+    remoteAudioRef,
+    localStreamRef,
+    micMutedRef,
+    ensureLocalAudio: requestLocalAudio,
+    onRequestHostRenegotiate: () => {
+      serviceRef.current?.sendEvent({ type: 'ICE_RESTART_REQ' });
+    },
+  });
+  hostRenegotiateRef.current = handleHostRenegotiationRequest;
+  notifyMicGrantedRef.current = notifyLocalMicGranted;
 
   const createRoom = useCallback(
     async (nameOverride?: string): Promise<string | null> => {
@@ -632,11 +576,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     const shouldClose = connectionModeRef.current === 'p2p-host';
     inDuoRoomRef.current = false;
     clearPersistedRoomSession();
-    voiceManagerRef.current?.stop();
     serviceRef.current?.destroy({ closeRemoteDoc: shouldClose });
-    setRemoteStream(null);
-    setRemoteSpeaking(false);
-    setVoiceStatus('idle');
     setConnectionMode('idle');
     setConnectionStatus('disconnected');
     setStatusMessage('');
@@ -655,11 +595,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest';
     inDuoRoomRef.current = false;
     clearPersistedRoomSession();
-    voiceManagerRef.current?.stop();
     serviceRef.current?.destroy({ closeRemoteDoc: shouldClose });
-    setRemoteStream(null);
-    setRemoteSpeaking(false);
-    setVoiceStatus('idle');
     setConnectionMode('idle');
     setConnectionStatus('disconnected');
     setStatusMessage('');
@@ -678,7 +614,6 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest';
     inDuoRoomRef.current = false;
     clearPersistedRoomSession();
-    voiceManagerRef.current?.stop();
     serviceRef.current?.destroy({ closeRemoteDoc: shouldClose });
 
     const cleanName = sanitizePlayerName(nameOverride ?? playerNameRef.current, 'Alex');
@@ -691,10 +626,6 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRole('host');
     setHostName(cleanName);
     setGuestName('Camille IA');
-    setRemoteStream(null);
-    setRemoteSpeaking(false);
-    setVoiceStatus('idle');
-    setAudioAutoplayBlocked(false);
     setConnectionMode('solo');
     setConnectionStatus('connected');
     setStatusMessage('');
@@ -1010,51 +941,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const isHost = connectionMode === 'p2p-host';
-  const isGuest = connectionMode === 'p2p-guest';
-  const isAIMode = connectionMode === 'solo';
-  const inRoom =
-    isAIMode ||
-    ((isHost || isGuest) &&
-      (connectionStatus === 'waiting' || connectionStatus === 'connected'));
-  const guestConnected = isAIMode || Boolean(guestName.trim());
-  const bothDuoPlayersPresent =
-    !isAIMode &&
-    inRoom &&
-    Boolean(roomCode) &&
-    Boolean(hostName.trim()) &&
-    Boolean(guestName.trim());
-  const isConnected = connectionStatus === 'connected';
-  const partnerName = isAIMode
-    ? 'Camille IA'
-    : isHost
-      ? guestName || ''
-      : hostName || 'Hôte';
-
-  // Single root WebRTC voice handshake lifecycle:
-  // Starts ONLY once both hostName and guestName exist in Firestore, guarded against React StrictMode double-invoke.
-  useEffect(() => {
-    let isCancelled = false;
-    if (!bothDuoPlayersPresent) {
-      voiceManagerRef.current?.stop();
-      return;
-    }
-
-    const mgr = ensureVoiceManager();
-    if (!isCancelled) {
-      mgr.start(roomCode, role);
-    }
-
-    return () => {
-      isCancelled = true;
-      mgr.stop();
-    };
-  }, [bothDuoPlayersPresent, ensureVoiceManager, role, roomCode]);
-
-  // Stop local audio tracks & voice call ONLY on full provider unmount
+  // Stop local audio tracks ONLY on full provider unmount (useVoiceCall handles RTCPeerConnection cleanup)
   useEffect(() => {
     return () => {
-      voiceManagerRef.current?.stop();
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
       // NEVER close the remote Firestore doc on page refresh/unmount so auto-reconnect works!
       serviceRef.current?.destroy({ closeRemoteDoc: false });

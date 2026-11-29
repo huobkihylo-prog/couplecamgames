@@ -1,4 +1,4 @@
-import type { VoiceConnectionStatus } from '../types/duoplay';
+import type { RoomVoiceSignaling, VoiceConnectionStatus } from '../types/duoplay';
 
 /**
  * Default public STUN servers (Google + Twilio) for direct P2P voice NAT traversal.
@@ -62,6 +62,110 @@ export function generateVoiceSessionId(nowMs = Date.now(), randomSuffix?: string
   return `v-${Math.floor(nowMs)}-${suffix || '0000'}`;
 }
 
+/**
+ * Serializes an RTCIceCandidate into a compact JSON string bounded to <= 2048 chars
+ * for safe storage inside `rooms/{code}.voice.hostCandidates` / `guestCandidates`.
+ */
+export function serializeVoiceCandidate(
+  candidate: RTCIceCandidate | RTCIceCandidateInit | null | undefined,
+): string | null {
+  if (!candidate) return null;
+  const raw =
+    typeof (candidate as RTCIceCandidate).toJSON === 'function'
+      ? (candidate as RTCIceCandidate).toJSON()
+      : candidate;
+  if (!raw || typeof raw.candidate !== 'string' || raw.candidate.length === 0) {
+    return null;
+  }
+  const clean: RTCIceCandidateInit = {
+    candidate: raw.candidate.slice(0, 1500),
+    sdpMid: typeof raw.sdpMid === 'string' ? raw.sdpMid.slice(0, 64) : null,
+    sdpMLineIndex:
+      typeof raw.sdpMLineIndex === 'number' && Number.isInteger(raw.sdpMLineIndex)
+        ? raw.sdpMLineIndex
+        : null,
+  };
+  if (typeof raw.usernameFragment === 'string' && raw.usernameFragment.length > 0) {
+    clean.usernameFragment = raw.usernameFragment.slice(0, 128);
+  }
+  const json = JSON.stringify(clean);
+  return json.length <= 2048 ? json : null;
+}
+
+/**
+ * Safely parses a JSON-stringified ICE candidate read from `rooms/{code}.voice`.
+ */
+export function parseVoiceCandidate(raw: unknown): RTCIceCandidateInit | null {
+  if (typeof raw !== 'string' || raw.length === 0 || raw.length > 2048) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (!parsed || typeof parsed !== 'object' || typeof parsed.candidate !== 'string') {
+      return null;
+    }
+    const init: RTCIceCandidateInit = {
+      candidate: parsed.candidate,
+    };
+    if (typeof parsed.sdpMid === 'string') init.sdpMid = parsed.sdpMid;
+    if (typeof parsed.sdpMLineIndex === 'number' && Number.isInteger(parsed.sdpMLineIndex)) {
+      init.sdpMLineIndex = parsed.sdpMLineIndex;
+    }
+    if (typeof parsed.usernameFragment === 'string') {
+      init.usernameFragment = parsed.usernameFragment;
+    }
+    return init;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Normalizes and validates the `voice` field from a `rooms/{code}` Firestore snapshot.
+ */
+export function parseRoomVoiceField(raw: unknown): RoomVoiceSignaling | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.sessionId !== 'string' || rec.sessionId.trim().length === 0) {
+    return null;
+  }
+
+  const rawOffer = rec.offer as Record<string, unknown> | null | undefined;
+  const offer =
+    rawOffer &&
+    typeof rawOffer === 'object' &&
+    rawOffer.type === 'offer' &&
+    typeof rawOffer.sdp === 'string' &&
+    rawOffer.sdp.length > 0
+      ? { type: 'offer' as const, sdp: rawOffer.sdp }
+      : null;
+
+  const rawAnswer = rec.answer as Record<string, unknown> | null | undefined;
+  const answer =
+    rawAnswer &&
+    typeof rawAnswer === 'object' &&
+    rawAnswer.type === 'answer' &&
+    typeof rawAnswer.sdp === 'string' &&
+    rawAnswer.sdp.length > 0
+      ? { type: 'answer' as const, sdp: rawAnswer.sdp }
+      : null;
+
+  const hostCandidates = Array.isArray(rec.hostCandidates)
+    ? rec.hostCandidates.filter((c): c is string => typeof c === 'string')
+    : [];
+  const guestCandidates = Array.isArray(rec.guestCandidates)
+    ? rec.guestCandidates.filter((c): c is string => typeof c === 'string')
+    : [];
+
+  return {
+    sessionId: rec.sessionId,
+    offer,
+    answer,
+    hostCandidates,
+    guestCandidates,
+  };
+}
+
 export interface InboundAudioStats {
   bytesReceived: number;
   packetsReceived: number;
@@ -116,23 +220,36 @@ export function extractInboundAudioStats(
   return { bytesReceived, packetsReceived, audioLevel };
 }
 
-export const NO_AUDIO_PACKETS_GRACE_MS = 4000;
+export const NO_AUDIO_PACKETS_GRACE_MS = 6000;
 
 export interface VoiceStatusInput {
-  hasPeerConnection: boolean;
+  inDuoRoom: boolean;
+  bothPlayersPresent: boolean;
+  hasRemoteDescription: boolean;
   iceState: RTCIceConnectionState | 'idle';
   bytesReceived: number;
   prevBytesReceived: number;
+  hasEverReceivedAudio: boolean;
   connectedSinceMs: number | null;
   nowMs: number;
 }
 
 /**
- * Deterministic voice status classifier driven by `pc.iceConnectionState` + 2s `inbound-rtp` stats.
+ * Deterministic diagnostic voice stage classifier:
+ * - 'idle': not in a Duo room
+ * - 'waiting-partner': Host waiting in Room Menu for Guest to join
+ * - 'negotiating': Waiting for Offer/Answer SDP exchange to complete
+ * - 'connecting-ice': SDP negotiated; ICE checking/connecting or waiting for first inbound audio bytes
+ * - 'voice-live': ICE connected AND `pc.getStats()` confirms inbound audio `bytesReceived` increasing
+ * - 'blocked-failed': ICE failed/disconnected/closed OR connected with zero inbound packets past grace window
  */
 export function deriveVoiceConnectionStatus(input: VoiceStatusInput): VoiceConnectionStatus {
-  if (!input.hasPeerConnection || input.iceState === 'idle') {
+  if (!input.inDuoRoom) {
     return 'idle';
+  }
+
+  if (!input.bothPlayersPresent) {
+    return 'waiting-partner';
   }
 
   if (
@@ -140,25 +257,29 @@ export function deriveVoiceConnectionStatus(input: VoiceStatusInput): VoiceConne
     input.iceState === 'disconnected' ||
     input.iceState === 'closed'
   ) {
-    return 'failed';
+    return 'blocked-failed';
+  }
+
+  if (!input.hasRemoteDescription) {
+    return 'negotiating';
   }
 
   if (input.iceState === 'connected' || input.iceState === 'completed') {
     const bytesIncreased = input.bytesReceived > input.prevBytesReceived;
-    if (bytesIncreased || input.bytesReceived > 0) {
-      return 'connected-active';
+    if (bytesIncreased || (input.hasEverReceivedAudio && input.bytesReceived > 0)) {
+      return 'voice-live';
     }
     if (
       input.connectedSinceMs !== null &&
       input.nowMs - input.connectedSinceMs >= NO_AUDIO_PACKETS_GRACE_MS
     ) {
-      return 'connected-no-packets';
+      return 'blocked-failed';
     }
-    return 'connecting';
+    return 'connecting-ice';
   }
 
-  // 'new' | 'checking'
-  return 'connecting';
+  // 'new' | 'checking' | 'idle' after SDP negotiation
+  return 'connecting-ice';
 }
 
 /**
@@ -212,4 +333,27 @@ export class IceCandidateQueue {
     this.queued = [];
     this.remoteDescriptionReady = false;
   }
+}
+
+/**
+ * Attaches local audio track(s) strictly BEFORE createOffer/createAnswer,
+ * or adds a `recvonly` audio transceiver if the microphone was denied/unavailable.
+ */
+export function attachAudioOrRecvOnly(
+  pc: RTCPeerConnection,
+  localStream: MediaStream | null,
+  micMuted: boolean,
+): boolean {
+  const audioTracks = localStream?.getAudioTracks() ?? [];
+  if (localStream && audioTracks.length > 0) {
+    for (const track of audioTracks) {
+      track.enabled = !micMuted;
+      pc.addTrack(track, localStream);
+    }
+    return true;
+  }
+  if (typeof pc.addTransceiver === 'function') {
+    pc.addTransceiver('audio', { direction: 'recvonly' });
+  }
+  return false;
 }

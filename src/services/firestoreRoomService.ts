@@ -721,7 +721,6 @@ export class FirestoreRoomService {
 
     this.attachChatListener(code, gen);
     this.attachMessagesListener(code, gen);
-    this.attachCandidatesListener(code, gen);
 
     this.callbacks.onStatusChange(initialStatus);
   }

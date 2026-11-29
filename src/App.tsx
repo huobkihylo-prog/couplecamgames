@@ -531,7 +531,7 @@ function CoupleCamApp() {
             }}
             className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FF6B57] hover:bg-[#F25743] text-white text-xs sm:text-sm font-extrabold shadow-[0_10px_28px_rgba(255,107,87,0.45)] border-2 border-white whitespace-nowrap animate-bounce cursor-pointer"
           >
-            <span>{t.tapToHearPartner}</span>
+            <span>🔊 Tap to Enable Sound</span>
           </button>
         </div>
       )}
