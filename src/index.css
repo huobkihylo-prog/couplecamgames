@@ -2,6 +2,7 @@
 
 @theme {
   --font-display: "Outfit", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-serif: "Playfair Display", Georgia, "Times New Roman", serif;
   --font-sans: "Inter", "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
 
@@ -393,6 +394,372 @@ canvas[data-testid] {
   inset: 2px;
   border-radius: 4px;
   background: #e7d6be;
+}
+
+/* --- Monopoly True 3D Dice (preserve-3d stage + X/Y/Z tumble + dynamic ground shadow) --- */
+.monopoly-die-scene {
+  --die-size: 40px;
+  --die-half: 20px;
+  position: relative;
+  width: var(--die-size);
+  height: var(--die-size);
+  perspective: 440px;
+  -webkit-perspective: 440px;
+}
+
+@media (min-width: 640px) {
+  .monopoly-die-scene {
+    --die-size: 50px;
+    --die-half: 25px;
+  }
+}
+
+.monopoly-die-stage {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.monopoly-die-stage--a {
+  transform: rotateX(-14deg) rotateY(15deg);
+}
+
+.monopoly-die-stage--b {
+  transform: rotateX(-13deg) rotateY(-16deg);
+}
+
+.monopoly-die-lift {
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.monopoly-die-cube {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.monopoly-die-shadow {
+  position: absolute;
+  left: 50%;
+  bottom: -9px;
+  width: 88%;
+  height: 12px;
+  transform: translateX(-50%);
+  border-radius: 9999px;
+  background: radial-gradient(ellipse at center, rgba(31, 36, 45, 0.28) 0%, rgba(31, 36, 45, 0.08) 58%, transparent 78%);
+  pointer-events: none;
+  will-change: transform, opacity;
+}
+
+@keyframes monopolyDieArcA {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  26% {
+    transform: translate3d(-6px, -22px, 18px) scale(1.12);
+  }
+  56% {
+    transform: translate3d(4px, -9px, 8px) scale(1.06);
+  }
+  78% {
+    transform: translate3d(-1px, 3px, 0) scale(0.96);
+  }
+  90% {
+    transform: translate3d(0, -3px, 2px) scale(1.02);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes monopolyDieArcAAlt {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  26% {
+    transform: translate3d(-6px, -22px, 18px) scale(1.12);
+  }
+  56% {
+    transform: translate3d(4px, -9px, 8px) scale(1.06);
+  }
+  78% {
+    transform: translate3d(-1px, 3px, 0) scale(0.96);
+  }
+  90% {
+    transform: translate3d(0, -3px, 2px) scale(1.02);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes monopolyDieArcB {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  30% {
+    transform: translate3d(6px, -25px, 20px) scale(1.12);
+  }
+  60% {
+    transform: translate3d(-4px, -10px, 8px) scale(1.06);
+  }
+  80% {
+    transform: translate3d(1px, 3px, 0) scale(0.96);
+  }
+  92% {
+    transform: translate3d(0, -3px, 2px) scale(1.02);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes monopolyDieArcBAlt {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  30% {
+    transform: translate3d(6px, -25px, 20px) scale(1.12);
+  }
+  60% {
+    transform: translate3d(-4px, -10px, 8px) scale(1.06);
+  }
+  80% {
+    transform: translate3d(1px, 3px, 0) scale(0.96);
+  }
+  92% {
+    transform: translate3d(0, -3px, 2px) scale(1.02);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes monopolyDieShadowBounce {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(1);
+    opacity: 0.92;
+  }
+  28% {
+    transform: translateX(-50%) scale(0.62);
+    opacity: 0.42;
+  }
+  78% {
+    transform: translateX(-50%) scale(1.05);
+    opacity: 0.95;
+  }
+}
+
+@keyframes monopolyDieShadowBounceAlt {
+  0%,
+  100% {
+    transform: translateX(-50%) scale(1);
+    opacity: 0.92;
+  }
+  28% {
+    transform: translateX(-50%) scale(0.62);
+    opacity: 0.42;
+  }
+  78% {
+    transform: translateX(-50%) scale(1.05);
+    opacity: 0.95;
+  }
+}
+
+.monopoly-die-arc-a-0 {
+  animation: monopolyDieArcA 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.monopoly-die-arc-a-1 {
+  animation: monopolyDieArcAAlt 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.monopoly-die-arc-b-0 {
+  animation: monopolyDieArcB 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.monopoly-die-arc-b-1 {
+  animation: monopolyDieArcBAlt 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.monopoly-die-shadow-0 {
+  animation: monopolyDieShadowBounce 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.monopoly-die-shadow-1 {
+  animation: monopolyDieShadowBounceAlt 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.monopoly-die-core {
+  position: absolute;
+  inset: 2px;
+  border-radius: 6px;
+  background: #dfd3c0;
+}
+
+.monopoly-die-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 9px;
+  background: linear-gradient(145deg, #ffffff 0%, #fffdf8 52%, #e9dfd0 100%);
+  border: 1.5px solid #cbbba4;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.96),
+    inset 0 -3px 5px rgba(102, 79, 52, 0.2),
+    inset 2px 0 3px rgba(255, 255, 255, 0.65),
+    inset -2px 0 4px rgba(102, 79, 52, 0.14);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@keyframes monopolyCashFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 6px, 0) scale(0.85);
+  }
+  18% {
+    opacity: 1;
+    transform: translate3d(0, -4px, 0) scale(1.06);
+  }
+  75% {
+    opacity: 1;
+    transform: translate3d(0, -18px, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -28px, 0) scale(0.94);
+  }
+}
+
+.monopoly-cash-float {
+  animation: monopolyCashFloat 1450ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+/* --- Monopoly Luxury Board Surface, Deed Serif & 2-Beat 3D Card Flip --- */
+.font-deed-serif {
+  font-family: var(--font-serif);
+}
+
+.monopoly-board-paper {
+  background-color: #eef3ec;
+  background-image:
+    radial-gradient(rgba(31, 36, 45, 0.032) 1px, transparent 0),
+    radial-gradient(rgba(139, 90, 43, 0.028) 1px, transparent 0),
+    linear-gradient(145deg, #f3f6f0 0%, #eaf1e8 52%, #e4ede2 100%);
+  background-size: 18px 18px, 26px 26px, 100% 100%;
+  background-position: 0 0, 9px 9px, 0 0;
+}
+
+.monopoly-deed-paper {
+  background-color: #fffdf9;
+  background-image:
+    radial-gradient(rgba(139, 90, 43, 0.028) 1px, transparent 0),
+    linear-gradient(180deg, #fffefb 0%, #fffdf8 65%, #fbf7ef 100%);
+  background-size: 16px 16px, 100% 100%;
+}
+
+.monopoly-luxury-linen-chance {
+  background-color: #fff6ea;
+  background-image:
+    radial-gradient(rgba(194, 65, 12, 0.045) 1px, transparent 0),
+    repeating-linear-gradient(
+      90deg,
+      rgba(234, 88, 12, 0.018) 0px,
+      rgba(234, 88, 12, 0.018) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    linear-gradient(155deg, #fffaf3 0%, #ffeed9 56%, #ffe1c2 100%);
+  background-size: 14px 14px, 6px 6px, 100% 100%;
+}
+
+.monopoly-luxury-linen-chest {
+  background-color: #eef6ff;
+  background-image:
+    radial-gradient(rgba(29, 78, 216, 0.045) 1px, transparent 0),
+    repeating-linear-gradient(
+      90deg,
+      rgba(37, 99, 235, 0.018) 0px,
+      rgba(37, 99, 235, 0.018) 1px,
+      transparent 1px,
+      transparent 6px
+    ),
+    linear-gradient(155deg, #f9fcff 0%, #e6f1ff 56%, #d5e7fe 100%);
+  background-size: 14px 14px, 6px 6px, 100% 100%;
+}
+
+.monopoly-deed-mortgaged-bg {
+  background-color: #f3eee8;
+  background-image:
+    repeating-linear-gradient(
+      -45deg,
+      rgba(168, 154, 138, 0.07) 0px,
+      rgba(168, 154, 138, 0.07) 4px,
+      transparent 4px,
+      transparent 10px
+    ),
+    linear-gradient(180deg, #f5f0ea 0%, #ede6dd 100%);
+}
+
+.monopoly-card-perspective {
+  perspective: 1400px;
+  -webkit-perspective: 1400px;
+}
+
+.monopoly-card-entry {
+  animation: monopolyCardEntry 340ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+}
+
+@keyframes monopolyCardEntry {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 32px, -60px) scale(0.84) rotateZ(-3deg);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1) rotateZ(0deg);
+  }
+}
+
+.monopoly-card-flip-inner {
+  position: relative;
+  width: 100%;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  transition: transform 780ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+.monopoly-card-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.monopoly-card-face-front {
+  transform: rotateY(0deg);
+}
+
+.monopoly-card-face-back {
+  position: absolute;
+  inset: 0;
+  transform: rotateY(180deg);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -34,7 +34,7 @@ import {
 } from './monopolyLogic';
 import { decideNextAIAction } from './monopolyAI';
 
-test('Board has 40 authentic classic spaces with unique perimeter 11x11 coordinates', () => {
+test('Board has 40 authentic classic spaces in strict real-world clockwise order', () => {
   assert.equal(MONOPOLY_SPACES.length, 40);
   assert.equal(MONOPOLY_SPACES[0].type, 'go');
   assert.equal(MONOPOLY_SPACES[10].type, 'jail');
@@ -43,15 +43,80 @@ test('Board has 40 authentic classic spaces with unique perimeter 11x11 coordina
   assert.equal(MONOPOLY_SPACES[39].name, 'Boardwalk');
   assert.equal(MONOPOLY_SPACES[39].price, 400);
 
+  // Exact real-world clockwise corners:
+  // 0 (GO) = bottom-right (11,11), 10 (Jail) = bottom-left (11,1),
+  // 20 (Free Parking) = top-left (1,1), 30 (Go To Jail) = top-right (1,11)
+  assert.deepEqual({ row: getBoardGridCoord(0).row, col: getBoardGridCoord(0).col }, { row: 11, col: 11 });
+  assert.deepEqual({ row: getBoardGridCoord(10).row, col: getBoardGridCoord(10).col }, { row: 11, col: 1 });
+  assert.deepEqual({ row: getBoardGridCoord(20).row, col: getBoardGridCoord(20).col }, { row: 1, col: 1 });
+  assert.deepEqual({ row: getBoardGridCoord(30).row, col: getBoardGridCoord(30).col }, { row: 1, col: 11 });
+
+  // 1..9 bottom row right -> left (col 10 down to 2)
+  for (let i = 1; i <= 9; i += 1) {
+    const c = getBoardGridCoord(i);
+    assert.equal(c.row, 11);
+    assert.equal(c.col, 11 - i);
+    assert.equal(c.side, 'bottom');
+  }
+  // 11..19 left column bottom -> top (row 10 down to 2)
+  for (let i = 11; i <= 19; i += 1) {
+    const c = getBoardGridCoord(i);
+    assert.equal(c.col, 1);
+    assert.equal(c.row, 11 - (i - 10));
+    assert.equal(c.side, 'left');
+  }
+  // 21..29 top row left -> right (col 2 up to 10)
+  for (let i = 21; i <= 29; i += 1) {
+    const c = getBoardGridCoord(i);
+    assert.equal(c.row, 1);
+    assert.equal(c.col, 1 + (i - 20));
+    assert.equal(c.side, 'top');
+  }
+  // 31..39 right column top -> bottom (row 2 up to 10) looping into 0 (11,11)
+  for (let i = 31; i <= 39; i += 1) {
+    const c = getBoardGridCoord(i);
+    assert.equal(c.col, 11);
+    assert.equal(c.row, 1 + (i - 30));
+    assert.equal(c.side, 'right');
+  }
+
   const coords = new Set<string>();
   for (let i = 0; i < 40; i += 1) {
     const c = getBoardGridCoord(i);
-    assert.ok(c.row >= 1 && c.row <= 11);
-    assert.ok(c.col >= 1 && c.col <= 11);
-    assert.ok(c.row === 1 || c.row === 11 || c.col === 1 || c.col === 11);
     coords.add(`${c.row},${c.col}`);
   }
   assert.equal(coords.size, 40);
+});
+
+test('Step animations preserve clockwise path for Passing GO, Go To Jail, and Go Back 3 Spaces', () => {
+  // 1. Passing GO: 38 -> 39 -> 0 -> 1
+  let sGo = createInitialMonopolyState('Alex', 'Sam', 'hat', 'car', 77);
+  sGo.players.host.position = 38;
+  sGo = rollDiceAndResolve(sGo, 'host', [1, 2]);
+  assert.deepEqual(sGo.lastMoveAnim?.steps, [39, 0, 1]);
+  assert.equal(sGo.lastMoveAnim?.secondarySteps, undefined);
+  assert.equal(sGo.players.host.cash, 1700);
+
+  // 2. Landing on Go To Jail (30): walks 28 -> 29 -> 30 FIRST, then teleports to Jail (10)
+  let sJail = createInitialMonopolyState('Alex', 'Sam', 'hat', 'car', 78);
+  sJail.players.host.position = 27;
+  sJail = rollDiceAndResolve(sJail, 'host', [1, 2]);
+  assert.deepEqual(sJail.lastMoveAnim?.steps, [28, 29, 30]);
+  assert.deepEqual(sJail.lastMoveAnim?.secondarySteps, [10]);
+  assert.equal(sJail.lastMoveAnim?.secondaryIsTeleport, true);
+  assert.equal(sJail.players.host.position, 10);
+  assert.equal(sJail.players.host.inJail, true);
+
+  // 3. Chance "Go Back 3 Spaces" from space 7: walks 5 -> 6 -> 7 FIRST, then steps back 6 -> 5 -> 4
+  let sBack = createInitialMonopolyState('Alex', 'Sam', 'hat', 'car', 79);
+  sBack.players.host.position = 4;
+  sBack.chanceDeck = ['ch_back_3', ...sBack.chanceDeck.filter((id) => id !== 'ch_back_3')];
+  sBack = rollDiceAndResolve(sBack, 'host', [1, 2]);
+  assert.deepEqual(sBack.lastMoveAnim?.steps, [5, 6, 7]);
+  assert.deepEqual(sBack.lastMoveAnim?.secondarySteps, [6, 5, 4]);
+  assert.equal(sBack.players.host.position, 4);
+  // Also paid $200 Income Tax on space 4
+  assert.equal(sBack.players.host.cash, 1300);
 });
 
 test('Initial setup gives both players $1,500 on GO and enforces distinct tokens', () => {

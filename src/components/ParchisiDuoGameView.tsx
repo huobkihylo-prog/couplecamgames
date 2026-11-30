@@ -803,34 +803,35 @@ export function ParchisiDuoGameView({
   const displayedDice = gameState.dice;
   const activeBonus = gameState.pendingBonuses[0] ?? null;
   const turnFrac = turnSecondsLeft / PARCHISI_TURN_SECONDS;
-  const isTopTurn = gameState.turn === 'yellow' || gameState.turn === 'blue';
-  const isBottomTurn = gameState.turn === 'red' || gameState.turn === 'green';
+  const activeTurnName = colorNames[gameState.turn];
 
   // Live concise turn prompt text
   const turnStatusLine = useMemo(() => {
     if (gameState.phase === 'READY') {
-      return gameState.diceCount === 1 ? 'Official 1-Die Parcheesi' : 'Official 2-Dice Parcheesi';
+      return gameState.diceCount === 1 ? 'Parcheesi · 1 Dé' : 'Parcheesi · 2 Dés';
     }
     if (gameState.phase === 'GAME_OVER' && gameState.winner) {
-      return `${colorNames[gameState.winner]} wins!`;
+      return `${colorNames[gameState.winner]} gagne !`;
     }
-    if (noMovesBanner) return 'No legal moves';
+    if (noMovesBanner) return t.noLegalMovesPassing;
     if (activeBonus !== null) {
       return isLocalTurn
-        ? `Bonus +${activeBonus}! Pick a token`
-        : `${colorNames[gameState.turn]} plays +${activeBonus} bonus`;
+        ? `Bonus +${activeBonus} ! Choisis un pion`
+        : `${colorNames[gameState.turn]} joue +${activeBonus}`;
     }
     if (gameState.mustBreakBlockade && isLocalTurn && gameState.phase === 'WAIT_MOVE') {
-      return 'Doubles! Break your blockade';
+      return 'Double ! Ouvre ton barrage';
     }
     if (gameState.phase === 'WAIT_ROLL') {
       return isLocalTurn
         ? gameState.diceCount === 1
-          ? 'Your turn · Roll the die'
-          : 'Your turn · Roll both dice'
-        : `${colorNames[gameState.turn]} is rolling…`;
+          ? 'À ton tour · Lance le dé'
+          : 'À ton tour · Lance les dés'
+        : `⏳ Tour de ${colorNames[gameState.turn]}...`;
     }
-    return isLocalTurn ? 'Pick a highlighted token' : `${colorNames[gameState.turn]} is moving…`;
+    return isLocalTurn
+      ? 'Choisis un pion en surbrillance'
+      : `⏳ Tour de ${colorNames[gameState.turn]}...`;
   }, [
     gameState.phase,
     gameState.diceCount,
@@ -841,6 +842,7 @@ export function ParchisiDuoGameView({
     activeBonus,
     isLocalTurn,
     colorNames,
+    t.noLegalMovesPassing,
   ]);
 
   const handleToggleSoundMute = () => {
@@ -852,6 +854,8 @@ export function ParchisiDuoGameView({
 
   const redIsLocal = localColor === 'red';
   const yellowIsLocal = localColor === 'yellow';
+  const rollLabel = gameState.diceCount === 1 ? 'Lancer le dé' : 'Lancer les dés';
+  const activeTurnColor = COLOR_PALETTE[gameState.turn].fill;
 
   return (
     <section
@@ -863,41 +867,26 @@ export function ParchisiDuoGameView({
           'radial-gradient(circle at 50% 42%, #FFFDF9 0%, #FAF7F2 60%, #F4EFE6 100%)',
         WebkitTapHighlightColor: 'transparent',
       }}
-      className="relative flex-1 min-h-0 h-full w-full overflow-hidden flex flex-col items-center justify-between px-1 sm:px-4 py-1 sm:py-2 select-none touch-manipulation text-[#1F242D]"
+      className="relative flex-1 min-h-0 h-full w-full overflow-hidden flex flex-col items-center justify-between px-1 sm:px-4 py-1 sm:py-1.5 select-none touch-manipulation text-[#1F242D]"
     >
-      {/* CENTERED STAGE: Top HUD + Square Wooden Board + Bottom HUD */}
-      <div className="relative z-10 flex-1 min-h-0 w-full flex flex-col items-center justify-center gap-1.5 sm:gap-2 overflow-hidden">
-        {/* 1. CLASSIC TOP PLAYER HUD BAR (Blue TL in 4P · Yellow TR + Active Top Dice Tray) */}
-        <div className="relative z-20 w-full max-w-[660px] flex items-center justify-between gap-2 px-1 shrink-0 min-h-[48px]">
+      {/* CENTERED STAGE: Slim Top Player Bar + Large Square Board + Bottom Player Row + Fixed Ergonomic Roll Dock */}
+      <div className="relative z-10 flex-1 min-h-0 w-full flex flex-col items-center justify-center gap-1 sm:gap-1.5 overflow-hidden">
+        {/* 1. TOP PLAYER HUD BAR (ZERO dice roll button up top — strictly avatars & status!) */}
+        <div
+          data-testid="parchisi-top-hud"
+          className="relative z-20 w-full max-w-[660px] flex items-center justify-between gap-2 px-1 shrink-0 min-h-[44px]"
+        >
           <div className="flex items-center gap-2 min-w-0">
             {gameState.mode === '4p' ? (
-              <>
-                <PlayerAvatarBadge
-                  color="blue"
-                  name={colorNames.blue}
-                  homeCount={homeCount('blue')}
-                  isActiveTurn={gameState.turn === 'blue' && gameState.phase !== 'READY'}
-                  turnRemainingFrac={turnFrac}
-                  align="left"
-                  isBot
-                />
-                {gameState.turn === 'blue' && gameState.phase !== 'READY' && (
-                  <ParchisiDice3D
-                    dice={displayedDice}
-                    usedDice={gameState.usedDice}
-                    diceCount={gameState.diceCount}
-                    pendingBonus={activeBonus}
-                    rollSeq={gameState.rollSeq}
-                    rolling={isRollingAnim}
-                    canRoll={false}
-                    isActiveTray
-                    compact
-                    accentColor={COLOR_PALETTE.blue.fill}
-                    onRoll={handleRollDice}
-                    ariaLabel="Blue AI dice"
-                  />
-                )}
-              </>
+              <PlayerAvatarBadge
+                color="blue"
+                name={colorNames.blue}
+                homeCount={homeCount('blue')}
+                isActiveTurn={gameState.turn === 'blue' && gameState.phase !== 'READY'}
+                turnRemainingFrac={turnFrac}
+                align="left"
+                isBot
+              />
             ) : (
               <div className="min-w-0 flex flex-col">
                 <span
@@ -913,7 +902,7 @@ export function ParchisiDuoGameView({
                   {turnStatusLine}
                 </span>
                 {gameState.lastEventText && gameState.phase !== 'READY' && (
-                  <span className="text-[11px] text-[#6B7280] font-medium truncate max-w-[165px] sm:max-w-[260px]">
+                  <span className="text-[11px] text-[#6B7280] font-medium truncate max-w-[180px] sm:max-w-[290px]">
                     {gameState.lastEventText}
                   </span>
                 )}
@@ -921,24 +910,7 @@ export function ParchisiDuoGameView({
             )}
           </div>
 
-          {/* Top-Right: Yellow Dice Tray + Yellow Voice Avatar */}
           <div className="flex items-center gap-2 shrink-0">
-            {isTopTurn && gameState.turn === 'yellow' && gameState.phase !== 'READY' && (
-              <ParchisiDice3D
-                dice={displayedDice}
-                usedDice={gameState.usedDice}
-                diceCount={gameState.diceCount}
-                pendingBonus={activeBonus}
-                rollSeq={gameState.rollSeq}
-                rolling={isRollingAnim}
-                canRoll={localColor === 'yellow' && canRollNow}
-                isActiveTray
-                compact={gameState.mode === '4p'}
-                accentColor={COLOR_PALETTE.yellow.fill}
-                onRoll={handleRollDice}
-                ariaLabel={gameState.diceCount === 1 ? 'Roll die for Yellow' : 'Roll both dice for Yellow'}
-              />
-            )}
             <PlayerAvatarBadge
               color="yellow"
               name={colorNames.yellow}
@@ -1059,9 +1031,13 @@ export function ParchisiDuoGameView({
           </div>
         </div>
 
-        {/* 3. CLASSIC BOTTOM PLAYER HUD BAR (Red BL + Active Bottom Dice Tray · Green BR in 4P) */}
-        <div className="relative z-20 w-full max-w-[660px] flex items-center justify-between gap-2 px-1 shrink-0 min-h-[48px]">
-          <div className="flex items-center gap-2 min-w-0">
+        {/* 3. BOTTOM PLAYER HUD + PERMANENT ERGONOMIC BOTTOM ROLL DOCK (ALWAYS AT BOTTOM FOR HOST, GUEST & AI!) */}
+        <div
+          data-testid="parchisi-bottom-dock"
+          className="relative z-20 w-full max-w-[660px] flex flex-col gap-1 px-1 shrink-0"
+        >
+          {/* Compact Bottom Player Row (Red BL · Timer · Green BR in 4P) */}
+          <div className="w-full flex items-center justify-between gap-2 min-h-[40px]">
             <PlayerAvatarBadge
               color="red"
               name={colorNames.red}
@@ -1072,73 +1048,106 @@ export function ParchisiDuoGameView({
               showMicMuted={redIsLocal ? micMuted : partnerMicMuted}
               isSpeaking={redIsLocal ? localSpeaking : remoteSpeaking}
             />
-            {(gameState.turn === 'red' || gameState.phase === 'READY') && (
-              <ParchisiDice3D
-                dice={
-                  gameState.phase === 'READY'
-                    ? gameState.diceCount === 1
-                      ? [5]
-                      : [5, 6]
-                    : displayedDice
-                }
-                usedDice={gameState.usedDice}
-                diceCount={gameState.diceCount}
-                pendingBonus={activeBonus}
-                rollSeq={gameState.rollSeq}
-                rolling={isRollingAnim}
-                canRoll={localColor === 'red' && canRollNow}
-                isActiveTray={gameState.turn === 'red' && gameState.phase !== 'READY'}
-                compact={gameState.mode === '4p'}
-                accentColor={COLOR_PALETTE.red.fill}
-                onRoll={handleRollDice}
-                ariaLabel={gameState.diceCount === 1 ? 'Roll die for Red' : 'Roll both dice for Red'}
-              />
-            )}
-          </div>
 
-          <div className="flex items-center gap-2 shrink-0">
             {gameState.mode === '4p' ? (
-              <>
-                {isBottomTurn && gameState.turn === 'green' && gameState.phase !== 'READY' && (
-                  <ParchisiDice3D
-                    dice={displayedDice}
-                    usedDice={gameState.usedDice}
-                    diceCount={gameState.diceCount}
-                    pendingBonus={activeBonus}
-                    rollSeq={gameState.rollSeq}
-                    rolling={isRollingAnim}
-                    canRoll={false}
-                    isActiveTray
-                    compact
-                    accentColor={COLOR_PALETTE.green.fill}
-                    onRoll={handleRollDice}
-                    ariaLabel="Green AI dice"
-                  />
-                )}
-                <PlayerAvatarBadge
-                  color="green"
-                  name={colorNames.green}
-                  homeCount={homeCount('green')}
-                  isActiveTurn={gameState.turn === 'green' && gameState.phase !== 'READY'}
-                  turnRemainingFrac={turnFrac}
-                  align="right"
-                  isBot
-                />
-              </>
+              <PlayerAvatarBadge
+                color="green"
+                name={colorNames.green}
+                homeCount={homeCount('green')}
+                isActiveTurn={gameState.turn === 'green' && gameState.phase !== 'READY'}
+                turnRemainingFrac={turnFrac}
+                align="right"
+                isBot
+              />
             ) : (
               <div className="text-right text-[11px] sm:text-xs font-bold text-[#6B7280] tabular-nums whitespace-nowrap">
                 {gameState.phase === 'WAIT_ROLL' || gameState.phase === 'WAIT_MOVE' ? (
                   <span>
-                    {Math.ceil(turnSecondsLeft)}s
-                    <span className="hidden min-[420px]:inline">
-                      {' '}· {gameState.diceCount === 1 ? '1 Dé' : '2 Dés'}
-                    </span>
+                    {Math.ceil(turnSecondsLeft)}s · {gameState.diceCount === 1 ? '1 Dé' : '2 Dés'}
                   </span>
                 ) : (
-                  <span className="hidden min-[420px]:inline">1v1 Classic</span>
+                  <span>1v1 Classique</span>
                 )}
               </div>
             )}
+          </div>
+
+          {/* FIXED ERGONOMIC BOTTOM ROLL BAR: Dice Display + Active Roll Button OR Disabled "⏳ Tour de [Prénom]..." */}
+          <div
+            data-testid="parchisi-roll-dock"
+            data-local-turn={isLocalTurn ? 'true' : 'false'}
+            className={`w-full rounded-2xl border px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2 sm:gap-3 shadow-xs transition-all ${
+              canRollNow
+                ? 'bg-white border-[#FF6B57]/60 ring-2 ring-[#FF6B57]/15'
+                : isLocalTurn
+                  ? 'bg-white border-[#EAE4DC]'
+                  : 'bg-[#F5F1EA] border-[#EAE4DC]'
+            }`}
+          >
+            {/* Always-Visible Live 3D Dice Tray (shows YOUR roll or OPPONENT's live roll!) */}
+            <ParchisiDice3D
+              dice={
+                gameState.phase === 'READY'
+                  ? gameState.diceCount === 1
+                    ? [5]
+                    : [5, 6]
+                  : displayedDice
+              }
+              usedDice={gameState.usedDice}
+              diceCount={gameState.diceCount}
+              pendingBonus={activeBonus}
+              rollSeq={gameState.rollSeq}
+              rolling={isRollingAnim}
+              canRoll={canRollNow}
+              isActiveTray={gameState.phase !== 'READY'}
+              compact
+              hideInlineLabel
+              accentColor={activeTurnColor}
+              onRoll={handleRollDice}
+              ariaLabel={
+                canRollNow
+                  ? rollLabel
+                  : isLocalTurn
+                    ? 'Dés en cours'
+                    : `Tour de ${activeTurnName}`
+              }
+            />
+
+            {/* Primary Thumb-Accessible Roll Button (Active on your turn / Disabled Status on opponent turn) */}
+            <button
+              type="button"
+              data-testid="parchisi-roll-action-btn"
+              disabled={!canRollNow}
+              onClick={handleRollDice}
+              className={`flex-1 min-h-[44px] px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap overflow-hidden ${
+                canRollNow
+                  ? 'btn-shine bg-[#FF6B57] hover:bg-[#F25743] text-white shadow-[0_6px_18px_rgba(255,107,87,0.35)] cursor-pointer'
+                  : isLocalTurn && gameState.phase === 'WAIT_MOVE'
+                    ? 'bg-[#FFE8E2] text-[#C8412F] border border-[#FFD1C7] cursor-default'
+                    : 'bg-[#EAE4DC]/80 text-[#6B7280] border border-[#E0D8CC] cursor-not-allowed'
+              }`}
+            >
+              {canRollNow ? (
+                <>
+                  <span aria-hidden="true">🎲</span>
+                  <span>{rollLabel}</span>
+                </>
+              ) : isLocalTurn && isRollingAnim ? (
+                <span>🎲 Lancer…</span>
+              ) : isLocalTurn && gameState.phase === 'WAIT_MOVE' ? (
+                <span className="truncate">
+                  {activeBonus !== null
+                    ? `✨ Bonus +${activeBonus} · Choisis un pion`
+                    : '👆 Choisis un pion'}
+                </span>
+              ) : gameState.phase === 'GAME_OVER' && gameState.winner ? (
+                <span className="truncate">🏆 {colorNames[gameState.winner]} gagne !</span>
+              ) : (
+                <span className="truncate">
+                  ⏳ Tour de {activeTurnName}...
+                </span>
+              )}
+            </button>
           </div>
         </div>
       </div>

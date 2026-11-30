@@ -362,7 +362,13 @@ function cloneState(state: MonopolyState): MonopolyState {
     debt: state.debt ? { ...state.debt } : null,
     lastCard: state.lastCard ? { ...state.lastCard } : null,
     lastMoveAnim: state.lastMoveAnim
-      ? { ...state.lastMoveAnim, steps: [...state.lastMoveAnim.steps] }
+      ? {
+          ...state.lastMoveAnim,
+          steps: [...state.lastMoveAnim.steps],
+          ...(state.lastMoveAnim.secondarySteps
+            ? { secondarySteps: [...state.lastMoveAnim.secondarySteps] }
+            : {}),
+        }
       : null,
     eventLog: [...state.eventLog],
   };
@@ -398,7 +404,45 @@ function buildForwardSteps(from: number, to: number): { steps: number[]; passedG
   return { steps, passedGo };
 }
 
-function sendPlayerToJail(state: MonopolyState, playerId: MonopolyPlayerId, reason: string): void {
+function attachSecondaryMoveAnim(
+  state: MonopolyState,
+  playerId: MonopolyPlayerId,
+  steps: number[],
+  isTeleport?: boolean,
+): void {
+  if (steps.length === 0) return;
+  const existing = state.lastMoveAnim;
+  if (existing && existing.playerId === playerId && existing.steps.length > 0 && !existing.isTeleport) {
+    if (isTeleport) {
+      state.lastMoveAnim = {
+        ...existing,
+        secondarySteps: [...steps],
+        secondaryIsTeleport: true,
+      };
+    } else {
+      const merged = existing.secondarySteps ? [...existing.secondarySteps, ...steps] : [...steps];
+      state.lastMoveAnim = {
+        ...existing,
+        secondarySteps: merged,
+      };
+    }
+    return;
+  }
+
+  state.lastMoveAnim = {
+    id: (existing?.id ?? 0) + 1,
+    playerId,
+    steps: [...steps],
+    ...(isTeleport ? { isTeleport: true } : {}),
+  };
+}
+
+function sendPlayerToJail(
+  state: MonopolyState,
+  playerId: MonopolyPlayerId,
+  reason: string,
+  preservePrimaryAnim = false,
+): void {
   const player = state.players[playerId];
   player.position = MONOPOLY_JAIL_SPACE;
   player.inJail = true;
@@ -406,12 +450,16 @@ function sendPlayerToJail(state: MonopolyState, playerId: MonopolyPlayerId, reas
   state.extraRollPending = false;
   state.doublesCount = 0;
   state.pendingSpaceIndex = null;
-  state.lastMoveAnim = {
-    id: (state.lastMoveAnim?.id ?? 0) + 1,
-    playerId,
-    steps: [MONOPOLY_JAIL_SPACE],
-    isTeleport: true,
-  };
+  if (preservePrimaryAnim) {
+    attachSecondaryMoveAnim(state, playerId, [MONOPOLY_JAIL_SPACE], true);
+  } else {
+    state.lastMoveAnim = {
+      id: (state.lastMoveAnim?.id ?? 0) + 1,
+      playerId,
+      steps: [MONOPOLY_JAIL_SPACE],
+      isTeleport: true,
+    };
+  }
   state.phase = 'MANAGE_TURN';
   appendLog(state, reason);
 }
@@ -497,7 +545,7 @@ function resolveLandedSpace(
   }
 
   if (space.type === 'go_to_jail') {
-    sendPlayerToJail(state, playerId, `${player.name} landed on Go To Jail! Straight to Jail.`);
+    sendPlayerToJail(state, playerId, `${player.name} landed on Go To Jail! Straight to Jail.`, true);
     return;
   }
 
@@ -626,7 +674,7 @@ function applyDrawnCard(
       return;
     }
     case 'go_to_jail': {
-      sendPlayerToJail(state, playerId, `${deckLabel}: ${player.name} goes directly to Jail!`);
+      sendPlayerToJail(state, playerId, `${deckLabel}: ${player.name} goes directly to Jail!`, true);
       return;
     }
     case 'repairs': {
@@ -661,11 +709,7 @@ function applyDrawnCard(
         player.cash += MONOPOLY_GO_SALARY;
       }
       player.position = target;
-      state.lastMoveAnim = {
-        id: (state.lastMoveAnim?.id ?? 0) + 1,
-        playerId,
-        steps: steps.length > 0 ? steps : [target],
-      };
+      attachSecondaryMoveAnim(state, playerId, steps.length > 0 ? steps : [target]);
       resolveLandedSpace(state, playerId, diceTotal);
       return;
     }
@@ -677,11 +721,7 @@ function applyDrawnCard(
         player.cash += MONOPOLY_GO_SALARY;
       }
       player.position = nextRR;
-      state.lastMoveAnim = {
-        id: (state.lastMoveAnim?.id ?? 0) + 1,
-        playerId,
-        steps,
-      };
+      attachSecondaryMoveAnim(state, playerId, steps);
       resolveLandedSpace(state, playerId, diceTotal, {
         railroadMultiplier: card.railroadMultiplier ?? 2,
       });
@@ -695,11 +735,7 @@ function applyDrawnCard(
         player.cash += MONOPOLY_GO_SALARY;
       }
       player.position = nextUtil;
-      state.lastMoveAnim = {
-        id: (state.lastMoveAnim?.id ?? 0) + 1,
-        playerId,
-        steps,
-      };
+      attachSecondaryMoveAnim(state, playerId, steps);
       resolveLandedSpace(state, playerId, diceTotal, {
         utilityMultiplier: card.utilityMultiplier ?? 10,
       });
@@ -714,11 +750,7 @@ function applyDrawnCard(
         steps.push(cur);
       }
       player.position = cur;
-      state.lastMoveAnim = {
-        id: (state.lastMoveAnim?.id ?? 0) + 1,
-        playerId,
-        steps,
-      };
+      attachSecondaryMoveAnim(state, playerId, steps);
       resolveLandedSpace(state, playerId, diceTotal);
       return;
     }

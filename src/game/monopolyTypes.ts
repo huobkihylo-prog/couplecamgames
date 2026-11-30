@@ -123,6 +123,8 @@ export interface MonopolyMoveAnim {
   playerId: MonopolyPlayerId;
   steps: number[];
   isTeleport?: boolean;
+  secondarySteps?: number[];
+  secondaryIsTeleport?: boolean;
 }
 
 export interface MonopolyLastCard {

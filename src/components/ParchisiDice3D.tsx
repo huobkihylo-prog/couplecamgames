@@ -19,6 +19,7 @@ interface ParchisiDiceTrayProps {
   canRoll: boolean;
   isActiveTray: boolean;
   compact?: boolean;
+  hideInlineLabel?: boolean;
   accentColor: string;
   onRoll: () => void;
   ariaLabel: string;
@@ -248,6 +249,7 @@ export function ParchisiDice3D({
   canRoll,
   isActiveTray,
   compact = false,
+  hideInlineLabel = false,
   accentColor,
   onRoll,
   ariaLabel,
@@ -325,7 +327,7 @@ export function ParchisiDice3D({
       )}
 
       {/* Clear "🎲 Lancer" action badge inside tray whenever awaiting local roll */}
-      {canRoll && !rolling && (
+      {canRoll && !rolling && !hideInlineLabel && (
         <span
           className={`${
             compact ? 'hidden sm:inline-flex' : 'inline-flex'
