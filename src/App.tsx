@@ -11,7 +11,8 @@ import { RoomMenuView } from './components/RoomMenuView';
 import { ParchisiDuoGameView } from './components/ParchisiDuoGameView';
 import { MonopolyGameView } from './components/monopoly/MonopolyGameView';
 import type { MonopolyTokenId } from './game/monopolyTypes';
-import { FloatingChatBubble } from './components/FloatingChatBubble';
+import { FloatingChatHead } from './components/FloatingChatHead';
+import { ReactionsOverlay } from './components/ReactionsOverlay';
 import { LeaveRoomModal } from './components/LeaveRoomModal';
 import { ToastStack, type AppToast } from './components/ToastStack';
 import { GameErrorBoundary } from './components/GameErrorBoundary';
@@ -85,6 +86,11 @@ function TitritGamesApp() {
     floatingReactions,
     sendChatMessage,
     sendQuickReaction,
+    latestReaction,
+    reactionCooldownActive,
+    reactionSfxMuted,
+    toggleReactionSfxMuted,
+    sendRoomReaction,
     createRoom,
     joinRoom,
     cancelRoom,
@@ -384,6 +390,10 @@ function TitritGamesApp() {
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
                 onSendChatMessage={sendChatMessage}
                 onSendQuickReaction={sendQuickReaction}
+                onSendRoomReaction={sendRoomReaction}
+                reactionCooldownActive={reactionCooldownActive}
+                reactionSfxMuted={reactionSfxMuted}
+                onToggleReactionSfxMuted={toggleReactionSfxMuted}
                 onNotify={pushToast}
               />
             </motion.div>
@@ -431,6 +441,10 @@ function TitritGamesApp() {
                   onSendPeerMessage={sendData}
                   registerPeerHandler={registerPeerHandler}
                   onReturnToRoomMenu={handleReturnToRoomMenu}
+                  onThrowReaction={(item, targetSeat) => {
+                    void sendRoomReaction('throw', item, targetSeat);
+                  }}
+                  reactionCooldownActive={reactionCooldownActive}
                 />
 
                 {floatingReactions.length > 0 && (
@@ -494,6 +508,10 @@ function TitritGamesApp() {
                   tradeOpen={tradeOpen}
                   onCloseTrade={() => setTradeOpen(false)}
                   onCanOpenTradeChange={setMonopolyCanOpenTrade}
+                  onThrowReaction={(item, targetSeat) => {
+                    void sendRoomReaction('throw', item, targetSeat);
+                  }}
+                  reactionCooldownActive={reactionCooldownActive}
                 />
 
                 {floatingReactions.length > 0 && (
@@ -521,20 +539,29 @@ function TitritGamesApp() {
             </GameErrorBoundary>
           )}
 
-          {/* Floating Chat Bubble (Active across Parcheesi & Monopoly) */}
-          {(screen === 'parcheesi' || screen === 'monopoly') && (
-            <FloatingChatBubble
-              messages={chatMessages}
-              localRole={role}
-              localSeat={localSeat}
-              unreadCount={unreadChatCount}
-              chatOpen={chatOpen}
-              onToggleChat={() => setChatOpen(!chatOpen)}
-              onCloseChat={() => setChatOpen(false)}
-              onSendMessage={sendChatMessage}
-              onSendReaction={sendQuickReaction}
-            />
-          )}
+          {/* Magnetic Draggable Messenger Chat Head (Room Lobby, Parcheesi & Monopoly) */}
+          <FloatingChatHead
+            messages={chatMessages}
+            localRole={role}
+            localSeat={localSeat}
+            unreadCount={unreadChatCount}
+            chatOpen={chatOpen}
+            onToggleChat={() => setChatOpen(!chatOpen)}
+            onCloseChat={() => setChatOpen(false)}
+            onSendMessage={sendChatMessage}
+            onSendReaction={sendQuickReaction}
+            onSendRoomReaction={sendRoomReaction}
+            reactionCooldownActive={reactionCooldownActive}
+            reactionSfxMuted={reactionSfxMuted}
+            onToggleReactionSfxMuted={toggleReactionSfxMuted}
+          />
+
+          {/* Non-Blocking Playful Reactions Overlay (Throwables, Trails & Soundboard) */}
+          <ReactionsOverlay
+            latestReaction={latestReaction}
+            roomPlayers={roomPlayers}
+            sfxMuted={reactionSfxMuted}
+          />
         </div>
       )}
 

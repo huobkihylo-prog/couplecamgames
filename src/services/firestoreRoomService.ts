@@ -21,9 +21,11 @@ import {
   type PeerMessage,
   type RoomChatMessage,
   type RoomPlayerSlot,
+  type RoomReactionEvent,
   type RoomRole,
   type RoomSeatIndex,
 } from '../types/duoplay';
+import { parseLatestReaction } from '../utils/reactionsLogic';
 import type { MonopolyState } from '../game/monopolyTypes';
 import {
   db,
@@ -60,6 +62,7 @@ export interface FirestoreRoomDoc {
   gameMode?: ParchisiMode;
   gameState?: ParchisiState | null;
   monopolyState?: MonopolyState | null;
+  latestReaction?: RoomReactionEvent | null;
   offer?: SdpPayload | null;
   answer?: SdpPayload | null;
   webrtcGen: number;
@@ -110,6 +113,7 @@ export interface RoomStateSummary {
   gameMode: ParchisiMode;
   gameState: ParchisiState | null;
   monopolyState: MonopolyState | null;
+  latestReaction: RoomReactionEvent | null;
   scores: Record<string, number>;
   hostHasAudio: boolean;
   guestHasAudio: boolean;
@@ -478,6 +482,7 @@ export class FirestoreRoomService {
       gameMode: this.normalizeGameMode(room.gameMode),
       gameState: room.gameState ?? null,
       monopolyState: room.monopolyState ?? null,
+      latestReaction: parseLatestReaction(room.latestReaction),
       scores: room.scores ?? {},
       hostHasAudio: Boolean(room.hostHasAudio),
       guestHasAudio: Boolean(room.guestHasAudio),
@@ -1512,6 +1517,19 @@ export class FirestoreRoomService {
       text: trimmed,
       kind,
       createdAt: this.adapter.serverNow(),
+    });
+  }
+
+  /**
+   * Publishes a lightweight ephemeral reaction event (`throw` | `trail` | `sfx`) directly onto
+   * `rooms/{code}.latestReaction` via non-destructive `updateDoc`.
+   */
+  public async sendRoomReaction(event: RoomReactionEvent): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return;
+    const clean = stripUndefinedDeep(event);
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      latestReaction: clean,
+      updatedAt: this.adapter.serverNow(),
     });
   }
 

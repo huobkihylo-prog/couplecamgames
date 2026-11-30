@@ -890,6 +890,150 @@
   transform: rotateY(180deg);
 }
 
+/* --- Playful On-Board Reactions & Floating Chat Head Animations --- */
+@keyframes reactionPillWiggle {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg) scale(1);
+  }
+  18% {
+    transform: translate3d(-4px, -2px, 0) rotate(-4deg) scale(1.06);
+  }
+  38% {
+    transform: translate3d(4px, 1px, 0) rotate(4deg) scale(1.06);
+  }
+  58% {
+    transform: translate3d(-3px, 0, 0) rotate(-2.5deg) scale(1.03);
+  }
+  78% {
+    transform: translate3d(2px, 0, 0) rotate(1.5deg) scale(1.01);
+  }
+}
+
+.reaction-pill-wiggle {
+  animation: reactionPillWiggle 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+@keyframes reactionImpactRing {
+  0% {
+    transform: scale(0.35);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.15);
+    opacity: 0;
+  }
+}
+
+.reaction-impact-ring {
+  animation: reactionImpactRing 480ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes reactionImpactSpark {
+  0% {
+    opacity: 1;
+    translate: 0 0;
+    scale: 1;
+  }
+  100% {
+    opacity: 0;
+    translate: 0 -32px;
+    scale: 0.3;
+  }
+}
+
+.reaction-impact-spark {
+  animation: reactionImpactSpark 460ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: translate, scale, opacity;
+}
+
+@keyframes reactionImpactPop {
+  0% {
+    opacity: 0.95;
+    transform: scale(1.25);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.55) translate3d(0, -14px, 0);
+  }
+}
+
+.reaction-impact-pop {
+  animation: reactionImpactPop 440ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes reactionTrailFloat {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.45);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(-7px, -28px, 0) scale(1.06);
+  }
+  48% {
+    opacity: 0.96;
+    transform: translate3d(9px, -110px, 0) scale(1);
+  }
+  78% {
+    opacity: 0.68;
+    transform: translate3d(-6px, -185px, 0) scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(4px, -238px, 0) scale(0.84);
+  }
+}
+
+.reaction-trail-float {
+  opacity: 0;
+  animation: reactionTrailFloat 1800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes reactionSfxChip {
+  0% {
+    opacity: 0;
+    transform: translate3d(16px, 0, 0) scale(0.9);
+  }
+  14% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  82% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(8px, -6px, 0) scale(0.95);
+  }
+}
+
+.reaction-sfx-chip {
+  animation: reactionSfxChip 2150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes chatPreviewSlideIn {
+  0% {
+    opacity: 0;
+    scale: 0.9;
+  }
+  100% {
+    opacity: 1;
+    scale: 1;
+  }
+}
+
+.chat-preview-slide-in {
+  animation: chatPreviewSlideIn 200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: opacity, scale;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

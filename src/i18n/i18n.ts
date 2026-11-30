@@ -129,6 +129,23 @@ export interface TranslationDictionary {
   chatToggleLabel: string;
   chatOpenAria: string;
   chatCloseAria: string;
+  chatDragAria: string;
+  reactionThrowPrompt: string;
+  reactionTapToThrowAria: string;
+  reactionCooldownHint: string;
+  reactionSfxMuteAria: string;
+  reactionSfxUnmuteAria: string;
+  reactionSoundboardLabel: string;
+  throwableRose: string;
+  throwableConfetti: string;
+  throwablePillow: string;
+  throwableCrown: string;
+  throwableTomato: string;
+  sfxDrumroll: string;
+  sfxTrombone: string;
+  sfxApplause: string;
+  sfxChaching: string;
+  sfxEvillaugh: string;
   // Toolbar & Settings
   toolbarAiShort: string;
   toolbarAiMode: string;
@@ -376,6 +393,23 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     chatToggleLabel: 'Chat',
     chatOpenAria: 'Ouvrir le chat',
     chatCloseAria: 'Fermer le chat',
+    chatDragAria: 'Déplacer la bulle de chat ou appuyer pour ouvrir',
+    reactionThrowPrompt: 'Envoyer à',
+    reactionTapToThrowAria: 'Envoyer une réaction à',
+    reactionCooldownHint: 'Attends un instant…',
+    reactionSfxMuteAria: 'Couper les sons de réaction',
+    reactionSfxUnmuteAria: 'Activer les sons de réaction',
+    reactionSoundboardLabel: 'Sons',
+    throwableRose: 'Rose',
+    throwableConfetti: 'Confettis',
+    throwablePillow: 'Oreiller',
+    throwableCrown: 'Couronne',
+    throwableTomato: 'Tomate',
+    sfxDrumroll: 'Roulement de tambour',
+    sfxTrombone: 'Trombone triste',
+    sfxApplause: 'Applaudissements',
+    sfxChaching: 'Cha-Ching',
+    sfxEvillaugh: 'Rire malicieux',
     toolbarAiShort: 'IA',
     toolbarAiMode: 'Mode IA',
     toolbarLivePrefix: 'Salon •',
@@ -617,6 +651,23 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     chatToggleLabel: 'Chat',
     chatOpenAria: 'Open chat',
     chatCloseAria: 'Close chat',
+    chatDragAria: 'Drag chat bubble or tap to open',
+    reactionThrowPrompt: 'Throw at',
+    reactionTapToThrowAria: 'Send reaction to',
+    reactionCooldownHint: 'Hold on…',
+    reactionSfxMuteAria: 'Mute reaction sounds',
+    reactionSfxUnmuteAria: 'Unmute reaction sounds',
+    reactionSoundboardLabel: 'Sounds',
+    throwableRose: 'Rose',
+    throwableConfetti: 'Confetti',
+    throwablePillow: 'Pillow',
+    throwableCrown: 'Crown',
+    throwableTomato: 'Tomato',
+    sfxDrumroll: 'Drumroll',
+    sfxTrombone: 'Sad Trombone',
+    sfxApplause: 'Applause',
+    sfxChaching: 'Cha-Ching',
+    sfxEvillaugh: 'Evil Laugh',
     toolbarAiShort: 'AI',
     toolbarAiMode: 'AI Mode',
     toolbarLivePrefix: 'Room •',
@@ -858,6 +909,23 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     chatToggleLabel: 'الدردشة',
     chatOpenAria: 'فتح الدردشة',
     chatCloseAria: 'إغلاق الدردشة',
+    chatDragAria: 'اسحب فقاعة الدردشة أو اضغط للفتح',
+    reactionThrowPrompt: 'إرسال إلى',
+    reactionTapToThrowAria: 'إرسال تفاعل إلى',
+    reactionCooldownHint: 'انتظر لحظة…',
+    reactionSfxMuteAria: 'كتم أصوات التفاعل',
+    reactionSfxUnmuteAria: 'تشغيل أصوات التفاعل',
+    reactionSoundboardLabel: 'أصوات',
+    throwableRose: 'وردة',
+    throwableConfetti: 'قصاصات احتفال',
+    throwablePillow: 'وسادة',
+    throwableCrown: 'تاج',
+    throwableTomato: 'طماطم',
+    sfxDrumroll: 'قرع الطبول',
+    sfxTrombone: 'ترومبون حزين',
+    sfxApplause: 'تصفيق',
+    sfxChaching: 'رنين النقود',
+    sfxEvillaugh: 'ضحكة شريرة',
     toolbarAiShort: 'ذكاء',
     toolbarAiMode: 'وضع الذكاء',
     toolbarLivePrefix: 'غرفة •',

@@ -76,6 +76,20 @@ export interface FloatingQuickReaction {
   offsetX: number;
 }
 
+export type RoomReactionKind = 'throw' | 'trail' | 'sfx';
+export type ThrowableItemId = 'rose' | 'confetti' | 'pillow' | 'crown' | 'tomato';
+export type TrailReactionEmoji = '😂' | '🔥' | '❤️' | '😭' | '😈' | '👏';
+export type SoundboardItemId = 'drumroll' | 'trombone' | 'applause' | 'chaching' | 'evillaugh';
+
+export interface RoomReactionEvent {
+  id: string;
+  kind: RoomReactionKind;
+  item: string;
+  fromPlayerId: string;
+  targetPlayerId?: string;
+  timestamp: number;
+}
+
 export type PeerMessage =
   | { type: 'PARCHISI_CONFIG'; mode: ParchisiMode; diceCount: ParchisiDiceCount }
   | { type: 'PARCHISI_START'; mode: ParchisiMode; diceCount?: ParchisiDiceCount }

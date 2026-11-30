@@ -32,6 +32,7 @@ import { ParchisiBoardSvg, type FloatingReactionItem } from './ParchisiBoardSvg'
 import { PARCHISI_DICE_ROLL_MS, ParchisiDice3D } from './ParchisiDice3D';
 import { ParchisiRulesModal } from './ParchisiRulesModal';
 import { DiceSkinQuickPill } from './StyledDie';
+import { ThrowablePopover } from './ThrowableArtwork';
 
 interface ParchisiDuoGameViewProps {
   localName: string;
@@ -59,10 +60,13 @@ interface ParchisiDuoGameViewProps {
   onSendPeerMessage: (msg: PeerMessage) => void;
   registerPeerHandler: (handler: ((msg: PeerMessage) => void) | null) => void;
   onReturnToRoomMenu: () => void;
+  onThrowReaction?: (item: import('../types/duoplay').ThrowableItemId, targetSeat: RoomSeatIndex) => void;
+  reactionCooldownActive?: boolean;
 }
 
 interface PlayerTagPillProps {
   color: ParchisiColor;
+  seatIndex: RoomSeatIndex;
   name: string;
   homeCount: number;
   isActiveTurn: boolean;
@@ -71,10 +75,14 @@ interface PlayerTagPillProps {
   isSpeaking?: boolean;
   isBot?: boolean;
   mutedAriaLabel: string;
+  canThrow?: boolean;
+  throwAriaLabel?: string;
+  onOpenThrowMenu?: (rect: DOMRect) => void;
 }
 
 function PlayerTagPill({
   color,
+  seatIndex,
   name,
   homeCount,
   isActiveTurn,
@@ -83,20 +91,16 @@ function PlayerTagPill({
   isSpeaking = false,
   isBot = false,
   mutedAriaLabel,
+  canThrow = false,
+  throwAriaLabel,
+  onOpenThrowMenu,
 }: PlayerTagPillProps) {
   const pal = COLOR_PALETTE[color];
   const activeVoice = isSpeaking && !showMicMuted && !isBot;
   const urgentTimer = isActiveTurn && turnSecondsLeft <= 7;
 
-  return (
-    <div
-      data-testid={`parchisi-hud-${color}`}
-      className={`min-w-0 flex items-center justify-between gap-1.5 px-2 sm:px-2.5 py-1 rounded-2xl border border-b-2 transition-all ${
-        isActiveTurn
-          ? 'bg-white border-[#FF6B57] ring-2 ring-[#FF6B57]/18 shadow-xs'
-          : 'bg-[#FFFDF9]/92 border-[#EAE4DC]'
-      }`}
-    >
+  const inner = (
+    <>
       <div className="flex items-center gap-1.5 min-w-0">
         <div
           style={{
@@ -144,6 +148,37 @@ function PlayerTagPill({
           </span>
         )}
       </div>
+    </>
+  );
+
+  const sharedClasses = `min-w-0 w-full flex items-center justify-between gap-1.5 px-2 sm:px-2.5 py-1 rounded-2xl border border-b-2 transition-all ${
+    isActiveTurn
+      ? 'bg-white border-[#FF6B57] ring-2 ring-[#FF6B57]/18 shadow-xs'
+      : 'bg-[#FFFDF9]/92 border-[#EAE4DC]'
+  }`;
+
+  if (canThrow && onOpenThrowMenu) {
+    return (
+      <button
+        type="button"
+        data-testid={`parchisi-hud-${color}`}
+        data-reaction-target={`seat-${seatIndex}`}
+        aria-label={throwAriaLabel}
+        onClick={(e) => onOpenThrowMenu(e.currentTarget.getBoundingClientRect())}
+        className={`${sharedClasses} hover:border-[#FF6B57]/70 cursor-pointer`}
+      >
+        {inner}
+      </button>
+    );
+  }
+
+  return (
+    <div
+      data-testid={`parchisi-hud-${color}`}
+      data-reaction-target={`seat-${seatIndex}`}
+      className={sharedClasses}
+    >
+      {inner}
     </div>
   );
 }
@@ -171,8 +206,15 @@ export function ParchisiDuoGameView({
   onSendPeerMessage,
   registerPeerHandler,
   onReturnToRoomMenu,
+  onThrowReaction,
+  reactionCooldownActive = false,
 }: ParchisiDuoGameViewProps) {
   const { lang, t } = useI18n();
+  const [throwTarget, setThrowTarget] = useState<{
+    seat: RoomSeatIndex;
+    name: string;
+    rect: DOMRect;
+  } | null>(null);
   const isSolo = connectionMode === 'solo';
   const isHost = connectionMode === 'p2p-host' || isSolo;
 
@@ -825,10 +867,12 @@ export function ParchisiDuoGameView({
             ? localSpeaking
             : !isBot && (remoteSpeakingBySeat[idx] ?? (idx === 1 ? remoteSpeaking : false));
 
+          const seatIdx = (slot?.seat ?? idx) as RoomSeatIndex;
           return (
             <PlayerTagPill
               key={color}
               color={color}
+              seatIndex={seatIdx}
               name={colorNames[color]}
               homeCount={homeCount(color)}
               isActiveTurn={gameState.turn === color && gameState.phase !== 'READY'}
@@ -837,10 +881,29 @@ export function ParchisiDuoGameView({
               isSpeaking={seatSpeaking}
               isBot={isBot}
               mutedAriaLabel={t.micMuted}
+              canThrow={!isLocal && Boolean(onThrowReaction)}
+              throwAriaLabel={`${t.reactionTapToThrowAria} ${colorNames[color]}`}
+              onOpenThrowMenu={(rect) =>
+                setThrowTarget({ seat: seatIdx, name: colorNames[color], rect })
+              }
             />
           );
         })}
       </div>
+
+      {/* Opponent Throwable Popover */}
+      <ThrowablePopover
+        open={throwTarget !== null}
+        targetName={throwTarget?.name ?? ''}
+        anchorRect={throwTarget?.rect ?? null}
+        cooldownActive={reactionCooldownActive}
+        onSelect={(item) => {
+          if (throwTarget && onThrowReaction) {
+            onThrowReaction(item, throwTarget.seat);
+          }
+        }}
+        onClose={() => setThrowTarget(null)}
+      />
 
       {/* 2. MAXIMIZED CENTER SQUARE PARCHEESI BOARD */}
       <div className="relative z-10 w-full flex-1 min-h-0 flex items-center justify-center py-0.5 sm:py-1 [container-type:size]">

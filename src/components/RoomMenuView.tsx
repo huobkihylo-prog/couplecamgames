@@ -26,8 +26,10 @@ import {
   type QuickReactionEmoji,
   type RoomChatMessage,
   type RoomPlayerSlot,
+  type RoomReactionKind,
   type RoomRole,
   type RoomSeatIndex,
+  type ThrowableItemId,
   type VoiceConnectionStatus,
 } from '../types/duoplay';
 import type { MonopolyTokenId } from '../game/monopolyTypes';
@@ -39,6 +41,7 @@ import { LiveChatPanel } from './LiveChatPanel';
 import { LocalSpeakingBars, VoiceStatusBadge } from './VoiceStatusBadge';
 import { MonopolyRulesModal } from './monopoly/MonopolyRulesModal';
 import { DiceSkinSelector } from './StyledDie';
+import { ThrowablePopover } from './ThrowableArtwork';
 
 interface RoomMenuViewProps {
   roomCode: string;
@@ -83,6 +86,14 @@ interface RoomMenuViewProps {
   onRequestLeaveRoom: () => void;
   onSendChatMessage: (text: string) => Promise<void>;
   onSendQuickReaction: (emoji: QuickReactionEmoji) => Promise<void>;
+  onSendRoomReaction: (
+    kind: RoomReactionKind,
+    item: string,
+    targetSeat?: RoomSeatIndex,
+  ) => Promise<boolean> | void;
+  reactionCooldownActive: boolean;
+  reactionSfxMuted: boolean;
+  onToggleReactionSfxMuted: () => void;
   onNotify?: (message: string, tone?: 'success' | 'info' | 'accent') => void;
 }
 
@@ -127,6 +138,10 @@ export function RoomMenuView({
   onRequestLeaveRoom,
   onSendChatMessage,
   onSendQuickReaction,
+  onSendRoomReaction,
+  reactionCooldownActive,
+  reactionSfxMuted,
+  onToggleReactionSfxMuted,
   onNotify,
 }: RoomMenuViewProps) {
   const { lang, t } = useI18n();
@@ -134,6 +149,11 @@ export function RoomMenuView({
   const [copiedLink, setCopiedLink] = useState(false);
   const [monopolyRulesOpen, setMonopolyRulesOpen] = useState(false);
   const [selectedToken, setSelectedToken] = useState<MonopolyTokenId>('hat');
+  const [throwTarget, setThrowTarget] = useState<{
+    seat: RoomSeatIndex;
+    name: string;
+    rect: DOMRect;
+  } | null>(null);
 
   const canControlGame = isHost || isAIMode;
   const activePlayerCount = Math.max(1, roomPlayers.length);
@@ -408,14 +428,8 @@ export function RoomMenuView({
                   const audioLive = isMe ? micStatus === 'granted' : slot.hasAudio;
                   const initials = slot.name.trim().slice(0, 2).toUpperCase() || `P${seat + 1}`;
 
-                  return (
-                    <div
-                      key={seat}
-                      data-testid={`room-seat-${seat}`}
-                      className={`rounded-2xl border px-3 py-2.5 flex items-center gap-2.5 transition-all ${
-                        SEAT_PASTEL_BG[seat]
-                      } ${speaking ? 'ring-2 ring-[#FF6B57]/50 shadow-sm' : ''}`}
-                    >
+                  const cardContent = (
+                    <>
                       <div
                         style={{ backgroundColor: hex.dot }}
                         className="relative w-9 h-9 rounded-full text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-xs"
@@ -428,7 +442,7 @@ export function RoomMenuView({
                         )}
                       </div>
 
-                      <div className="min-w-0 flex-1">
+                      <div className="min-w-0 flex-1 text-start">
                         <div className="flex items-center gap-1 min-w-0">
                           <p className="text-xs sm:text-sm font-extrabold text-[#1F242D] truncate">
                             {slot.name}
@@ -469,6 +483,43 @@ export function RoomMenuView({
                           {muted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
                         </span>
                       )}
+                    </>
+                  );
+
+                  if (!isMe) {
+                    return (
+                      <button
+                        key={seat}
+                        type="button"
+                        data-testid={`room-seat-${seat}`}
+                        data-reaction-target={`seat-${seat}`}
+                        aria-label={`${t.reactionTapToThrowAria} ${slot.name}`}
+                        onClick={(e) => {
+                          setThrowTarget({
+                            seat,
+                            name: slot.name,
+                            rect: e.currentTarget.getBoundingClientRect(),
+                          });
+                        }}
+                        className={`w-full rounded-2xl border px-3 py-2.5 flex items-center gap-2.5 transition-all hover:shadow-sm hover:brightness-[0.99] cursor-pointer ${
+                          SEAT_PASTEL_BG[seat]
+                        } ${speaking ? 'ring-2 ring-[#FF6B57]/50 shadow-sm' : ''}`}
+                      >
+                        {cardContent}
+                      </button>
+                    );
+                  }
+
+                  return (
+                    <div
+                      key={seat}
+                      data-testid={`room-seat-${seat}`}
+                      data-reaction-target={`seat-${seat}`}
+                      className={`rounded-2xl border px-3 py-2.5 flex items-center gap-2.5 transition-all ${
+                        SEAT_PASTEL_BG[seat]
+                      } ${speaking ? 'ring-2 ring-[#FF6B57]/50 shadow-sm' : ''}`}
+                    >
+                      {cardContent}
                     </div>
                   );
                 })}
@@ -743,11 +794,29 @@ export function RoomMenuView({
               localSeat={localSeat}
               onSendMessage={onSendChatMessage}
               onSendReaction={onSendQuickReaction}
+              onSendRoomReaction={onSendRoomReaction}
+              reactionCooldownActive={reactionCooldownActive}
+              reactionSfxMuted={reactionSfxMuted}
+              onToggleReactionSfxMuted={onToggleReactionSfxMuted}
               variant="inline"
             />
           </div>
         </div>
       </div>
+
+      {/* Opponent Throwable Popover */}
+      <ThrowablePopover
+        open={throwTarget !== null}
+        targetName={throwTarget?.name ?? ''}
+        anchorRect={throwTarget?.rect ?? null}
+        cooldownActive={reactionCooldownActive}
+        onSelect={(item: ThrowableItemId) => {
+          if (throwTarget) {
+            void onSendRoomReaction('throw', item, throwTarget.seat);
+          }
+        }}
+        onClose={() => setThrowTarget(null)}
+      />
 
       {/* Monopoly Rules Guide Modal accessible anytime from Room Menu */}
       <MonopolyRulesModal

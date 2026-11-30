@@ -1,11 +1,26 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { MessageCircle, Send, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  Coins,
+  Drum,
+  Flame,
+  HandMetal,
+  MessageCircle,
+  Music,
+  Send,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
 import type {
   QuickReactionEmoji,
   RoomChatMessage,
+  RoomReactionKind,
   RoomRole,
   RoomSeatIndex,
+  SoundboardItemId,
+  TrailReactionEmoji,
 } from '../types/duoplay';
+import { SOUNDBOARD_ITEMS, TRAIL_REACTION_EMOJIS } from '../utils/reactionsLogic';
 import { useI18n } from '../i18n/LanguageContext';
 
 interface LiveChatPanelProps {
@@ -14,11 +29,28 @@ interface LiveChatPanelProps {
   localSeat?: RoomSeatIndex;
   onSendMessage: (text: string) => Promise<void> | void;
   onSendReaction: (emoji: QuickReactionEmoji) => Promise<void> | void;
+  onSendRoomReaction?: (
+    kind: RoomReactionKind,
+    item: string,
+    targetSeat?: RoomSeatIndex,
+  ) => Promise<boolean> | void;
+  reactionCooldownActive?: boolean;
+  reactionSfxMuted?: boolean;
+  onToggleReactionSfxMuted?: () => void;
   variant?: 'inline' | 'drawer' | 'floating';
   onClose?: () => void;
 }
 
-const REACTIONS: QuickReactionEmoji[] = ['❤️', '😂', '🔥'];
+const SOUNDBOARD_ICONS: Record<
+  SoundboardItemId,
+  { icon: typeof Drum; accent: string; bg: string }
+> = {
+  drumroll: { icon: Drum, accent: '#D97706', bg: '#FEF3C7' },
+  trombone: { icon: Music, accent: '#2563EB', bg: '#DBEAFE' },
+  applause: { icon: HandMetal, accent: '#16A34A', bg: '#DCFCE7' },
+  chaching: { icon: Coins, accent: '#CA8A04', bg: '#FEF9C3' },
+  evillaugh: { icon: Flame, accent: '#DC2626', bg: '#FEE2E2' },
+};
 
 export function LiveChatPanel({
   messages,
@@ -26,6 +58,10 @@ export function LiveChatPanel({
   localSeat,
   onSendMessage,
   onSendReaction,
+  onSendRoomReaction,
+  reactionCooldownActive = false,
+  reactionSfxMuted = false,
+  onToggleReactionSfxMuted,
   variant = 'inline',
   onClose,
 }: LiveChatPanelProps) {
@@ -41,6 +77,17 @@ export function LiveChatPanel({
     }
   }, [messages.length]);
 
+  const soundboardLabels = useMemo<Record<SoundboardItemId, string>>(
+    () => ({
+      drumroll: t.sfxDrumroll,
+      trombone: t.sfxTrombone,
+      applause: t.sfxApplause,
+      chaching: t.sfxChaching,
+      evillaugh: t.sfxEvillaugh,
+    }),
+    [t],
+  );
+
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     const trimmed = draft.trim();
@@ -51,6 +98,20 @@ export function LiveChatPanel({
       await onSendMessage(trimmed);
     } finally {
       setSending(false);
+    }
+  };
+
+  const handleTrailTap = (emoji: TrailReactionEmoji) => {
+    if (onSendRoomReaction) {
+      void onSendRoomReaction('trail', emoji);
+    } else if (emoji === '❤️' || emoji === '😂' || emoji === '🔥') {
+      void onSendReaction(emoji);
+    }
+  };
+
+  const handleSfxTap = (item: SoundboardItemId) => {
+    if (onSendRoomReaction) {
+      void onSendRoomReaction('sfx', item);
     }
   };
 
@@ -67,40 +128,49 @@ export function LiveChatPanel({
       }
       className={`flex flex-col border border-[#EAE4DC] overflow-hidden ${
         variant === 'floating'
-          ? 'w-[min(92vw,340px)] h-[min(50vh,370px)] rounded-3xl bg-white/92 backdrop-blur-md shadow-[0_18px_46px_rgba(31,36,45,0.18)] border-b-4 border-b-[#DED6C9]'
+          ? 'w-full h-full rounded-3xl bg-white shadow-[0_20px_48px_rgba(31,36,45,0.22)] border-b-4 border-b-[#DED6C9]'
           : variant === 'drawer'
             ? 'bg-white h-full w-full max-w-sm rounded-s-3xl shadow-[0_20px_50px_rgba(31,36,45,0.22)]'
-            : 'tactile-card rounded-3xl h-[320px] sm:h-[360px]'
+            : 'tactile-card rounded-3xl h-[350px] sm:h-[385px]'
       }`}
     >
-      {/* Header + Quick Reactions */}
+      {/* Header + Reaction SFX Mute Toggle */}
       <div
-        className={`shrink-0 px-3.5 py-2.5 border-b border-[#EAE4DC] flex items-center justify-between gap-2 ${
-          variant === 'floating' ? 'bg-[#FFFDF9]/85' : 'bg-[#FFFDF9]'
+        className={`shrink-0 px-3.5 py-2 border-b border-[#EAE4DC] flex items-center justify-between gap-2 ${
+          variant === 'floating' ? 'bg-[#FFFDF9]/90' : 'bg-[#FFFDF9]'
         }`}
       >
         <div className="flex items-center gap-2 min-w-0">
-          <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#FFE8E2] text-[#FF6B57] flex items-center justify-center shrink-0">
-            <MessageCircle className="w-4 h-4" />
+          <span className="w-7 h-7 rounded-full bg-[#FFE8E2] text-[#FF6B57] flex items-center justify-center shrink-0">
+            <MessageCircle className="w-3.5 h-3.5" />
           </span>
           <h3 className="text-xs sm:text-sm font-extrabold text-[#1F242D] truncate">
             {t.chatTitle}
           </h3>
         </div>
 
-        <div className="flex items-center gap-1 shrink-0">
-          {REACTIONS.map((emoji) => (
+        <div className="flex items-center gap-1.5 shrink-0">
+          {onToggleReactionSfxMuted && (
             <button
-              key={emoji}
               type="button"
-              data-testid={`quick-reaction-${emoji === '❤️' ? 'heart' : emoji === '😂' ? 'laugh' : 'fire'}`}
-              onClick={() => void onSendReaction(emoji)}
-              aria-label={emoji}
-              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#FAF7F2] hover:bg-[#FFE8E2] active:scale-90 border border-[#EAE4DC] text-sm flex items-center justify-center transition-all cursor-pointer"
+              data-testid="reaction-sfx-mute-toggle"
+              onClick={onToggleReactionSfxMuted}
+              aria-pressed={reactionSfxMuted}
+              title={reactionSfxMuted ? t.reactionSfxUnmuteAria : t.reactionSfxMuteAria}
+              aria-label={reactionSfxMuted ? t.reactionSfxUnmuteAria : t.reactionSfxMuteAria}
+              className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+                reactionSfxMuted
+                  ? 'bg-[#FEE2E2] border-[#FECACA] text-[#DC2626]'
+                  : 'bg-[#FAF7F2] hover:bg-[#FFE8E2] border-[#EAE4DC] text-[#1F242D]'
+              }`}
             >
-              {emoji}
+              {reactionSfxMuted ? (
+                <VolumeX className="w-3.5 h-3.5" />
+              ) : (
+                <Volume2 className="w-3.5 h-3.5" />
+              )}
             </button>
-          ))}
+          )}
 
           {isOverlayVariant && onClose && (
             <button
@@ -108,7 +178,7 @@ export function LiveChatPanel({
               data-testid="close-chat-drawer"
               onClick={onClose}
               aria-label={t.chatCloseAria}
-              className="ms-1 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#FAF7F2] hover:bg-[#F1ECE3] border border-[#EAE4DC] text-[#6B7280] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-7 h-7 rounded-full bg-[#FAF7F2] hover:bg-[#F1ECE3] border border-[#EAE4DC] text-[#6B7280] flex items-center justify-center transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -116,11 +186,31 @@ export function LiveChatPanel({
         </div>
       </div>
 
+      {/* 1-Tap Floating Reaction Trail Strip (😂 🔥 ❤️ 😭 😈 👏) */}
+      <div
+        data-testid="reaction-trail-strip"
+        className="shrink-0 px-2.5 py-1.5 border-b border-[#EFE9E1] bg-[#FFFDF9]/80 flex items-center justify-between gap-1"
+      >
+        {TRAIL_REACTION_EMOJIS.map((emoji, idx) => (
+          <button
+            key={emoji}
+            type="button"
+            data-testid={`trail-reaction-btn-${idx}`}
+            disabled={reactionCooldownActive}
+            onClick={() => handleTrailTap(emoji)}
+            aria-label={emoji}
+            className="flex-1 min-h-[30px] rounded-xl bg-[#FAF7F2] hover:bg-[#FFE8E2] disabled:opacity-45 active:scale-90 border border-[#EAE4DC] text-sm sm:text-base flex items-center justify-center transition-all cursor-pointer"
+          >
+            {emoji}
+          </button>
+        ))}
+      </div>
+
       {/* Messages Feed */}
       <div
         ref={scrollRef}
         data-testid="chat-messages-list"
-        className={`flex-1 min-h-0 overflow-y-auto px-3 py-2.5 space-y-2 ${
+        className={`flex-1 min-h-0 overflow-y-auto px-3 py-2 space-y-2 ${
           variant === 'floating' ? 'bg-[#FAF7F2]/45' : 'bg-[#FAF7F2]/60'
         }`}
       >
@@ -171,11 +261,45 @@ export function LiveChatPanel({
         )}
       </div>
 
+      {/* Compact 5-Button Comedy Soundboard Strip */}
+      {onSendRoomReaction && (
+        <div
+          data-testid="comedy-soundboard-bar"
+          className="shrink-0 px-2.5 py-1.5 border-t border-[#EFE9E1] bg-[#FFFDF9]/90 flex items-center gap-1.5"
+        >
+          <span className="text-[10px] font-extrabold uppercase tracking-wide text-[#9CA3AF] shrink-0 px-0.5">
+            {t.reactionSoundboardLabel}
+          </span>
+          <div className="flex-1 grid grid-cols-5 gap-1">
+            {SOUNDBOARD_ITEMS.map((item) => {
+              const cfg = SOUNDBOARD_ICONS[item];
+              const Icon = cfg.icon;
+              const label = soundboardLabels[item];
+              return (
+                <button
+                  key={item}
+                  type="button"
+                  data-testid={`sfx-btn-${item}`}
+                  disabled={reactionCooldownActive}
+                  title={label}
+                  aria-label={label}
+                  onClick={() => handleSfxTap(item)}
+                  style={{ backgroundColor: cfg.bg, color: cfg.accent }}
+                  className="min-h-[28px] rounded-lg border border-black/5 hover:brightness-95 disabled:opacity-45 active:scale-90 flex items-center justify-center transition-all cursor-pointer"
+                >
+                  <Icon className="w-3.5 h-3.5" />
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
         className={`shrink-0 p-2 border-t border-[#EAE4DC] flex items-center gap-2 ${
-          variant === 'floating' ? 'bg-white/90' : 'bg-white'
+          variant === 'floating' ? 'bg-white/92' : 'bg-white'
         }`}
       >
         <input
@@ -186,14 +310,14 @@ export function LiveChatPanel({
           maxLength={280}
           placeholder={t.chatPlaceholder}
           aria-label={t.chatPlaceholder}
-          className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] text-xs sm:text-sm font-medium text-[#1F242D] placeholder-[#9CA3AF] focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all"
+          className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] text-xs sm:text-sm font-medium text-[#1F242D] placeholder-[#9CA3AF] focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all"
         />
         <button
           type="submit"
           data-testid="chat-send-btn"
           disabled={!draft.trim() || sending}
           aria-label={t.chatSendBtn}
-          className="min-h-[40px] px-3 rounded-xl bg-[#FF6B57] hover:bg-[#F25743] disabled:opacity-45 text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-xs transition-all shrink-0 cursor-pointer"
+          className="min-h-[38px] px-3 rounded-xl bg-[#FF6B57] hover:bg-[#F25743] disabled:opacity-45 text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-xs transition-all shrink-0 cursor-pointer"
         >
           <Send className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">{t.chatSendBtn}</span>

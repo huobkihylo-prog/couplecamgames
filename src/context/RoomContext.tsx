@@ -24,6 +24,8 @@ import {
   type QuickReactionEmoji,
   type RoomChatMessage,
   type RoomPlayerSlot,
+  type RoomReactionEvent,
+  type RoomReactionKind,
   type RoomRole,
   type RoomSeatIndex,
   type VoiceConnectionStatus,
@@ -51,6 +53,13 @@ import {
 } from '../utils/roomSessionStorage';
 import { useI18n } from '../i18n/LanguageContext';
 import { getDefaultAiName, getSoloAiReplies } from '../i18n/i18n';
+import {
+  canSendReactionNow,
+  createReactionEvent,
+  isFreshReaction,
+  REACTION_COOLDOWN_MS,
+} from '../utils/reactionsLogic';
+import { loadReactionSfxMuted, saveReactionSfxMuted } from '../utils/sfxEngine';
 
 export interface RoomContextValue {
   // Core room state
@@ -116,6 +125,15 @@ export interface RoomContextValue {
   floatingReactions: FloatingQuickReaction[];
   sendChatMessage: (text: string) => Promise<void>;
   sendQuickReaction: (emoji: QuickReactionEmoji) => Promise<void>;
+  latestReaction: RoomReactionEvent | null;
+  reactionCooldownActive: boolean;
+  reactionSfxMuted: boolean;
+  toggleReactionSfxMuted: () => void;
+  sendRoomReaction: (
+    kind: RoomReactionKind,
+    item: string,
+    targetSeat?: RoomSeatIndex,
+  ) => Promise<boolean>;
 
   // Room & Game actions
   createRoom: (name?: string) => Promise<string | null>;
@@ -264,6 +282,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [unreadChatCount, setUnreadChatCount] = useState<number>(0);
   const [chatOpen, setChatOpenState] = useState<boolean>(false);
   const [floatingReactions, setFloatingReactions] = useState<FloatingQuickReaction[]>([]);
+  const [latestReaction, setLatestReaction] = useState<RoomReactionEvent | null>(null);
+  const [reactionCooldownActive, setReactionCooldownActive] = useState<boolean>(false);
+  const [reactionSfxMuted, setReactionSfxMuted] = useState<boolean>(() => loadReactionSfxMuted());
+  const lastReactionSentAtRef = useRef<number>(0);
+  const reactionCooldownTimerRef = useRef<number | null>(null);
+  const seenReactionIdsRef = useRef<Set<string>>(new Set());
 
   const serviceRef = useRef<FirestoreRoomService | null>(null);
   const localStreamRef = useRef<MediaStream | null>(null);
@@ -337,6 +361,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     if (open) {
       setUnreadChatCount(0);
     }
+  }, []);
+
+  const toggleReactionSfxMuted = useCallback(() => {
+    setReactionSfxMuted((prev) => {
+      const next = !prev;
+      saveReactionSfxMuted(next);
+      return next;
+    });
   }, []);
 
   const spawnFloatingReaction = useCallback(
@@ -515,6 +547,18 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setGuestHasAudio(summary.guestHasAudio);
           setHostMicMuted(summary.hostMicMuted);
           setGuestMicMuted(summary.guestMicMuted);
+
+          const rx = summary.latestReaction;
+          if (rx && !seenReactionIdsRef.current.has(rx.id)) {
+            seenReactionIdsRef.current.add(rx.id);
+            if (seenReactionIdsRef.current.size > 60) {
+              const first = seenReactionIdsRef.current.values().next().value;
+              if (first) seenReactionIdsRef.current.delete(first);
+            }
+            if (isFreshReaction(rx.timestamp)) {
+              setLatestReaction(rx);
+            }
+          }
         },
         onRemoteStream: () => {
           // Owned exclusively by useVoiceCall
@@ -544,12 +588,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             }
           }
 
-          if (
-            isFromRemote &&
-            !isInitialHistory &&
-            (activeGameRef.current === 'parcheesi' || activeGameRef.current === 'monopoly') &&
-            !chatOpenRef.current
-          ) {
+          if (isFromRemote && !isInitialHistory && !chatOpenRef.current) {
             setUnreadChatCount((c) => c + 1);
           }
         },
@@ -1087,6 +1126,50 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     [spawnFloatingReaction],
   );
 
+  const sendRoomReaction = useCallback(
+    async (
+      kind: RoomReactionKind,
+      item: string,
+      targetSeat?: RoomSeatIndex,
+    ): Promise<boolean> => {
+      const now = Date.now();
+      if (!canSendReactionNow(lastReactionSentAtRef.current, now, REACTION_COOLDOWN_MS)) {
+        return false;
+      }
+
+      lastReactionSentAtRef.current = now;
+      setReactionCooldownActive(true);
+      if (reactionCooldownTimerRef.current !== null) {
+        window.clearTimeout(reactionCooldownTimerRef.current);
+      }
+      reactionCooldownTimerRef.current = window.setTimeout(() => {
+        reactionCooldownTimerRef.current = null;
+        setReactionCooldownActive(false);
+      }, REACTION_COOLDOWN_MS);
+
+      const event = createReactionEvent({
+        kind,
+        item,
+        fromSeat: localSeatRef.current,
+        targetSeat,
+        nowMs: now,
+      });
+
+      seenReactionIdsRef.current.add(event.id);
+      setLatestReaction(event);
+
+      if (connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest') {
+        try {
+          await serviceRef.current?.sendRoomReaction(event);
+        } catch (err) {
+          console.warn('[TitritGames RoomContext] sendRoomReaction failed:', err);
+        }
+      }
+      return true;
+    },
+    [],
+  );
+
   const sendData = useCallback((msg: PeerMessage): void => {
     if (!msg) return;
     try {
@@ -1233,6 +1316,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       floatingReactions,
       sendChatMessage,
       sendQuickReaction,
+      latestReaction,
+      reactionCooldownActive,
+      reactionSfxMuted,
+      toggleReactionSfxMuted,
+      sendRoomReaction,
       createRoom,
       joinRoom,
       cancelRoom,
@@ -1307,6 +1395,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       floatingReactions,
       sendChatMessage,
       sendQuickReaction,
+      latestReaction,
+      reactionCooldownActive,
+      reactionSfxMuted,
+      toggleReactionSfxMuted,
+      sendRoomReaction,
       createRoom,
       joinRoom,
       cancelRoom,

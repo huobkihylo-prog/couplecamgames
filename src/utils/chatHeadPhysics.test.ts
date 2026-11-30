@@ -1,0 +1,72 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  CHAT_HEAD_BOTTOM_SAFE,
+  CHAT_HEAD_EDGE_MARGIN,
+  CHAT_HEAD_SIZE,
+  CHAT_HEAD_TOP_SAFE,
+  clampChatHeadY,
+  clampDragPoint,
+  computeDrawerAnchor,
+  getDefaultChatHeadPosition,
+  getInwardDirection,
+  getSnappedX,
+  isDragDistance,
+  snapToNearestEdge,
+} from './chatHeadPhysics';
+
+const DESKTOP_BOUNDS = { viewportWidth: 1440, viewportHeight: 900 };
+const MOBILE_BOUNDS = { viewportWidth: 390, viewportHeight: 844 };
+
+test('isDragDistance distinguishes taps (< 6px) from drags (>= 6px)', () => {
+  assert.equal(isDragDistance(0, 0), false);
+  assert.equal(isDragDistance(3, 4), false); // hypot = 5 < 6
+  assert.equal(isDragDistance(5.9, 0), false);
+  assert.equal(isDragDistance(6, 0), true);
+  assert.equal(isDragDistance(4.5, 4.5), true); // hypot ~ 6.36 >= 6
+});
+
+test('clampChatHeadY protects top bar (72px) and bottom bar (92px)', () => {
+  assert.equal(clampChatHeadY(10, MOBILE_BOUNDS), CHAT_HEAD_TOP_SAFE);
+  const maxMobileY = MOBILE_BOUNDS.viewportHeight - CHAT_HEAD_BOTTOM_SAFE - CHAT_HEAD_SIZE;
+  assert.equal(clampChatHeadY(9999, MOBILE_BOUNDS), maxMobileY);
+  assert.equal(clampChatHeadY(300, MOBILE_BOUNDS), 300);
+});
+
+test('snapToNearestEdge snaps magnetically to left or right edge with 12px margin', () => {
+  const leftSnap = snapToNearestEdge(40, 220, MOBILE_BOUNDS);
+  assert.equal(leftSnap.edge, 'left');
+  assert.equal(leftSnap.y, 220);
+  assert.equal(getSnappedX(leftSnap.edge, MOBILE_BOUNDS), CHAT_HEAD_EDGE_MARGIN);
+
+  const rightSnap = snapToNearestEdge(280, 220, MOBILE_BOUNDS);
+  assert.equal(rightSnap.edge, 'right');
+  assert.equal(
+    getSnappedX(rightSnap.edge, MOBILE_BOUNDS),
+    MOBILE_BOUNDS.viewportWidth - CHAT_HEAD_EDGE_MARGIN - CHAT_HEAD_SIZE,
+  );
+});
+
+test('getInwardDirection expands preview pills & drawers inward toward screen center', () => {
+  assert.equal(getInwardDirection('right'), 'left');
+  assert.equal(getInwardDirection('left'), 'right');
+});
+
+test('clampDragPoint keeps in-flight drag coordinates strictly inside safe bounds', () => {
+  const pt = clampDragPoint(-50, 2000, MOBILE_BOUNDS);
+  assert.equal(pt.x, CHAT_HEAD_EDGE_MARGIN);
+  assert.equal(pt.y, MOBILE_BOUNDS.viewportHeight - CHAT_HEAD_BOTTOM_SAFE - CHAT_HEAD_SIZE);
+});
+
+test('computeDrawerAnchor keeps floating drawer inside viewport for both left & right edges', () => {
+  const rightPos = getDefaultChatHeadPosition(DESKTOP_BOUNDS);
+  const rightAnchor = computeDrawerAnchor(rightPos, DESKTOP_BOUNDS, 340, 410);
+  assert.ok(rightAnchor.left >= CHAT_HEAD_EDGE_MARGIN);
+  assert.ok(rightAnchor.left + rightAnchor.width <= DESKTOP_BOUNDS.viewportWidth - CHAT_HEAD_EDGE_MARGIN);
+  assert.ok(rightAnchor.top >= 64);
+
+  const leftAnchor = computeDrawerAnchor({ edge: 'left', y: 120 }, MOBILE_BOUNDS, 340, 410);
+  assert.equal(leftAnchor.left, CHAT_HEAD_EDGE_MARGIN);
+  assert.ok(leftAnchor.left + leftAnchor.width <= MOBILE_BOUNDS.viewportWidth - CHAT_HEAD_EDGE_MARGIN);
+  assert.ok(leftAnchor.top >= 64);
+});

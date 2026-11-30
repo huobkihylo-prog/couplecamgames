@@ -56,6 +56,7 @@ import { MonopolyDeedModal } from './MonopolyDeedModal';
 import { MonopolyAuctionModal } from './MonopolyAuctionModal';
 import { MonopolyPropertiesDrawer } from './MonopolyPropertiesDrawer';
 import { MonopolyTradeModal } from './MonopolyTradeModal';
+import { ThrowablePopover } from '../ThrowableArtwork';
 
 interface MonopolyGameViewProps {
   localName: string;
@@ -77,6 +78,11 @@ interface MonopolyGameViewProps {
   tradeOpen?: boolean;
   onCloseTrade?: () => void;
   onCanOpenTradeChange?: (canOpen: boolean) => void;
+  onThrowReaction?: (
+    item: import('../../types/duoplay').ThrowableItemId,
+    targetSeat: RoomSeatIndex,
+  ) => void;
+  reactionCooldownActive?: boolean;
 }
 
 interface FloatingCashDelta {
@@ -121,8 +127,15 @@ export function MonopolyGameView({
   tradeOpen: controlledTradeOpen,
   onCloseTrade,
   onCanOpenTradeChange,
+  onThrowReaction,
+  reactionCooldownActive = false,
 }: MonopolyGameViewProps) {
   const { lang, t } = useI18n();
+  const [throwTarget, setThrowTarget] = useState<{
+    seat: RoomSeatIndex;
+    name: string;
+    rect: DOMRect;
+  } | null>(null);
   const isAIMode = connectionMode === 'solo';
   const isHost = connectionMode === 'p2p-host' || isAIMode;
   const localPlayerId: MonopolyPlayerId = isAIMode
@@ -621,21 +634,18 @@ export function MonopolyGameView({
             const isSpeakingNow =
               pid === localPlayerId ? localSpeaking : Boolean(remoteSpeakingBySeat[idx]);
 
-            return (
-              <div
-                key={pid}
-                data-testid={`monopoly-hud-${pid}`}
-                style={{
-                  borderColor: isTurn ? accentHex : undefined,
-                }}
-                className={`relative min-w-0 rounded-2xl border border-b-2 px-2 sm:px-2.5 py-1 flex items-center justify-between gap-1.5 transition-all ${
-                  p.bankrupt
-                    ? 'opacity-50 bg-[#F3EFE8] border-[#E5DDD0]'
-                    : isTurn
-                      ? 'bg-white ring-2 ring-[#FF6B57]/18 shadow-xs'
-                      : 'border-[#EAE4DC] bg-[#FFFDF9]/92'
-                }`}
-              >
+            const isOpponent = pid !== localPlayerId;
+            const seatIdx = idx as RoomSeatIndex;
+            const pillClasses = `relative min-w-0 w-full rounded-2xl border border-b-2 px-2 sm:px-2.5 py-1 flex items-center justify-between gap-1.5 transition-all ${
+              p.bankrupt
+                ? 'opacity-50 bg-[#F3EFE8] border-[#E5DDD0]'
+                : isTurn
+                  ? 'bg-white ring-2 ring-[#FF6B57]/18 shadow-xs'
+                  : 'border-[#EAE4DC] bg-[#FFFDF9]/92'
+            }`;
+
+            const pillInner = (
+              <>
                 <div className="flex items-center gap-1.5 min-w-0">
                   <span
                     className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#FAF7F2] border flex items-center justify-center p-0.5 shrink-0 transition-transform ${
@@ -688,11 +698,64 @@ export function MonopolyGameView({
                     className="pointer-events-none absolute -top-2.5 end-2 z-30 text-[10px] sm:text-xs shadow-md monopoly-cash-float"
                   />
                 ))}
+              </>
+            );
+
+            if (isOpponent && onThrowReaction) {
+              return (
+                <button
+                  key={pid}
+                  type="button"
+                  data-testid={`monopoly-hud-${pid}`}
+                  data-reaction-target={`seat-${seatIdx}`}
+                  aria-label={`${t.reactionTapToThrowAria} ${p.name}`}
+                  style={{
+                    borderColor: isTurn ? accentHex : undefined,
+                  }}
+                  onClick={(e) =>
+                    setThrowTarget({
+                      seat: seatIdx,
+                      name: p.name,
+                      rect: e.currentTarget.getBoundingClientRect(),
+                    })
+                  }
+                  className={`${pillClasses} hover:border-[#FF6B57]/70 cursor-pointer`}
+                >
+                  {pillInner}
+                </button>
+              );
+            }
+
+            return (
+              <div
+                key={pid}
+                data-testid={`monopoly-hud-${pid}`}
+                data-reaction-target={`seat-${seatIdx}`}
+                style={{
+                  borderColor: isTurn ? accentHex : undefined,
+                }}
+                className={pillClasses}
+              >
+                {pillInner}
               </div>
             );
           })}
         </div>
       </div>
+
+      {/* Opponent Throwable Popover */}
+      <ThrowablePopover
+        open={throwTarget !== null}
+        targetName={throwTarget?.name ?? ''}
+        anchorRect={throwTarget?.rect ?? null}
+        cooldownActive={reactionCooldownActive}
+        onSelect={(item) => {
+          if (throwTarget && onThrowReaction) {
+            onThrowReaction(item, throwTarget.seat);
+          }
+        }}
+        onClose={() => setThrowTarget(null)}
+      />
 
       {/* Main Maximized Responsive Square Board */}
       <div className="flex-1 min-h-0 w-full flex items-center justify-center px-1 sm:px-2 py-0.5 sm:py-1 overflow-hidden [container-type:size]">

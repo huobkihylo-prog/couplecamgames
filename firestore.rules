@@ -262,6 +262,7 @@ service cloud.firestore {
           'monopolyState',
           'voice',
           'voicePairs',
+          'latestReaction',
           'offer',
           'answer',
           'webrtcGen',
@@ -345,12 +346,35 @@ service cloud.firestore {
       );
     }
 
+    function isValidLatestReaction(r) {
+      return r == null || (
+        r is map &&
+        r.keys().hasAll(['id', 'kind', 'item', 'fromPlayerId', 'timestamp']) &&
+        r.keys().hasOnly(['id', 'kind', 'item', 'fromPlayerId', 'targetPlayerId', 'timestamp']) &&
+        r.id is string &&
+        r.id.size() >= 1 &&
+        r.id.size() <= 64 &&
+        r.kind is string &&
+        r.kind in ['throw', 'trail', 'sfx'] &&
+        r.item is string &&
+        r.item.size() >= 1 &&
+        r.item.size() <= 24 &&
+        r.fromPlayerId is string &&
+        r.fromPlayerId.size() >= 1 &&
+        r.fromPlayerId.size() <= 24 &&
+        (!('targetPlayerId' in r) || (r.targetPlayerId is string && r.targetPlayerId.size() >= 1 && r.targetPlayerId.size() <= 24)) &&
+        r.timestamp is int &&
+        r.timestamp > 0
+      );
+    }
+
     function isValidRoom(data) {
       return isValidRoomCore(data) &&
         (!('gameState' in data) || isValidGameState(data.gameState, data.diceCount)) &&
         (!('monopolyState' in data) || isValidMonopolyState(data.monopolyState)) &&
         (!('voice' in data) || isValidVoiceField(data.voice)) &&
         (!('voicePairs' in data) || isValidVoicePairs(data.voicePairs)) &&
+        (!('latestReaction' in data) || isValidLatestReaction(data.latestReaction)) &&
         (!('offer' in data) || isValidSdp(data.offer, 'offer')) &&
         (!('answer' in data) || isValidSdp(data.answer, 'answer'));
     }
@@ -367,6 +391,7 @@ service cloud.firestore {
         (!changed.hasAny(['monopolyState']) || !('monopolyState' in next) || isValidMonopolyState(next.monopolyState)) &&
         (!changed.hasAny(['voice']) || !('voice' in next) || isValidVoiceField(next.voice)) &&
         (!changed.hasAny(['voicePairs']) || !('voicePairs' in next) || isValidVoicePairs(next.voicePairs)) &&
+        (!changed.hasAny(['latestReaction']) || !('latestReaction' in next) || isValidLatestReaction(next.latestReaction)) &&
         (!changed.hasAny(['offer']) || !('offer' in next) || isValidSdp(next.offer, 'offer')) &&
         (!changed.hasAny(['answer']) || !('answer' in next) || isValidSdp(next.answer, 'answer')) && (
           // Action 2C: Host commits authoritative Parcheesi gameState & scores while playing (diceCount & gameMode STRICTLY LOCKED)
@@ -522,6 +547,16 @@ service cloud.firestore {
               'guestHasAudio',
               'hostMicMuted',
               'guestMicMuted',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 5R: Publish lightweight ephemeral on-board reaction (throwable / trail / soundboard SFX)
+          (
+            next.status == prev.status &&
+            next.guestName == prev.guestName &&
+            next.activeGame == prev.activeGame &&
+            changed.hasOnly([
+              'latestReaction',
               'updatedAt'
             ])
           ) ||
