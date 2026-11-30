@@ -68,6 +68,7 @@ interface MonopolyBoardProps {
   onPayDebt: () => void;
   onOpenProperties: () => void;
   onDeclareBankruptcy: () => void;
+  hideCenterActions?: boolean;
 }
 
 const PIP_LAYOUTS: Record<number, readonly [number, number][]> = {
@@ -246,6 +247,7 @@ export function MonopolyBoard({
   onPayDebt,
   onOpenProperties,
   onDeclareBankruptcy,
+  hideCenterActions = false,
 }: MonopolyBoardProps) {
   const coords = useMemo(() => MONOPOLY_SPACES.map((s) => getBoardGridCoord(s.index)), []);
 
@@ -607,7 +609,8 @@ export function MonopolyBoard({
               </motion.span>
             )}
 
-            {/* Primary Turn Action Buttons */}
+            {/* Primary Turn Action Buttons (optional when moved to ergonomic bottom dock) */}
+            {!hideCenterActions && (
             <div className="w-full flex flex-col items-center gap-1.5">
               {myDebt ? (
                 <div className="w-full rounded-xl sm:rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-2 space-y-1.5 text-center">
@@ -741,6 +744,7 @@ export function MonopolyBoard({
                 </div>
               )}
             </div>
+            )}
           </div>
 
           {/* Bottom Center: Clear Last Event Banner + Deed Hint */}

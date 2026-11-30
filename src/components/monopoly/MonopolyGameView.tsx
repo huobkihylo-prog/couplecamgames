@@ -1,15 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
-  BookOpen,
+  Bot,
   Briefcase,
+  Check,
   Clock,
+  Dices,
   Flag,
-  Handshake,
   RotateCcw,
   Trophy,
 } from 'lucide-react';
-import { MONOPOLY_GO_SALARY } from '../../game/monopolyData';
+import { MONOPOLY_GO_SALARY, MONOPOLY_JAIL_FINE } from '../../game/monopolyData';
 import {
   buildMonopolyMoveTimeline,
   MONOPOLY_DICE_ROLL_MS,
@@ -55,6 +56,11 @@ interface MonopolyGameViewProps {
   onSendPeerMessage: (msg: PeerMessage) => void;
   registerPeerHandler: (handler: ((msg: PeerMessage) => void) | null) => void;
   onReturnToRoomMenu: () => void;
+  rulesOpen?: boolean;
+  onCloseRules?: () => void;
+  tradeOpen?: boolean;
+  onCloseTrade?: () => void;
+  onCanOpenTradeChange?: (canOpen: boolean) => void;
 }
 
 interface FloatingCashDelta {
@@ -73,6 +79,11 @@ export function MonopolyGameView({
   onSendPeerMessage,
   registerPeerHandler,
   onReturnToRoomMenu,
+  rulesOpen: controlledRulesOpen,
+  onCloseRules,
+  tradeOpen: controlledTradeOpen,
+  onCloseTrade,
+  onCanOpenTradeChange,
 }: MonopolyGameViewProps) {
   const isAIMode = connectionMode === 'solo';
   const isHost = connectionMode === 'p2p-host' || isAIMode;
@@ -120,10 +131,22 @@ export function MonopolyGameView({
   const lastPoppedCardIdRef = useRef<number>(state.lastCard?.id ?? 0);
 
   // Modals & Drawers
-  const [rulesOpen, setRulesOpen] = useState(false);
+  const [internalRulesOpen, setInternalRulesOpen] = useState(false);
   const [propertiesOpen, setPropertiesOpen] = useState(false);
-  const [tradeOpen, setTradeOpen] = useState(false);
+  const [internalTradeOpen, setInternalTradeOpen] = useState(false);
   const [inspectedSpace, setInspectedSpace] = useState<number | null>(null);
+
+  const rulesOpen = controlledRulesOpen ?? internalRulesOpen;
+  const closeRules = useCallback(() => {
+    setInternalRulesOpen(false);
+    onCloseRules?.();
+  }, [onCloseRules]);
+
+  const tradeOpen = controlledTradeOpen ?? internalTradeOpen;
+  const closeTrade = useCallback(() => {
+    setInternalTradeOpen(false);
+    onCloseTrade?.();
+  }, [onCloseTrade]);
 
   const lastAnimIdRef = useRef<number>(state.lastMoveAnim?.id ?? 0);
   const lastRollSeqRef = useRef<number>(state.diceRollSeq);
@@ -487,6 +510,16 @@ export function MonopolyGameView({
     (state.turn === localPlayerId ||
       (state.phase === 'RAISE_FUNDS' && state.debt?.debtor === localPlayerId));
 
+  useEffect(() => {
+    onCanOpenTradeChange?.(canOpenTrade);
+  }, [canOpenTrade, onCanOpenTradeChange]);
+
+  const isMyTurn = state.turn === localPlayerId;
+  const localPlayer = state.players[localPlayerId];
+  const activePlayer = state.players[state.turn];
+  const myDebt =
+    state.phase === 'RAISE_FUNDS' && state.debt?.debtor === localPlayerId ? state.debt : null;
+
   // Wait for full dice roll + stepping + 300ms landing pause + card modal dismiss before Buy/Auction
   const showBuyModal =
     state.phase === 'BUY_OR_AUCTION' &&
@@ -501,10 +534,9 @@ export function MonopolyGameView({
       data-testid="monopoly-game-view"
       className="flex-1 min-h-0 w-full flex flex-col bg-[#FAF7F2] text-[#1F242D] overflow-hidden"
     >
-      {/* Ultra-Compact Slim HUD Bar: 2 Sculpted Token + Pastel Banknote Cards + Secondary Actions */}
-      <div className="shrink-0 w-full max-w-7xl mx-auto px-1.5 sm:px-4 pt-1 pb-1 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-2">
-        {/* Compact 2-Player Cash Strip with Pastel Banknotes & Floating +$200 / -$150 Deltas */}
-        <div className="grid grid-cols-2 sm:flex sm:items-center gap-1.5 min-w-0 sm:flex-1">
+      {/* Minimalist 2-Player Strip right below the Top Bar: [Avatar] Nom • $1,500 */}
+      <div className="shrink-0 w-full max-w-3xl mx-auto px-2 sm:px-4 pt-1 pb-0.5">
+        <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
           {(['host', 'guest'] as MonopolyPlayerId[]).map((pid) => {
             const p = state.players[pid];
             const isTurn = state.turn === pid && state.phase !== 'GAME_OVER';
@@ -514,57 +546,54 @@ export function MonopolyGameView({
             const accentBorder =
               pid === 'host'
                 ? isTurn
-                  ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/20'
-                  : 'border-[#EAE4DC]'
+                  ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/20 bg-white'
+                  : 'border-[#EAE4DC] bg-[#FFFDF9]/90'
                 : isTurn
-                  ? 'border-[#7C5CFC] ring-2 ring-[#7C5CFC]/20'
-                  : 'border-[#EAE4DC]';
+                  ? 'border-[#7C5CFC] ring-2 ring-[#7C5CFC]/20 bg-white'
+                  : 'border-[#EAE4DC] bg-[#FFFDF9]/90';
 
             return (
               <div
                 key={pid}
                 data-testid={`monopoly-hud-${pid}`}
-                className={`relative min-w-0 sm:flex-1 sm:max-w-[248px] rounded-xl sm:rounded-2xl bg-[#FFFDF9] border px-2 py-1 shadow-2xs flex items-center gap-1.5 transition-all ${accentBorder}`}
+                className={`relative min-w-0 rounded-full border px-2 sm:px-3 py-1 shadow-2xs flex items-center justify-between gap-1.5 transition-all ${accentBorder}`}
               >
-                <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] flex items-center justify-center p-0.5 shrink-0">
-                  <MonopolyTokenSvg token={p.token} accentColor={accentHex} />
-                </span>
-                <div className="min-w-0 flex-1 flex items-center justify-between gap-1">
-                  <div className="min-w-0 flex-1 w-full space-y-0.5">
-                    <div className="flex items-center gap-1">
-                      <span className="text-[11px] sm:text-xs font-extrabold text-[#1F242D] truncate">
-                        {p.name}
-                      </span>
-                      {pid === localPlayerId && (
-                        <span className="text-[9px] font-bold text-[#6B7280] shrink-0">(Toi)</span>
-                      )}
-                      {p.inJail && (
-                        <span className="px-1 rounded-xs bg-[#FEF2F2] text-[#DC2626] text-[8.5px] font-black shrink-0">
-                          PRISON
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-1.5 leading-none">
-                      <BanknoteBadge
-                        amount={displayCash[pid]}
-                        testId={`monopoly-cash-${pid}`}
-                        className="text-[10.5px] sm:text-[11.5px]"
-                      />
-                      <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#6B7280] tabular-nums">
-                        <IsometricHouseSvg className="w-3.5 h-3.5 shrink-0" />
-                        <span>{count}</span>
-                      </span>
-                      {p.getOutOfJailCards > 0 && (
-                        <span
-                          className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#B45309] tabular-nums"
-                          title="Carte Libéré de Prison"
-                        >
-                          <JailFreeKeySvg className="w-3.5 h-3.5 shrink-0" />
-                          <span>{p.getOutOfJailCards}</span>
-                        </span>
-                      )}
-                    </div>
-                  </div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#FAF7F2] border border-[#EAE4DC] flex items-center justify-center p-0.5 shrink-0">
+                    <MonopolyTokenSvg token={p.token} accentColor={accentHex} />
+                  </span>
+                  <span className="text-[11px] sm:text-xs font-extrabold text-[#1F242D] truncate">
+                    {p.name}
+                  </span>
+                  {p.inJail && (
+                    <span className="px-1 rounded-xs bg-[#FEF2F2] text-[#DC2626] text-[8.5px] font-black shrink-0">
+                      PRISON
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 leading-none">
+                  <span className="text-[#D6CBBB] text-[10px]" aria-hidden="true">
+                    •
+                  </span>
+                  <BanknoteBadge
+                    amount={displayCash[pid]}
+                    testId={`monopoly-cash-${pid}`}
+                    className="text-[10.5px] sm:text-xs"
+                  />
+                  <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-bold text-[#6B7280] tabular-nums">
+                    <IsometricHouseSvg className="w-3.5 h-3.5 shrink-0" />
+                    <span>{count}</span>
+                  </span>
+                  {p.getOutOfJailCards > 0 && (
+                    <span
+                      className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#B45309] tabular-nums"
+                      title="Carte Libéré de Prison"
+                    >
+                      <JailFreeKeySvg className="w-3 h-3 shrink-0" />
+                      <span>{p.getOutOfJailCards}</span>
+                    </span>
+                  )}
                 </div>
 
                 {/* Floating Animated Pastel Banknote Money Deltas (+$200 / -$150) */}
@@ -582,51 +611,10 @@ export function MonopolyGameView({
             );
           })}
         </div>
-
-        {/* Desktop Slim Secondary Actions Group */}
-        <div className="hidden sm:flex items-center gap-1.5 shrink-0">
-          <button
-            type="button"
-            data-testid="monopoly-open-rules"
-            onClick={() => setRulesOpen(true)}
-            className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-[#FFFDF9] hover:bg-white border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] shadow-2xs cursor-pointer transition-colors"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
-            <span>Règles</span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="monopoly-open-properties"
-            onClick={() => setPropertiesOpen(true)}
-            className="min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full bg-[#FFFDF9] hover:bg-[#FEF6DC] border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] shadow-2xs cursor-pointer transition-colors"
-          >
-            <Briefcase className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
-            <span>Propriétés</span>
-            <span className="px-1.5 rounded-full bg-[#FAF7F2] border border-[#EAE4DC] text-[10px] tabular-nums">
-              {localOwnedCount}
-            </span>
-          </button>
-
-          <button
-            type="button"
-            data-testid="monopoly-open-trade"
-            disabled={!canOpenTrade}
-            onClick={() => setTradeOpen(true)}
-            className={`min-h-[34px] inline-flex items-center justify-center gap-1.5 px-3 py-1 rounded-full border text-xs font-extrabold shadow-2xs transition-colors ${
-              canOpenTrade
-                ? 'bg-[#FFFDF9] hover:bg-[#E6F6EF] border-[#EAE4DC] text-[#1F242D] cursor-pointer'
-                : 'bg-[#F5F2EC] border-[#EAE4DC] text-[#9CA3AF] cursor-not-allowed'
-            }`}
-          >
-            <Handshake className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-            <span>Échange</span>
-          </button>
-        </div>
       </div>
 
-      {/* Main Large-Format Responsive Square Board Container (fills maximum available viewport!) */}
-      <div className="flex-1 min-h-0 w-full flex items-center justify-center px-1 sm:px-2 py-0.5 sm:py-1.5 overflow-hidden [container-type:size]">
+      {/* Main Maximized Responsive Square Board Container (~70%+ of mobile viewport!) */}
+      <div className="flex-1 min-h-0 w-full flex items-center justify-center px-1 sm:px-2 py-0.5 sm:py-1 overflow-hidden [container-type:size]">
         <div className="w-[min(100cqw,100cqh)] h-[min(100cqw,100cqh)] flex items-center justify-center">
           <MonopolyBoard
             state={state}
@@ -641,6 +629,7 @@ export function MonopolyGameView({
             revealedEventText={revealedEventText}
             revealedCard={revealedCard}
             isAIMode={isAIMode}
+            hideCenterActions
             onInspectSpace={(idx) => setInspectedSpace(idx)}
             onReplayCard={() => {
               if (!revealedCard) return;
@@ -658,62 +647,165 @@ export function MonopolyGameView({
         </div>
       </div>
 
-      {/* Mobile Slim Bottom Secondary Action Bar */}
-      <div className="sm:hidden shrink-0 w-full px-2 pt-1 pb-2 flex items-center justify-center gap-1.5">
-        <button
-          type="button"
-          data-testid="monopoly-open-rules-mobile"
-          onClick={() => setRulesOpen(true)}
-          className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF9] hover:bg-white border border-[#EAE4DC] text-[11px] font-extrabold text-[#1F242D] shadow-2xs cursor-pointer"
-        >
-          <BookOpen className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
-          <span>Règles</span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="monopoly-open-properties-mobile"
-          onClick={() => setPropertiesOpen(true)}
-          className="flex-1 min-h-[38px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full bg-[#FFFDF9] hover:bg-[#FEF6DC] border border-[#EAE4DC] text-[11px] font-extrabold text-[#1F242D] shadow-2xs cursor-pointer"
-        >
-          <Briefcase className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
-          <span>Propriétés</span>
-          <span className="px-1.5 rounded-full bg-[#FAF7F2] border border-[#EAE4DC] text-[10px] tabular-nums">
-            {localOwnedCount}
-          </span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="monopoly-open-trade-mobile"
-          disabled={!canOpenTrade}
-          onClick={() => setTradeOpen(true)}
-          className={`flex-1 min-h-[38px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full border text-[11px] font-extrabold shadow-2xs ${
-            canOpenTrade
-              ? 'bg-[#FFFDF9] hover:bg-[#E6F6EF] border-[#EAE4DC] text-[#1F242D] cursor-pointer'
-              : 'bg-[#F5F2EC] border-[#EAE4DC] text-[#9CA3AF] cursor-not-allowed'
-          }`}
-        >
-          <Handshake className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-          <span>Échange</span>
-        </button>
-      </div>
-
-      {/* Optional Debt Warning Banner */}
-      {state.phase === 'RAISE_FUNDS' && state.debt?.debtor === localPlayerId && !isBusy && (
-        <div className="shrink-0 px-3 pb-1.5 flex items-center justify-center">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[11px] font-extrabold text-[#B91C1C]">
+      {/* Optional Debt Warning / Jail Quick Options directly above the Bottom Action Dock */}
+      {myDebt && !isBusy && (
+        <div className="shrink-0 px-3 pt-0.5 flex items-center justify-center">
+          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[11px] font-extrabold text-[#B91C1C]">
             <Flag className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Tu dois {formatMonopolyCash(state.debt.amount)} — hypothèque dans Propriétés ou
-              déclare faillite.
+              Dette {formatMonopolyCash(myDebt.amount)} — hypothèque dans Propriétés ou déclare
+              faillite.
             </span>
           </div>
         </div>
       )}
 
+      {isMyTurn && state.phase === 'WAIT_ROLL' && localPlayer.inJail && !myDebt && (
+        <div className="shrink-0 px-3 pt-0.5 flex items-center justify-center gap-1.5">
+          <button
+            type="button"
+            data-testid="monopoly-jail-pay-btn"
+            disabled={isBusy || localPlayer.cash < MONOPOLY_JAIL_FINE}
+            onClick={() => dispatchAction({ type: 'PAY_JAIL_FINE' })}
+            className={`px-3 py-1 rounded-full text-[11px] font-extrabold border transition-colors ${
+              !isBusy && localPlayer.cash >= MONOPOLY_JAIL_FINE
+                ? 'bg-[#FFFDF9] hover:bg-[#FEF6DC] border-[#F3E3BE] text-[#B45309] cursor-pointer'
+                : 'bg-[#EAE4DC] text-[#9CA3AF] border-[#EAE4DC] cursor-not-allowed'
+            }`}
+          >
+            Payer ${MONOPOLY_JAIL_FINE}
+          </button>
+          {localPlayer.getOutOfJailCards > 0 && (
+            <button
+              type="button"
+              data-testid="monopoly-jail-card-btn"
+              disabled={isBusy}
+              onClick={() => dispatchAction({ type: 'USE_JAIL_CARD' })}
+              className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-extrabold bg-[#E6F6EF] hover:bg-[#D1F2E4] text-[#15803D] border border-[#BBF7D0] cursor-pointer"
+            >
+              <JailFreeKeySvg className="w-3.5 h-3.5" />
+              <span>Carte Prison</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Ergonomic Bottom Action Zone: Left [💼 Propriétés] · Center [🎲 LANCER LES DÉS] · Right [Clear Chat Spacer] */}
+      <div
+        data-testid="monopoly-bottom-bar"
+        className="shrink-0 w-full max-w-3xl mx-auto px-2.5 sm:px-4 pt-1 pb-5 sm:pb-4 flex items-center gap-2"
+      >
+        {/* Left: Discreet "💼 Propriétés" button */}
+        <button
+          type="button"
+          data-testid="monopoly-open-properties"
+          onClick={() => setPropertiesOpen(true)}
+          className="min-h-[48px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-2xl bg-white hover:bg-[#FEF6DC] border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+        >
+          <Briefcase className="w-4 h-4 text-[#D97706] shrink-0" />
+          <span className="hidden sm:inline">Propriétés</span>
+          <span className="px-1.5 py-0.5 rounded-full bg-[#FAF7F2] border border-[#EAE4DC] text-[10px] font-black tabular-nums">
+            {localOwnedCount}
+          </span>
+        </button>
+
+        {/* Center: Primary Ergonomic Coral Roll / End Turn / Debt Button */}
+        <div className="flex-1 min-w-0 flex items-center justify-center">
+          {myDebt ? (
+            localPlayer.cash >= myDebt.amount ? (
+              <button
+                type="button"
+                data-testid="monopoly-pay-debt-btn"
+                onClick={() => dispatchAction({ type: 'PAY_DEBT' })}
+                className="w-full max-w-[280px] min-h-[48px] px-4 py-2 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-extrabold shadow-md inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <span>Payer ${myDebt.amount}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                data-testid="monopoly-bankrupt-btn"
+                onClick={() => dispatchAction({ type: 'DECLARE_BANKRUPTCY' })}
+                className="w-full max-w-[280px] min-h-[48px] px-4 py-2 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-extrabold shadow-md inline-flex items-center justify-center gap-1.5 cursor-pointer"
+              >
+                <Flag className="w-4 h-4 shrink-0" />
+                <span>Déclarer faillite</span>
+              </button>
+            )
+          ) : isMyTurn && state.phase === 'WAIT_ROLL' ? (
+            <button
+              type="button"
+              data-testid="monopoly-roll-btn"
+              disabled={isBusy}
+              onClick={() => dispatchAction({ type: 'ROLL_DICE' })}
+              className={`w-full max-w-[290px] min-h-[48px] px-3 sm:px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold uppercase tracking-wide inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-all whitespace-nowrap ${
+                isBusy
+                  ? 'bg-[#EAE4DC] text-[#6B7280] cursor-wait'
+                  : 'btn-shine bg-[#FF6B57] hover:bg-[#F25743] text-white shadow-[0_8px_22px_rgba(255,107,87,0.38)] hover:-translate-y-0.5 active:scale-98 cursor-pointer'
+              }`}
+            >
+              <Dices className="w-4 h-4 shrink-0" />
+              <span>
+                {isRolling
+                  ? 'Lancer en cours…'
+                  : isBusy
+                    ? 'Déplacement…'
+                    : localPlayer.inJail
+                      ? `Double (${localPlayer.jailTurns + 1}/3)`
+                      : state.extraRollPending
+                        ? 'Rejouer (Double !)'
+                        : 'Lancer les dés'}
+              </span>
+            </button>
+          ) : isMyTurn && state.phase === 'MANAGE_TURN' && !isBusy ? (
+            <button
+              type="button"
+              data-testid="monopoly-end-turn-btn"
+              disabled={isBusy}
+              onClick={() => dispatchAction({ type: 'END_TURN' })}
+              className="w-full max-w-[290px] min-h-[48px] px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold uppercase tracking-wide bg-[#1F242D] hover:bg-[#313846] text-white shadow-md inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
+            >
+              <Check className="w-4 h-4 shrink-0" />
+              <span>Fin du tour</span>
+            </button>
+          ) : (
+            <div
+              data-testid="monopoly-turn-status"
+              className="w-full max-w-[290px] min-h-[46px] px-3.5 py-2 rounded-2xl bg-white/90 border border-[#EAE4DC] text-xs font-extrabold text-[#5B21B6] shadow-2xs inline-flex items-center justify-center gap-1.5 truncate"
+            >
+              {state.phase === 'GAME_OVER' ? (
+                <>
+                  <Trophy className="w-4 h-4 text-[#D97706] shrink-0" />
+                  <span className="truncate">Partie terminée !</span>
+                </>
+              ) : isBusy ? (
+                <>
+                  <Dices className="w-4 h-4 text-[#FF6B57] shrink-0" />
+                  <span className="truncate">
+                    {isRolling ? 'Lancer des dés…' : 'Déplacement…'}
+                  </span>
+                </>
+              ) : isAIMode && state.turn === 'guest' ? (
+                <>
+                  <Bot className="w-4 h-4 text-[#7C5CFC] shrink-0" />
+                  <span className="truncate">{activePlayer.name} joue…</span>
+                </>
+              ) : (
+                <>
+                  <Clock className="w-4 h-4 text-[#7C5CFC] shrink-0" />
+                  <span className="truncate">Tour de {activePlayer.name}…</span>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Right: Dedicated Clear Spacer for Floating Chat Bubble (zero overlap!) */}
+        <div className="w-[74px] sm:w-16 shrink-0" aria-hidden="true" />
+      </div>
+
       {/* MODALS & DRAWERS */}
-      <MonopolyRulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+      <MonopolyRulesModal open={rulesOpen} onClose={closeRules} />
 
       {/* Animated 3D-Flip Chance / Community Chest Card Reveal Modal */}
       {activeCardModal && (
@@ -779,7 +871,7 @@ export function MonopolyGameView({
         onAccept={() => dispatchAction({ type: 'ACCEPT_TRADE' })}
         onDecline={() => dispatchAction({ type: 'DECLINE_TRADE' })}
         onCounter={(payload) => dispatchAction({ type: 'COUNTER_TRADE', ...payload })}
-        onClose={() => setTradeOpen(false)}
+        onClose={closeTrade}
       />
 
       {/* VICTORY MODAL */}

@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Check,
   Copy,
+  Handshake,
   LogOut,
-  MessageCircle,
   Mic,
   MicOff,
+  RefreshCw,
   Settings,
   Volume2,
   VolumeX,
@@ -28,15 +30,67 @@ interface SessionToolbarProps {
   localAudioLevel: number;
   voiceStatus: VoiceConnectionStatus;
   sfxMuted: boolean;
-  chatOpen: boolean;
-  unreadChatCount: number;
   onToggleMic: () => void;
   onRetryVoiceCall: () => void;
   onToggleSfx: () => void;
-  onToggleChat: () => void;
+  onOpenRules?: () => void;
+  onOpenTrade?: () => void;
+  canOpenTrade?: boolean;
   onReturnToRoomMenu: () => void;
   onRequestLeaveRoom: () => void;
   onNotify?: (message: string, tone?: 'success' | 'info' | 'accent') => void;
+}
+
+function getInlineVoiceMeta(status: VoiceConnectionStatus): {
+  dot: string;
+  label: string;
+  shortLabel: string;
+  toneClass: string;
+  isBlocked: boolean;
+} {
+  if (status === 'voice-live-relay') {
+    return {
+      dot: '🟢',
+      label: 'Voice (4G)',
+      shortLabel: 'Voice 4G',
+      toneClass: 'text-[#15803D]',
+      isBlocked: false,
+    };
+  }
+  if (status === 'voice-live') {
+    return {
+      dot: '🟢',
+      label: 'Voice Live',
+      shortLabel: 'Live',
+      toneClass: 'text-[#15803D]',
+      isBlocked: false,
+    };
+  }
+  if (status === 'blocked-failed') {
+    return {
+      dot: '🔴',
+      label: 'Retry',
+      shortLabel: 'Retry',
+      toneClass: 'text-[#DC2626]',
+      isBlocked: true,
+    };
+  }
+  if (status === 'reconnecting') {
+    return {
+      dot: '🟡',
+      label: 'Reconnecting…',
+      shortLabel: 'Sync…',
+      toneClass: 'text-[#B45309]',
+      isBlocked: false,
+    };
+  }
+  return {
+    dot: '🟡',
+    label: 'Voice…',
+    shortLabel: 'Voice…',
+    toneClass: 'text-[#B45309]',
+    isBlocked: false,
+  };
 }
 
 export function SessionToolbar({
@@ -49,12 +103,12 @@ export function SessionToolbar({
   localAudioLevel,
   voiceStatus,
   sfxMuted,
-  chatOpen,
-  unreadChatCount,
   onToggleMic,
   onRetryVoiceCall,
   onToggleSfx,
-  onToggleChat,
+  onOpenRules,
+  onOpenTrade,
+  canOpenTrade = false,
   onReturnToRoomMenu,
   onRequestLeaveRoom,
   onNotify,
@@ -88,40 +142,144 @@ export function SessionToolbar({
   const isInGame = screen === 'parcheesi' || screen === 'monopoly';
   const isMonopoly = screen === 'monopoly';
 
-  return (
-    <header
-      className={`sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/94 backdrop-blur-xl shadow-[0_2px_12px_rgba(31,36,45,0.04)] ${
-        isMonopoly ? 'px-2 sm:px-4 py-1' : 'px-2.5 sm:px-6 py-1.5 sm:py-2'
-      }`}
-    >
-      <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
-        {/* Left: Brand Logo (or Host Back-to-Room-Menu button inside active game) + Room Code Pill */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          {isInGame && isHostOrAi ? (
+  // IN-GAME ZERO-CLUTTER TOP BAR: Strictly NO room code (#XXXX), NO AI pill, 3 clean zones!
+  if (isInGame) {
+    const voiceMeta = getInlineVoiceMeta(voiceStatus);
+    const showDuoVoiceStatus = connectionMode !== 'solo' && voiceStatus !== 'idle';
+
+    return (
+      <header
+        data-testid="in-game-top-bar"
+        className="sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/95 backdrop-blur-xl px-2 sm:px-4 py-1.5"
+      >
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
+          {/* LEFT: Discreet "← Salon" Button */}
+          <div className="flex items-center shrink-0">
             <button
               type="button"
               data-testid="toolbar-back-room-menu"
-              onClick={onReturnToRoomMenu}
-              title={t.backToRoomMenu}
-              aria-label={t.backToRoomMenu}
-              className={`${
-                isMonopoly ? 'min-h-[34px] px-2.5 py-1 text-xs' : 'min-h-[36px] sm:min-h-[40px] px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm'
-              } inline-flex items-center justify-center gap-1.5 rounded-full font-bold bg-white text-[#1F242D] border border-[#EAE4DC] hover:bg-[#FFFDF9] hover:border-[#FF6B57]/40 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer`}
+              onClick={isHostOrAi ? onReturnToRoomMenu : onRequestLeaveRoom}
+              title={isHostOrAi ? 'Retour au Salon' : t.leaveRoom}
+              aria-label={isHostOrAi ? 'Retour au Salon' : t.leaveRoom}
+              className="min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1 rounded-full text-xs font-extrabold bg-white text-[#1F242D] border border-[#EAE4DC] hover:bg-[#FFFDF9] hover:border-[#FF6B57]/40 shadow-2xs transition-all whitespace-nowrap cursor-pointer"
             >
-              <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FF6B57] shrink-0 rtl:rotate-180" />
-              <span>{t.backToRoomMenu}</span>
+              <ArrowLeft className="w-3.5 h-3.5 text-[#FF6B57] shrink-0 rtl:rotate-180" />
+              <span>Salon</span>
             </button>
-          ) : (
-            <CoupleCamLogo size="sm" />
-          )}
+          </div>
 
-          {/* Status Pill: "● Salon • #XXXX" or "🤖 Mode IA" */}
+          {/* CENTER: Discreet "🟢 Voice Live • 🎙️ Micro" Badge */}
+          <div
+            data-testid="toolbar-voice-center"
+            className="min-w-0 flex items-center justify-center"
+          >
+            <div className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 min-h-[34px] rounded-full bg-white border border-[#EAE4DC] shadow-2xs text-[11px] sm:text-xs font-bold">
+              {showDuoVoiceStatus && (
+                <>
+                  {voiceMeta.isBlocked ? (
+                    <button
+                      type="button"
+                      data-testid="voice-status-badge"
+                      data-voice-status={voiceStatus}
+                      onClick={onRetryVoiceCall}
+                      title="Voice Blocked — Tap to Retry"
+                      className="inline-flex items-center gap-1 text-[#DC2626] hover:underline whitespace-nowrap cursor-pointer"
+                    >
+                      <span aria-hidden="true">{voiceMeta.dot}</span>
+                      <span>{voiceMeta.shortLabel}</span>
+                      <RefreshCw className="w-3 h-3 shrink-0" />
+                    </button>
+                  ) : (
+                    <span
+                      data-testid="voice-status-badge"
+                      data-voice-status={voiceStatus}
+                      className={`inline-flex items-center gap-1 whitespace-nowrap ${voiceMeta.toneClass}`}
+                    >
+                      <span aria-hidden="true">{voiceMeta.dot}</span>
+                      <span className="hidden sm:inline">{voiceMeta.label}</span>
+                      <span className="sm:hidden">{voiceMeta.shortLabel}</span>
+                    </span>
+                  )}
+                  <span className="text-[#D6CBBB]" aria-hidden="true">
+                    •
+                  </span>
+                </>
+              )}
+
+              <button
+                type="button"
+                data-testid="toolbar-mic-btn"
+                onClick={onToggleMic}
+                title={micMuted ? t.micMuted : t.micActive}
+                aria-label={micMuted ? t.micMuted : t.micActive}
+                aria-pressed={micMuted}
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full transition-colors whitespace-nowrap cursor-pointer ${
+                  micMuted
+                    ? 'bg-[#FEE2E2] text-[#DC2626]'
+                    : 'text-[#1F242D] hover:bg-[#FAF7F2]'
+                }`}
+              >
+                {micMuted ? (
+                  <MicOff className="w-3.5 h-3.5 shrink-0" />
+                ) : (
+                  <Mic className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
+                )}
+                <span>Micro</span>
+                <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
+              </button>
+            </div>
+          </div>
+
+          {/* RIGHT: Compact "📖 Règles" (+ "🤝 Échange" for Monopoly) */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            {onOpenRules && (
+              <button
+                type="button"
+                data-testid="toolbar-rules-btn"
+                onClick={onOpenRules}
+                aria-label="Règles"
+                className="min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1 rounded-full bg-white hover:bg-[#FFFDF9] border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] shadow-2xs transition-colors whitespace-nowrap cursor-pointer"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
+                <span className={isMonopoly ? 'hidden sm:inline' : 'inline'}>Règles</span>
+              </button>
+            )}
+
+            {isMonopoly && onOpenTrade && (
+              <button
+                type="button"
+                data-testid="toolbar-trade-btn"
+                disabled={!canOpenTrade}
+                onClick={onOpenTrade}
+                aria-label="Échange"
+                className={`min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1 rounded-full border text-xs font-extrabold shadow-2xs transition-colors whitespace-nowrap ${
+                  canOpenTrade
+                    ? 'bg-white hover:bg-[#E6F6EF] border-[#EAE4DC] text-[#1F242D] cursor-pointer'
+                    : 'bg-[#F5F2EC] border-[#EAE4DC] text-[#9CA3AF] cursor-not-allowed'
+                }`}
+              >
+                <Handshake className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                <span className="hidden sm:inline">Échange</span>
+              </button>
+            )}
+          </div>
+        </div>
+      </header>
+    );
+  }
+
+  // ROOM MENU HEADER (Preserved cleanly with Logo, Room Code Pill, Voice, Mic & Settings)
+  return (
+    <header className="sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/94 backdrop-blur-xl shadow-[0_2px_12px_rgba(31,36,45,0.04)] px-2.5 sm:px-6 py-1.5 sm:py-2">
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
+        {/* Left: Brand Logo + Room Code Pill */}
+        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <CoupleCamLogo size="sm" />
+
           {connectionMode === 'solo' ? (
             <span
               data-testid="toolbar-status-pill"
-              className={`${
-                isInGame ? 'hidden sm:inline-flex' : 'inline-flex'
-              } items-center gap-1 sm:gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#EAE4DC] text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-sm whitespace-nowrap shrink-0`}
+              className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#EAE4DC] text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-sm whitespace-nowrap shrink-0"
             >
               <span aria-hidden="true">🤖</span>
               <span className="sm:hidden">{t.toolbarAiShort}</span>
@@ -135,9 +293,7 @@ export function SessionToolbar({
                 onClick={handleCopyCode}
                 title={t.copyCodeBtn}
                 aria-label={`${t.roomLabel} #${roomCode} — ${t.copyCodeBtn}`}
-                className={`min-h-[34px] ${
-                  isInGame ? 'hidden sm:inline-flex' : 'inline-flex'
-                } items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white border border-[#EAE4DC] hover:border-[#FF6B57]/45 text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer`}
+                className="min-h-[34px] inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white border border-[#EAE4DC] hover:border-[#FF6B57]/45 text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span className="w-2 h-2 rounded-full bg-[#16A34A] shrink-0" />
                 <span className="hidden sm:inline text-[#6B7280] font-semibold">
@@ -160,7 +316,7 @@ export function SessionToolbar({
           )}
         </div>
 
-        {/* Right: Voice Status Badge + Mic Toggle (with local speaking bar) + Live Chat Drawer Toggle + Settings */}
+        {/* Right: Voice Status Badge + Mic Toggle + Settings */}
         <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           {connectionMode !== 'solo' && (
             <VoiceStatusBadge
@@ -170,7 +326,6 @@ export function SessionToolbar({
             />
           )}
 
-          {/* Mic Toggle + Live Local Audio Level Bars */}
           <button
             type="button"
             data-testid="toolbar-mic-btn"
@@ -188,34 +343,7 @@ export function SessionToolbar({
             <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
           </button>
 
-          {/* Slide-over Live Chat Toggle during active game */}
-          {isInGame && (
-            <button
-              type="button"
-              data-testid="toolbar-chat-btn"
-              onClick={onToggleChat}
-              title={t.chatTitle}
-              aria-label={t.chatTitle}
-              aria-pressed={chatOpen}
-              className={`relative w-9 h-9 inline-flex items-center justify-center rounded-full border transition-all shrink-0 shadow-sm cursor-pointer ${
-                chatOpen
-                  ? 'bg-[#FF6B57] text-white border-[#FF6B57]'
-                  : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
-              }`}
-            >
-              <MessageCircle className="w-4 h-4 shrink-0" />
-              {unreadChatCount > 0 && !chatOpen && (
-                <span
-                  data-testid="toolbar-chat-unread"
-                  className="absolute -top-1 -end-1 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF6B57] text-white text-[10px] font-extrabold flex items-center justify-center border-2 border-[#FAF7F2] tabular-nums"
-                >
-                  {unreadChatCount > 9 ? '9+' : unreadChatCount}
-                </span>
-              )}
-            </button>
-          )}
-
-          {/* Settings Popover (Language + Sound SFX + Leave Room with confirmation modal) */}
+          {/* Settings Popover */}
           <div ref={settingsRef} className="relative">
             <button
               type="button"

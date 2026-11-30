@@ -1,15 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  Bot,
-  Crown,
-  MessageCircle,
-  MessageSquare,
-  MicOff,
-  RotateCcw,
-  Smile,
-  Volume2,
-  VolumeX,
-} from 'lucide-react';
+import { Bot, Crown, Mic, MicOff, RotateCcw } from 'lucide-react';
 import type {
   ConnectionMode,
   ParchisiColor,
@@ -35,6 +25,8 @@ import { useI18n } from '../i18n/LanguageContext';
 import { soundFx } from '../utils/soundFx';
 import { ParchisiBoardSvg, type FloatingReactionItem } from './ParchisiBoardSvg';
 import { PARCHISI_DICE_ROLL_MS, ParchisiDice3D } from './ParchisiDice3D';
+import { ParchisiRulesModal } from './ParchisiRulesModal';
+import { LocalSpeakingBars } from './VoiceStatusBadge';
 
 interface ParchisiDuoGameViewProps {
   localName: string;
@@ -45,162 +37,113 @@ interface ParchisiDuoGameViewProps {
   roomGameState: ParchisiState | null;
   onCommitRoomGameState: (state: ParchisiState, scores?: Record<string, number>) => Promise<void>;
   micMuted: boolean;
+  hasLocalMic: boolean;
+  localAudioLevel: number;
   partnerMicMuted: boolean;
   localSpeaking: boolean;
   remoteSpeaking: boolean;
-  unreadChatCount: number;
-  onOpenLiveChat: () => void;
+  onToggleMic: () => void;
+  rulesOpen: boolean;
+  onCloseRules: () => void;
   onRecordVictory: () => void;
   onSendPeerMessage: (msg: PeerMessage) => void;
   registerPeerHandler: (handler: ((msg: PeerMessage) => void) | null) => void;
   onReturnToRoomMenu: () => void;
 }
 
-const QUICK_EMOJIS = ['😀', '😈', '😭', '🔥', '👏', '😱'] as const;
-const QUICK_CHATS = [
-  'Good luck!',
-  'Nooo!',
-  'Blocked!',
-  'Oops!',
-  'Nice move!',
-  'Rematch?',
-] as const;
-
 const CONFETTI_COLORS = ['#E53935', '#FBC02D', '#2E9E5B', '#1E88E5', '#FEF08A', '#FFFFFF'];
 
-interface PlayerAvatarBadgeProps {
+function formatTurnLabel(name: string, diceCount: ParchisiDiceCount): string {
+  const trimmed = name.trim() || 'Player 1';
+  const startsWithVowel = /^[aeiouyhàâäéèêëîïôöùûü]/i.test(trimmed);
+  const modeLabel = diceCount === 1 ? 'Mode 1 Dé' : 'Mode 2 Dés';
+  return `${startsWithVowel ? `Tour d'${trimmed}` : `Tour de ${trimmed}`} • ${modeLabel}`;
+}
+
+interface PlayerTagPillProps {
   color: ParchisiColor;
   name: string;
   homeCount: number;
   isActiveTurn: boolean;
-  turnRemainingFrac: number; // 0..1
-  align?: 'left' | 'right';
+  turnSecondsLeft: number;
   showMicMuted?: boolean;
   isSpeaking?: boolean;
   isBot?: boolean;
 }
 
-function PlayerAvatarBadge({
+function PlayerTagPill({
   color,
   name,
   homeCount,
   isActiveTurn,
-  turnRemainingFrac,
-  align = 'left',
+  turnSecondsLeft,
   showMicMuted = false,
   isSpeaking = false,
   isBot = false,
-}: PlayerAvatarBadgeProps) {
+}: PlayerTagPillProps) {
   const pal = COLOR_PALETTE[color];
-  const radius = 22;
-  const circumference = 2 * Math.PI * radius;
-  const clampedFrac = Math.max(0, Math.min(1, turnRemainingFrac));
-  const dashOffset = circumference * (1 - clampedFrac);
-  const urgentTimer = isActiveTurn && clampedFrac < 0.25;
   const activeVoice = isSpeaking && !showMicMuted && !isBot;
-
-  const avatarEl = (
-    <div className="relative w-11 h-11 sm:w-12 sm:h-12 shrink-0 flex items-center justify-center">
-      {/* Animated 30-second radial countdown ring around the active player's avatar */}
-      <svg
-        viewBox="0 0 52 52"
-        className="pointer-events-none absolute -inset-0.5 w-[calc(100%+4px)] h-[calc(100%+4px)] -rotate-90"
-        aria-hidden="true"
-      >
-        <circle
-          cx="26"
-          cy="26"
-          r={radius}
-          fill="none"
-          stroke={isActiveTurn ? 'rgba(31,36,45,0.14)' : 'rgba(31,36,45,0.08)'}
-          strokeWidth={isActiveTurn ? '3.5' : '2.5'}
-        />
-        {isActiveTurn ? (
-          <circle
-            cx="26"
-            cy="26"
-            r={radius}
-            fill="none"
-            stroke={urgentTimer ? '#EF4444' : '#FF6B57'}
-            strokeWidth="3.8"
-            strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            style={{ transition: 'stroke-dashoffset 220ms linear, stroke 200ms ease' }}
-          />
-        ) : (
-          <circle
-            cx="26"
-            cy="26"
-            r={radius}
-            fill="none"
-            stroke={pal.fill}
-            strokeWidth="2.5"
-            opacity="0.75"
-          />
-        )}
-      </svg>
-
-      {/* Circular Pastel Voice Avatar (ZERO <video>) */}
-      <div
-        style={{
-          boxShadow: activeVoice
-            ? '0 0 18px rgba(22, 163, 74, 0.55)'
-            : isActiveTurn
-              ? `0 0 14px ${pal.fill}66`
-              : '0 2px 8px rgba(31,36,45,0.12)',
-          borderColor: activeVoice ? '#16A34A' : pal.fill,
-          background: `radial-gradient(circle at 35% 30%, ${pal.light}, ${pal.dark})`,
-        }}
-        className={`relative w-9 h-9 sm:w-10 sm:h-10 rounded-full overflow-hidden border-2 flex items-center justify-center text-xs sm:text-sm font-black text-white transition-transform duration-150 ${
-          activeVoice ? 'scale-105' : ''
-        }`}
-      >
-        {isBot ? <Bot className="w-4 h-4 sm:w-5 sm:h-5" /> : <span>{name.slice(0, 2).toUpperCase()}</span>}
-
-        {showMicMuted && !isBot && (
-          <span
-            aria-label="Microphone muted"
-            className="absolute bottom-0 right-0 w-4 h-4 rounded-full bg-[#EF4444] text-white flex items-center justify-center border border-white"
-          >
-            <MicOff className="w-2.5 h-2.5" />
-          </span>
-        )}
-      </div>
-    </div>
-  );
-
-  const infoEl = (
-    <div className={`min-w-0 flex flex-col ${align === 'right' ? 'items-end text-right' : 'items-start text-left'}`}>
-      <span className="max-w-[82px] sm:max-w-[116px] truncate text-xs sm:text-sm font-bold text-[#1F242D] leading-tight">
-        {name}
-      </span>
-      <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#6B7280] tabular-nums leading-tight">
-        <span
-          style={{ backgroundColor: pal.fill }}
-          className="inline-block w-2 h-2 rounded-full shrink-0"
-        />
-        <span>{homeCount}/4</span>
-      </span>
-    </div>
-  );
+  const urgentTimer = isActiveTurn && turnSecondsLeft <= 7;
 
   return (
     <div
       data-testid={`parchisi-hud-${color}`}
-      className="flex items-center gap-2 min-w-0 shrink-0"
+      className={`min-w-0 flex items-center justify-between gap-1.5 px-2 sm:px-2.5 py-1 rounded-full border shadow-2xs transition-all ${
+        isActiveTurn
+          ? 'bg-white border-[#FF6B57] ring-2 ring-[#FF6B57]/20'
+          : 'bg-[#FFFDF9]/90 border-[#EAE4DC]'
+      }`}
     >
-      {align === 'left' ? (
-        <>
-          {avatarEl}
-          {infoEl}
-        </>
-      ) : (
-        <>
-          {infoEl}
-          {avatarEl}
-        </>
-      )}
+      <div className="flex items-center gap-1.5 min-w-0">
+        <div
+          style={{
+            borderColor: activeVoice ? '#16A34A' : pal.fill,
+            background: `radial-gradient(circle at 35% 30%, ${pal.light}, ${pal.dark})`,
+          }}
+          className={`relative w-6 h-6 sm:w-7 sm:h-7 rounded-full border-2 flex items-center justify-center text-[10px] font-black text-white shrink-0 transition-transform ${
+            activeVoice ? 'scale-105 shadow-[0_0_10px_rgba(22,163,74,0.45)]' : ''
+          }`}
+        >
+          {isBot ? <Bot className="w-3.5 h-3.5" /> : <span>{name.slice(0, 2).toUpperCase()}</span>}
+          {showMicMuted && !isBot && (
+            <span
+              aria-label="Micro coupé"
+              className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#EF4444] text-white flex items-center justify-center border border-white"
+            >
+              <MicOff className="w-2 h-2" />
+            </span>
+          )}
+        </div>
+
+        <span className="text-[11px] sm:text-xs font-extrabold text-[#1F242D] truncate">
+          {name}
+        </span>
+      </div>
+
+      <div className="flex items-center gap-1 shrink-0">
+        <span className="text-[#D6CBBB] text-[10px]" aria-hidden="true">
+          •
+        </span>
+        <span
+          style={{ backgroundColor: pal.fill }}
+          className="inline-block w-2.5 h-2.5 rounded-full border border-white shadow-2xs shrink-0"
+          aria-hidden="true"
+        />
+        <span className="text-[10.5px] font-extrabold text-[#6B7280] tabular-nums">
+          {homeCount}/4
+        </span>
+        {isActiveTurn && (
+          <span
+            className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-black tabular-nums ${
+              urgentTimer
+                ? 'bg-[#FEE2E2] text-[#DC2626]'
+                : 'bg-[#FFE8E2] text-[#C8412F]'
+            }`}
+          >
+            {Math.ceil(turnSecondsLeft)}s
+          </span>
+        )}
+      </div>
     </div>
   );
 }
@@ -214,11 +157,14 @@ export function ParchisiDuoGameView({
   roomGameState,
   onCommitRoomGameState,
   micMuted,
+  hasLocalMic,
+  localAudioLevel,
   partnerMicMuted,
   localSpeaking,
   remoteSpeaking,
-  unreadChatCount,
-  onOpenLiveChat,
+  onToggleMic,
+  rulesOpen,
+  onCloseRules,
   onRecordVictory,
   onSendPeerMessage,
   registerPeerHandler,
@@ -270,8 +216,6 @@ export function ParchisiDuoGameView({
   const [hoveredTokenId, setHoveredTokenId] = useState<number | null>(null);
   const [hoveredOption, setHoveredOption] = useState<ParchisiMoveOption | null>(null);
   const [floatingReactions, setFloatingReactions] = useState<FloatingReactionItem[]>([]);
-  const [openDrawer, setOpenDrawer] = useState<'none' | 'emoji' | 'chat'>('none');
-  const [sfxMutedLocal, setSfxMutedLocal] = useState(() => soundFx.muted);
   const [turnSecondsLeft, setTurnSecondsLeft] = useState(PARCHISI_TURN_SECONDS);
   const [noMovesBanner, setNoMovesBanner] = useState(false);
   const [confettiSeed, setConfettiSeed] = useState(0);
@@ -505,7 +449,6 @@ export function ParchisiDuoGameView({
     const lockedDice = stateRef.current.diceCount;
     const lockedMode = stateRef.current.mode;
     soundFx.click();
-    setOpenDrawer('none');
     setNoMovesBanner(false);
     lastRollSeqRef.current = 0;
     setCompletedAnimSeq(0);
@@ -600,28 +543,8 @@ export function ParchisiDuoGameView({
     [canInteractBoard, legalMoves, handleExecuteMove],
   );
 
-  // Send Emoji or Quick Chat taunt
-  const handleSendEmoji = useCallback(
-    (emoji: string) => {
-      setOpenDrawer('none');
-      spawnReaction(localColor, emoji, 'emoji');
-      if (!isSolo) {
-        onSendPeerMessage({ type: 'PARCHISI_ACTION', action: 'EMOJI', emoji });
-      }
-    },
-    [localColor, isSolo, spawnReaction, onSendPeerMessage],
-  );
-
-  const handleSendQuickChat = useCallback(
-    (chatText: string) => {
-      setOpenDrawer('none');
-      spawnReaction(localColor, chatText, 'chat');
-      if (!isSolo) {
-        onSendPeerMessage({ type: 'PARCHISI_ACTION', action: 'QUICK_CHAT', chatText });
-      }
-    },
-    [localColor, isSolo, spawnReaction, onSendPeerMessage],
-  );
+  // Keep reaction helper ready for incoming emoji/chat bursts from partner
+  void spawnReaction;
 
   // Incoming Firestore/WebRTC Parcheesi message handler
   useEffect(() => {
@@ -802,60 +725,37 @@ export function ParchisiDuoGameView({
 
   const displayedDice = gameState.dice;
   const activeBonus = gameState.pendingBonuses[0] ?? null;
-  const turnFrac = turnSecondsLeft / PARCHISI_TURN_SECONDS;
   const activeTurnName = colorNames[gameState.turn];
-
-  // Live concise turn prompt text
-  const turnStatusLine = useMemo(() => {
-    if (gameState.phase === 'READY') {
-      return gameState.diceCount === 1 ? 'Parcheesi · 1 Dé' : 'Parcheesi · 2 Dés';
-    }
-    if (gameState.phase === 'GAME_OVER' && gameState.winner) {
-      return `${colorNames[gameState.winner]} gagne !`;
-    }
-    if (noMovesBanner) return t.noLegalMovesPassing;
-    if (activeBonus !== null) {
-      return isLocalTurn
-        ? `Bonus +${activeBonus} ! Choisis un pion`
-        : `${colorNames[gameState.turn]} joue +${activeBonus}`;
-    }
-    if (gameState.mustBreakBlockade && isLocalTurn && gameState.phase === 'WAIT_MOVE') {
-      return 'Double ! Ouvre ton barrage';
-    }
-    if (gameState.phase === 'WAIT_ROLL') {
-      return isLocalTurn
-        ? gameState.diceCount === 1
-          ? 'À ton tour · Lance le dé'
-          : 'À ton tour · Lance les dés'
-        : `⏳ Tour de ${colorNames[gameState.turn]}...`;
-    }
-    return isLocalTurn
-      ? 'Choisis un pion en surbrillance'
-      : `⏳ Tour de ${colorNames[gameState.turn]}...`;
-  }, [
-    gameState.phase,
-    gameState.diceCount,
-    gameState.winner,
-    gameState.turn,
-    gameState.mustBreakBlockade,
-    noMovesBanner,
-    activeBonus,
-    isLocalTurn,
-    colorNames,
-    t.noLegalMovesPassing,
-  ]);
-
-  const handleToggleSoundMute = () => {
-    const next = !sfxMutedLocal;
-    soundFx.muted = next;
-    setSfxMutedLocal(next);
-    if (!next) soundFx.click();
-  };
 
   const redIsLocal = localColor === 'red';
   const yellowIsLocal = localColor === 'yellow';
   const rollLabel = gameState.diceCount === 1 ? 'Lancer le dé' : 'Lancer les dés';
   const activeTurnColor = COLOR_PALETTE[gameState.turn].fill;
+
+  const turnIndicatorText = useMemo(() => {
+    if (gameState.phase === 'GAME_OVER' && gameState.winner) {
+      return `🏆 ${colorNames[gameState.winner]} gagne !`;
+    }
+    if (noMovesBanner) return t.noLegalMovesPassing;
+    if (activeBonus !== null && isLocalTurn) {
+      return `Bonus +${activeBonus} ! Choisis un pion`;
+    }
+    if (gameState.mustBreakBlockade && isLocalTurn && gameState.phase === 'WAIT_MOVE') {
+      return 'Double ! Ouvre ton barrage';
+    }
+    return formatTurnLabel(activeTurnName, gameState.diceCount);
+  }, [
+    gameState.phase,
+    gameState.winner,
+    gameState.mustBreakBlockade,
+    gameState.diceCount,
+    noMovesBanner,
+    activeBonus,
+    isLocalTurn,
+    activeTurnName,
+    colorNames,
+    t.noLegalMovesPassing,
+  ]);
 
   return (
     <section
@@ -867,216 +767,197 @@ export function ParchisiDuoGameView({
           'radial-gradient(circle at 50% 42%, #FFFDF9 0%, #FAF7F2 60%, #F4EFE6 100%)',
         WebkitTapHighlightColor: 'transparent',
       }}
-      className="relative flex-1 min-h-0 h-full w-full overflow-hidden flex flex-col items-center justify-between px-1 sm:px-4 py-1 sm:py-1.5 select-none touch-manipulation text-[#1F242D]"
+      className="relative flex-1 min-h-0 h-full w-full overflow-hidden flex flex-col items-center justify-between px-1 sm:px-4 py-1 select-none touch-manipulation text-[#1F242D]"
     >
-      {/* CENTERED STAGE: Slim Top Player Bar + Large Square Board + Bottom Player Row + Fixed Ergonomic Roll Dock */}
-      <div className="relative z-10 flex-1 min-h-0 w-full flex flex-col items-center justify-center gap-1 sm:gap-1.5 overflow-hidden">
-        {/* 1. TOP PLAYER HUD BAR (ZERO dice roll button up top — strictly avatars & status!) */}
-        <div
-          data-testid="parchisi-top-hud"
-          className="relative z-20 w-full max-w-[660px] flex items-center justify-between gap-2 px-1 shrink-0 min-h-[44px]"
-        >
-          <div className="flex items-center gap-2 min-w-0">
-            {gameState.mode === '4p' ? (
-              <PlayerAvatarBadge
-                color="blue"
-                name={colorNames.blue}
-                homeCount={homeCount('blue')}
-                isActiveTurn={gameState.turn === 'blue' && gameState.phase !== 'READY'}
-                turnRemainingFrac={turnFrac}
-                align="left"
-                isBot
-              />
-            ) : (
-              <div className="min-w-0 flex flex-col">
-                <span
-                  data-testid="parchisi-turn-status"
-                  className={`text-xs sm:text-sm font-extrabold truncate ${
-                    noMovesBanner
-                      ? 'text-[#DC2626]'
-                      : activeBonus !== null
-                        ? 'text-[#D97706]'
-                        : 'text-[#1F242D]'
-                  }`}
-                >
-                  {turnStatusLine}
-                </span>
-                {gameState.lastEventText && gameState.phase !== 'READY' && (
-                  <span className="text-[11px] text-[#6B7280] font-medium truncate max-w-[180px] sm:max-w-[290px]">
-                    {gameState.lastEventText}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <PlayerAvatarBadge
-              color="yellow"
-              name={colorNames.yellow}
-              homeCount={homeCount('yellow')}
-              isActiveTurn={gameState.turn === 'yellow' && gameState.phase !== 'READY'}
-              turnRemainingFrac={turnFrac}
-              align="right"
-              showMicMuted={yellowIsLocal ? micMuted : !isSolo && partnerMicMuted}
-              isSpeaking={yellowIsLocal ? localSpeaking : !isSolo && remoteSpeaking}
-              isBot={isSolo && !yellowIsLocal}
+      {/* 1. MINIMALIST PLAYER TAGS DIRECTLY BELOW TOP BAR ([Avatar] Nom • 🔴 / 🟡) */}
+      <div
+        data-testid="parchisi-players-strip"
+        className={`relative z-20 w-full max-w-[660px] grid gap-1.5 sm:gap-2 px-1 pt-0.5 shrink-0 ${
+          gameState.mode === '4p' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'
+        }`}
+      >
+        <PlayerTagPill
+          color="red"
+          name={colorNames.red}
+          homeCount={homeCount('red')}
+          isActiveTurn={gameState.turn === 'red' && gameState.phase !== 'READY'}
+          turnSecondsLeft={turnSecondsLeft}
+          showMicMuted={redIsLocal ? micMuted : partnerMicMuted}
+          isSpeaking={redIsLocal ? localSpeaking : remoteSpeaking}
+        />
+        <PlayerTagPill
+          color="yellow"
+          name={colorNames.yellow}
+          homeCount={homeCount('yellow')}
+          isActiveTurn={gameState.turn === 'yellow' && gameState.phase !== 'READY'}
+          turnSecondsLeft={turnSecondsLeft}
+          showMicMuted={yellowIsLocal ? micMuted : !isSolo && partnerMicMuted}
+          isSpeaking={yellowIsLocal ? localSpeaking : !isSolo && remoteSpeaking}
+          isBot={isSolo && !yellowIsLocal}
+        />
+        {gameState.mode === '4p' && (
+          <>
+            <PlayerTagPill
+              color="blue"
+              name={colorNames.blue}
+              homeCount={homeCount('blue')}
+              isActiveTurn={gameState.turn === 'blue' && gameState.phase !== 'READY'}
+              turnSecondsLeft={turnSecondsLeft}
+              isBot
             />
-          </div>
-        </div>
-
-        {/* 2. CENTER SQUARE WOODEN PARCHEESI BOARD */}
-        <div className="relative z-10 w-full flex-1 min-h-0 max-h-[min(100%,98vw)] flex items-center justify-center [container-type:size]">
-          <div className="relative w-[min(100cqw,100cqh)] h-[min(100cqw,100cqh)] flex items-center justify-center">
-            <ParchisiBoardSvg
-              state={gameState}
-              legalMoves={legalMoves}
-              canInteract={canInteractBoard}
-              selectedTokenId={selectedTokenId}
-              hoveredMove={activeHoveredMove}
-              pendingMoveAnim={pendingMoveAnim}
-              onMoveAnimComplete={handleMoveAnimComplete}
-              onTriggerCelebration={handleTriggerCelebration}
-              floatingReactions={floatingReactions}
-              onTokenClick={handleTokenClick}
-              onTokenHover={setHoveredTokenId}
-              onSelectMoveOption={handleExecuteMove}
-              onHoverMoveOption={setHoveredOption}
-              onDismissPicker={() => setSelectedTokenId(null)}
+            <PlayerTagPill
+              color="green"
+              name={colorNames.green}
+              homeCount={homeCount('green')}
+              isActiveTurn={gameState.turn === 'green' && gameState.phase !== 'READY'}
+              turnSecondsLeft={turnSecondsLeft}
+              isBot
             />
+          </>
+        )}
+      </div>
 
-            {/* Compact localized "No legal moves — passing turn" toast over center hub when auto-skipping */}
-            {noMovesBanner && (
+      {/* 2. MAXIMIZED CENTER SQUARE PARCHEESI BOARD */}
+      <div className="relative z-10 w-full flex-1 min-h-0 flex items-center justify-center py-0.5 sm:py-1 [container-type:size]">
+        <div className="relative w-[min(100cqw,100cqh)] h-[min(100cqw,100cqh)] flex items-center justify-center">
+          <ParchisiBoardSvg
+            state={gameState}
+            legalMoves={legalMoves}
+            canInteract={canInteractBoard}
+            selectedTokenId={selectedTokenId}
+            hoveredMove={activeHoveredMove}
+            pendingMoveAnim={pendingMoveAnim}
+            onMoveAnimComplete={handleMoveAnimComplete}
+            onTriggerCelebration={handleTriggerCelebration}
+            floatingReactions={floatingReactions}
+            onTokenClick={handleTokenClick}
+            onTokenHover={setHoveredTokenId}
+            onSelectMoveOption={handleExecuteMove}
+            onHoverMoveOption={setHoveredOption}
+            onDismissPicker={() => setSelectedTokenId(null)}
+          />
+
+          {/* Compact localized "No legal moves — passing turn" toast over center hub when auto-skipping */}
+          {noMovesBanner && (
+            <div
+              role="status"
+              data-testid="parchisi-no-moves-toast"
+              className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-white/95 border border-[#EAE4DC] text-xs sm:text-sm font-extrabold text-[#1F242D] shadow-lg whitespace-nowrap"
+            >
+              {activeBonus !== null ? t.noLegalMovesBonus : t.noLegalMovesPassing}
+            </div>
+          )}
+
+          {/* Victory Modal Overlay (GAME_OVER phase) — Play Again keeps exact locked diceCount & mode */}
+          {gameState.phase === 'GAME_OVER' && gameState.winner && (
+            <div className="absolute inset-0 z-40 flex items-center justify-center p-3 bg-[#1F242D]/40 backdrop-blur-xs rounded-2xl">
               <div
-                role="status"
-                data-testid="parchisi-no-moves-toast"
-                className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-white/95 border border-[#EAE4DC] text-xs sm:text-sm font-extrabold text-[#1F242D] shadow-lg whitespace-nowrap"
+                data-testid="parchisi-victory-modal"
+                className="w-full max-w-[336px] rounded-3xl bg-white border border-[#EAE4DC] shadow-[0_20px_54px_rgba(31,36,45,0.2)] p-5 text-center space-y-4"
               >
-                {activeBonus !== null ? t.noLegalMovesBonus : t.noLegalMovesPassing}
-              </div>
-            )}
-
-            {/* Victory Modal Overlay (GAME_OVER phase) — Play Again keeps exact locked diceCount & mode */}
-            {gameState.phase === 'GAME_OVER' && gameState.winner && (
-              <div className="absolute inset-0 z-40 flex items-center justify-center p-3 bg-[#1F242D]/40 backdrop-blur-xs rounded-2xl">
-                <div
-                  data-testid="parchisi-victory-modal"
-                  className="w-full max-w-[336px] rounded-3xl bg-white border border-[#EAE4DC] shadow-[0_20px_54px_rgba(31,36,45,0.2)] p-5 text-center space-y-4"
-                >
-                  <div className="flex flex-col items-center gap-1.5">
-                    <span
-                      style={{ backgroundColor: COLOR_PALETTE[gameState.winner].fill }}
-                      className="inline-flex items-center justify-center w-12 h-12 rounded-full border-2 border-white text-white shadow-md"
-                    >
-                      <Crown className="w-6 h-6" />
-                    </span>
-                    <h2 className="text-2xl font-extrabold text-[#1F242D]">
-                      {colorNames[gameState.winner]} Wins!
-                    </h2>
-                    <p className="text-xs text-[#6B7280] font-medium">
-                      All 4 tokens reached the Center Goal
-                    </p>
-                  </div>
-
-                  {/* 3 Tabular Stats */}
-                  <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-[#EAE4DC]">
-                    <div>
-                      <p className="text-lg font-extrabold text-[#FF6B57] tabular-nums">
-                        {gameState.stats[gameState.winner].captures}
-                      </p>
-                      <p className="text-[11px] text-[#6B7280] font-semibold">Captures</p>
-                    </div>
-                    <div>
-                      <p className="text-lg font-extrabold text-[#7C5CFC] tabular-nums">
-                        {gameState.stats[gameState.winner].doublesRolled}
-                      </p>
-                      <p className="text-[11px] text-[#6B7280] font-semibold">Doubles</p>
-                    </div>
-                    <div>
-                      <p className="text-lg font-extrabold text-[#16A34A] tabular-nums">
-                        {gameState.stats[gameState.winner].homeEntries}/4
-                      </p>
-                      <p className="text-[11px] text-[#6B7280] font-semibold">Home</p>
-                    </div>
-                  </div>
-
-                  {isHost ? (
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        data-start="true"
-                        data-testid="parchisi-play-again-btn"
-                        onClick={handlePlayAgainLocked}
-                        className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-2xl text-sm font-extrabold text-white bg-[#FF6B57] hover:bg-[#F25743] shadow-sm whitespace-nowrap cursor-pointer"
-                      >
-                        <RotateCcw className="w-4 h-4 shrink-0" />
-                        <span>Play Again</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={onReturnToRoomMenu}
-                        className="flex-1 min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-bold bg-[#FAF7F2] hover:bg-[#F1ECE3] text-[#1F242D] border border-[#EAE4DC] whitespace-nowrap cursor-pointer"
-                      >
-                        {t.backToRoomMenu}
-                      </button>
-                    </div>
-                  ) : (
-                    <p className="text-xs font-bold text-[#7C5CFC] py-1">
-                      {t.roomMenuGuestWaitingBadge}
-                    </p>
-                  )}
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* 3. BOTTOM PLAYER HUD + PERMANENT ERGONOMIC BOTTOM ROLL DOCK (ALWAYS AT BOTTOM FOR HOST, GUEST & AI!) */}
-        <div
-          data-testid="parchisi-bottom-dock"
-          className="relative z-20 w-full max-w-[660px] flex flex-col gap-1 px-1 shrink-0"
-        >
-          {/* Compact Bottom Player Row (Red BL · Timer · Green BR in 4P) */}
-          <div className="w-full flex items-center justify-between gap-2 min-h-[40px]">
-            <PlayerAvatarBadge
-              color="red"
-              name={colorNames.red}
-              homeCount={homeCount('red')}
-              isActiveTurn={gameState.turn === 'red' && gameState.phase !== 'READY'}
-              turnRemainingFrac={turnFrac}
-              align="left"
-              showMicMuted={redIsLocal ? micMuted : partnerMicMuted}
-              isSpeaking={redIsLocal ? localSpeaking : remoteSpeaking}
-            />
-
-            {gameState.mode === '4p' ? (
-              <PlayerAvatarBadge
-                color="green"
-                name={colorNames.green}
-                homeCount={homeCount('green')}
-                isActiveTurn={gameState.turn === 'green' && gameState.phase !== 'READY'}
-                turnRemainingFrac={turnFrac}
-                align="right"
-                isBot
-              />
-            ) : (
-              <div className="text-right text-[11px] sm:text-xs font-bold text-[#6B7280] tabular-nums whitespace-nowrap">
-                {gameState.phase === 'WAIT_ROLL' || gameState.phase === 'WAIT_MOVE' ? (
-                  <span>
-                    {Math.ceil(turnSecondsLeft)}s · {gameState.diceCount === 1 ? '1 Dé' : '2 Dés'}
+                <div className="flex flex-col items-center gap-1.5">
+                  <span
+                    style={{ backgroundColor: COLOR_PALETTE[gameState.winner].fill }}
+                    className="inline-flex items-center justify-center w-12 h-12 rounded-full border-2 border-white text-white shadow-md"
+                  >
+                    <Crown className="w-6 h-6" />
                   </span>
+                  <h2 className="text-2xl font-extrabold text-[#1F242D]">
+                    {colorNames[gameState.winner]} Wins!
+                  </h2>
+                  <p className="text-xs text-[#6B7280] font-medium">
+                    All 4 tokens reached the Center Goal
+                  </p>
+                </div>
+
+                {/* 3 Tabular Stats */}
+                <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-[#EAE4DC]">
+                  <div>
+                    <p className="text-lg font-extrabold text-[#FF6B57] tabular-nums">
+                      {gameState.stats[gameState.winner].captures}
+                    </p>
+                    <p className="text-[11px] text-[#6B7280] font-semibold">Captures</p>
+                  </div>
+                  <div>
+                    <p className="text-lg font-extrabold text-[#7C5CFC] tabular-nums">
+                      {gameState.stats[gameState.winner].doublesRolled}
+                    </p>
+                    <p className="text-[11px] text-[#6B7280] font-semibold">Doubles</p>
+                  </div>
+                  <div>
+                    <p className="text-lg font-extrabold text-[#16A34A] tabular-nums">
+                      {gameState.stats[gameState.winner].homeEntries}/4
+                    </p>
+                    <p className="text-[11px] text-[#6B7280] font-semibold">Home</p>
+                  </div>
+                </div>
+
+                {isHost ? (
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      data-start="true"
+                      data-testid="parchisi-play-again-btn"
+                      onClick={handlePlayAgainLocked}
+                      className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-2xl text-sm font-extrabold text-white bg-[#FF6B57] hover:bg-[#F25743] shadow-sm whitespace-nowrap cursor-pointer"
+                    >
+                      <RotateCcw className="w-4 h-4 shrink-0" />
+                      <span>Play Again</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={onReturnToRoomMenu}
+                      className="flex-1 min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-bold bg-[#FAF7F2] hover:bg-[#F1ECE3] text-[#1F242D] border border-[#EAE4DC] whitespace-nowrap cursor-pointer"
+                    >
+                      {t.backToRoomMenu}
+                    </button>
+                  </div>
                 ) : (
-                  <span>1v1 Classique</span>
+                  <p className="text-xs font-bold text-[#7C5CFC] py-1">
+                    {t.roomMenuGuestWaitingBadge}
+                  </p>
                 )}
               </div>
-            )}
-          </div>
+            </div>
+          )}
+        </div>
+      </div>
 
-          {/* FIXED ERGONOMIC BOTTOM ROLL BAR: Dice Display + Active Roll Button OR Disabled "⏳ Tour de [Prénom]..." */}
+      {/* 3. FIXED ERGONOMIC BOTTOM COMMAND ZONE (ALWAYS AT BOTTOM FOR HOST & GUEST!) */}
+      <div
+        data-testid="parchisi-bottom-dock"
+        className="relative z-20 w-full max-w-[660px] px-1.5 sm:px-2 pt-1 pb-4 sm:pb-3 flex items-center gap-1.5 sm:gap-2 shrink-0"
+      >
+        {/* Left: Compact "🎙️ Micro" button */}
+        <button
+          type="button"
+          data-testid="parchisi-bottom-mic-btn"
+          onClick={onToggleMic}
+          aria-label={micMuted ? t.micMuted : t.micActive}
+          aria-pressed={micMuted}
+          className={`min-h-[48px] px-2 sm:px-3 rounded-2xl border inline-flex flex-col items-center justify-center gap-0.5 shadow-xs transition-colors shrink-0 cursor-pointer ${
+            micMuted
+              ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5]'
+              : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
+          }`}
+        >
+          <span className="inline-flex items-center gap-0.5 sm:gap-1">
+            {micMuted ? (
+              <MicOff className="w-4 h-4 shrink-0" />
+            ) : (
+              <Mic className="w-4 h-4 text-[#FF6B57] shrink-0" />
+            )}
+            <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
+          </span>
+          <span className="text-[9.5px] sm:text-[10px] font-extrabold leading-none">Micro</span>
+        </button>
+
+        {/* Center: Compact 3D Dice + Big Coral Roll Button + Turn Indicator directly below */}
+        <div className="flex-1 min-w-0 flex flex-col items-center gap-1">
           <div
             data-testid="parchisi-roll-dock"
             data-local-turn={isLocalTurn ? 'true' : 'false'}
-            className={`w-full rounded-2xl border px-2.5 sm:px-3.5 py-1.5 flex items-center justify-between gap-2 sm:gap-3 shadow-xs transition-all ${
+            className={`w-full rounded-2xl border px-1.5 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2 shadow-xs transition-all ${
               canRollNow
                 ? 'bg-white border-[#FF6B57]/60 ring-2 ring-[#FF6B57]/15'
                 : isLocalTurn
@@ -1084,7 +965,6 @@ export function ParchisiDuoGameView({
                   : 'bg-[#F5F1EA] border-[#EAE4DC]'
             }`}
           >
-            {/* Always-Visible Live 3D Dice Tray (shows YOUR roll or OPPONENT's live roll!) */}
             <ParchisiDice3D
               dice={
                 gameState.phase === 'READY'
@@ -1113,13 +993,12 @@ export function ParchisiDuoGameView({
               }
             />
 
-            {/* Primary Thumb-Accessible Roll Button (Active on your turn / Disabled Status on opponent turn) */}
             <button
               type="button"
               data-testid="parchisi-roll-action-btn"
               disabled={!canRollNow}
               onClick={handleRollDice}
-              className={`flex-1 min-h-[44px] px-3 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-center gap-1.5 transition-all whitespace-nowrap overflow-hidden ${
+              className={`flex-1 min-w-0 min-h-[44px] px-2 sm:px-4 py-1.5 rounded-xl text-[11px] sm:text-sm font-extrabold uppercase tracking-tight sm:tracking-wide flex items-center justify-center gap-1 sm:gap-1.5 transition-all whitespace-nowrap ${
                 canRollNow
                   ? 'btn-shine bg-[#FF6B57] hover:bg-[#F25743] text-white shadow-[0_6px_18px_rgba(255,107,87,0.35)] cursor-pointer'
                   : isLocalTurn && gameState.phase === 'WAIT_MOVE'
@@ -1129,133 +1008,48 @@ export function ParchisiDuoGameView({
             >
               {canRollNow ? (
                 <>
-                  <span aria-hidden="true">🎲</span>
-                  <span>{rollLabel}</span>
+                  <span className="hidden sm:inline" aria-hidden="true">
+                    🎲
+                  </span>
+                  <span className="truncate">{rollLabel}</span>
                 </>
               ) : isLocalTurn && isRollingAnim ? (
                 <span>🎲 Lancer…</span>
               ) : isLocalTurn && gameState.phase === 'WAIT_MOVE' ? (
                 <span className="truncate">
                   {activeBonus !== null
-                    ? `✨ Bonus +${activeBonus} · Choisis un pion`
+                    ? `✨ +${activeBonus} · Pion`
                     : '👆 Choisis un pion'}
                 </span>
               ) : gameState.phase === 'GAME_OVER' && gameState.winner ? (
                 <span className="truncate">🏆 {colorNames[gameState.winner]} gagne !</span>
               ) : (
-                <span className="truncate">
-                  ⏳ Tour de {activeTurnName}...
-                </span>
+                <span className="truncate">⏳ {activeTurnName}…</span>
               )}
             </button>
           </div>
-        </div>
-      </div>
 
-      {/* 4. BOTTOM QUICK BAR (EMOJI · QUICK TAUNTS · LIVE CHAT DRAWER · LOCKED MODE BADGE · SFX) */}
-      <div className="relative z-30 w-full max-w-[660px] flex items-center justify-center gap-1 sm:gap-2 pt-1 px-0.5 shrink-0 touch-manipulation select-none">
-        {openDrawer !== 'none' && (
-          <div
-            data-testid={`parchisi-${openDrawer}-drawer`}
-            className="absolute bottom-full mb-1.5 left-1/2 -translate-x-1/2 z-40 flex flex-wrap items-center justify-center gap-1.5 max-w-[94vw] px-2.5 py-2 rounded-2xl bg-white border border-[#EAE4DC] shadow-[0_12px_32px_rgba(31,36,45,0.16)]"
+          {/* Crisp Turn Indicator directly under the Roll Button */}
+          <p
+            data-testid="parchisi-turn-indicator"
+            className={`text-[11px] sm:text-xs font-extrabold truncate max-w-full ${
+              noMovesBanner
+                ? 'text-[#DC2626]'
+                : activeBonus !== null && isLocalTurn
+                  ? 'text-[#D97706]'
+                  : 'text-[#6B7280]'
+            }`}
           >
-            {openDrawer === 'emoji'
-              ? QUICK_EMOJIS.map((em) => (
-                  <button
-                    key={em}
-                    type="button"
-                    onClick={() => handleSendEmoji(em)}
-                    aria-label={`Send ${em} reaction`}
-                    className="w-11 h-11 rounded-full bg-[#FAF7F2] hover:bg-[#FFE8E2] active:scale-90 text-xl flex items-center justify-center transition-transform cursor-pointer"
-                  >
-                    {em}
-                  </button>
-                ))
-              : QUICK_CHATS.map((phrase) => (
-                  <button
-                    key={phrase}
-                    type="button"
-                    onClick={() => handleSendQuickChat(phrase)}
-                    className="min-h-[40px] px-3.5 py-1.5 rounded-full bg-[#FAF7F2] hover:bg-[#FFE8E2] border border-[#EAE4DC] text-xs font-bold text-[#1F242D] whitespace-nowrap transition-colors cursor-pointer"
-                  >
-                    {phrase}
-                  </button>
-                ))}
-          </div>
-        )}
+            {turnIndicatorText}
+          </p>
+        </div>
 
-        <button
-          type="button"
-          data-testid="parchisi-emoji-btn"
-          aria-expanded={openDrawer === 'emoji'}
-          onClick={() => setOpenDrawer((prev) => (prev === 'emoji' ? 'none' : 'emoji'))}
-          className={`min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1 px-2 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold tracking-wide border transition-colors whitespace-nowrap shadow-xs cursor-pointer ${
-            openDrawer === 'emoji'
-              ? 'bg-[#FF6B57] text-white border-[#FF6B57]'
-              : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
-          }`}
-        >
-          <Smile className="w-3.5 h-3.5 shrink-0" />
-          <span>EMOJI</span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="parchisi-chat-btn"
-          aria-expanded={openDrawer === 'chat'}
-          onClick={() => setOpenDrawer((prev) => (prev === 'chat' ? 'none' : 'chat'))}
-          className={`min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1 px-2 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold tracking-wide border transition-colors whitespace-nowrap shadow-xs cursor-pointer ${
-            openDrawer === 'chat'
-              ? 'bg-[#FF6B57] text-white border-[#FF6B57]'
-              : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
-          }`}
-        >
-          <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-          <span>TAUNT</span>
-        </button>
-
-        <button
-          type="button"
-          data-testid="parchisi-live-chat-btn"
-          onClick={() => {
-            setOpenDrawer('none');
-            onOpenLiveChat();
-          }}
-          className="relative min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1 px-2.5 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold bg-[#FFE8E2] text-[#C8412F] border border-[#FFD1C7] hover:bg-[#FFDAD0] transition-colors whitespace-nowrap shadow-xs cursor-pointer"
-        >
-          <MessageCircle className="w-3.5 h-3.5 shrink-0" />
-          <span>{t.chatToggleLabel}</span>
-          {unreadChatCount > 0 && (
-            <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#FF6B57] text-white text-[10px] font-extrabold flex items-center justify-center tabular-nums">
-              {unreadChatCount > 9 ? '9+' : unreadChatCount}
-            </span>
-          )}
-        </button>
-
-        {/* Non-clickable Read-Only Locked Match Mode Badge (zero mid-game edits!) */}
-        <span
-          data-testid="parchisi-locked-dice-badge"
-          className="min-h-[38px] sm:min-h-[40px] inline-flex items-center gap-1 px-2 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-extrabold bg-[#FAF7F2] text-[#6B7280] border border-[#EAE4DC] whitespace-nowrap select-none cursor-default"
-        >
-          <span>{gameState.diceCount === 1 ? t.roomMenuDice1 : t.roomMenuDice2}</span>
-          {gameState.mode === '4p' && <span className="text-[#7C5CFC]">· 4P</span>}
-        </span>
-
-        <button
-          type="button"
-          data-testid="parchisi-mute-toggle"
-          aria-label={sfxMutedLocal ? 'Unmute sound' : 'Mute sound'}
-          aria-pressed={sfxMutedLocal}
-          onClick={handleToggleSoundMute}
-          className="min-h-[38px] min-w-[38px] sm:min-h-[40px] sm:min-w-[40px] inline-flex items-center justify-center rounded-full bg-white text-[#1F242D] border border-[#EAE4DC] hover:bg-[#FFFDF9] transition-colors shrink-0 shadow-xs cursor-pointer"
-        >
-          {sfxMutedLocal ? (
-            <VolumeX className="w-4 h-4 text-[#6B7280]" />
-          ) : (
-            <Volume2 className="w-4 h-4 text-[#FF6B57]" />
-          )}
-        </button>
+        {/* Right: Dedicated Clear Spacer for the Floating Chat Bubble (zero overlap!) */}
+        <div className="w-[72px] sm:w-16 shrink-0" aria-hidden="true" />
       </div>
+
+      {/* Parcheesi Rules Guide Modal */}
+      <ParchisiRulesModal open={rulesOpen} onClose={onCloseRules} />
 
       {/* Celebratory Confetti Burst on Center Home Entry & Victory */}
       {confettiSeed > 0 && (

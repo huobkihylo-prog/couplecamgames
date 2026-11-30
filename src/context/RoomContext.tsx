@@ -31,7 +31,10 @@ import type { MonopolyState, MonopolyTokenId } from '../game/monopolyTypes';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
   clearPersistedRoomSession,
+  loadPersistedPlayerName,
   loadPersistedRoomSession,
+  resolvePlayerNameForRole,
+  savePersistedPlayerName,
   savePersistedRoomSession,
 } from '../utils/roomSessionStorage';
 
@@ -207,8 +210,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<RoomRole>('host');
   const [isRestoringSession, setIsRestoringSession] = useState<boolean>(false);
 
-  const [playerName, setPlayerNameState] = useState<string>('Alex');
-  const [hostName, setHostName] = useState<string>('Alex');
+  const [playerName, setPlayerNameState] = useState<string>(() => loadPersistedPlayerName());
+  const [hostName, setHostName] = useState<string>(
+    () => resolvePlayerNameForRole(loadPersistedPlayerName(), 'host'),
+  );
   const [guestName, setGuestName] = useState<string>('');
   const [activeGame, setActiveGame] = useState<ActiveGame>(null);
   const [diceCount, setDiceCountState] = useState<ParchisiDiceCount>(2);
@@ -271,6 +276,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   const setPlayerName = useCallback((name: string) => {
     setPlayerNameState(name);
+    savePersistedPlayerName(name);
   }, []);
 
   const setChatOpen = useCallback((open: boolean) => {
@@ -498,12 +504,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   const createRoom = useCallback(
     async (nameOverride?: string): Promise<string | null> => {
-      const cleanName = sanitizePlayerName(nameOverride ?? playerNameRef.current, 'Hôte');
+      const cleanName = resolvePlayerNameForRole(nameOverride ?? playerNameRef.current, 'host');
       const initialCode = normalizeRoomCode(generateRoomCode());
 
       // Bless persistent root <audio> element synchronously during Create Room click
       void unlockRemoteAudio();
 
+      savePersistedPlayerName(cleanName);
       setPlayerNameState(cleanName);
       setRole('host');
       setHostName(cleanName);
@@ -540,11 +547,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const joinRoom = useCallback(
     async (code: string, nameOverride?: string): Promise<boolean> => {
       const cleanCode = normalizeRoomCode(code);
-      const cleanName = sanitizePlayerName(nameOverride ?? playerNameRef.current, 'Invité');
+      const cleanName = resolvePlayerNameForRole(nameOverride ?? playerNameRef.current, 'guest');
 
       // Bless persistent root <audio> element synchronously during Join Room click
       void unlockRemoteAudio();
 
+      savePersistedPlayerName(cleanName);
       setPlayerNameState(cleanName);
       setRole('guest');
       setGuestName(cleanName);
@@ -619,7 +627,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     clearPersistedRoomSession();
     serviceRef.current?.destroy({ closeRemoteDoc: shouldClose });
 
-    const cleanName = sanitizePlayerName(nameOverride ?? playerNameRef.current, 'Alex');
+    const cleanName = resolvePlayerNameForRole(nameOverride ?? playerNameRef.current, 'host');
+    savePersistedPlayerName(cleanName);
     playerNameRef.current = cleanName;
     hostNameRef.current = cleanName;
     guestNameRef.current = 'Camille IA';
@@ -681,11 +690,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       hostToken: MonopolyTokenId = 'hat',
       guestToken: MonopolyTokenId = 'car',
     ): Promise<void> => {
-      const hName = sanitizePlayerName(hostNameRef.current || playerNameRef.current, 'Hôte');
+      const hName = resolvePlayerNameForRole(hostNameRef.current || playerNameRef.current, 'host');
       const gName =
         connectionModeRef.current === 'solo'
           ? 'Camille IA'
-          : sanitizePlayerName(guestNameRef.current, 'Invité');
+          : resolvePlayerNameForRole(guestNameRef.current, 'guest');
       const initialState = createInitialMonopolyState(hName, gName, hostToken, guestToken, Date.now());
 
       if (connectionModeRef.current === 'solo') {

@@ -67,23 +67,15 @@ export function LobbyView({
     }
   }, [initialJoinCode]);
 
+  // Empty or whitespace-only name automatically defaults to "Player 1" (Host) in RoomContext
   const handleCreateSubmit = () => {
-    const trimmed = playerName.trim();
-    if (!trimmed) {
-      setFormError(t.errEnterNameCreate);
-      return;
-    }
     setFormError(null);
     onCreateRoom();
   };
 
+  // Empty or whitespace-only name automatically defaults to "Player 2" (Guest) in RoomContext
   const handleJoinSubmit = (e: FormEvent) => {
     e.preventDefault();
-    const trimmed = playerName.trim();
-    if (!trimmed) {
-      setFormError(t.errEnterNameJoin);
-      return;
-    }
     const cleanCode = normalizeRoomCode(joinCodeInput);
     if (cleanCode.length !== 4) {
       setFormError(t.errInvalidCode);
@@ -93,7 +85,8 @@ export function LobbyView({
     onJoinRoom(cleanCode);
   };
 
-  const initials = (playerName.trim().slice(0, 2) || 'AL').toUpperCase();
+  const trimmedName = playerName.trim();
+  const initials = (trimmedName ? trimmedName.slice(0, 2) : 'P1').toUpperCase();
 
   return (
     <main className="relative min-h-[100dvh] w-full overflow-x-hidden flex flex-col bg-[#FAF7F2] text-[#1F242D]">
@@ -107,7 +100,7 @@ export function LobbyView({
         }}
       />
 
-      {/* 1. Clean Warm Header (Zero camera / mirror buttons) */}
+      {/* 1. Clean Warm Header (Double Polaroid Logo + Audio Controls) */}
       <header className="relative z-20 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/90 backdrop-blur-xl">
         <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
           <CoupleCamLogo size="sm" />
@@ -149,59 +142,65 @@ export function LobbyView({
       {/* 2. Balanced Two-Column Home Hero */}
       <div className="relative z-10 flex-1 w-full max-w-5xl mx-auto px-3.5 sm:px-6 py-6 sm:py-10 flex items-center">
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-          {/* LEFT COLUMN: Pastel Parcheesi & Voice Profile Card */}
-          <section className="lg:col-span-5 order-2 lg:order-1">
-            <div className="bg-white border border-[#EAE4DC] shadow-[0_4px_20px_rgba(31,36,45,0.06)] rounded-3xl p-5 sm:p-6 space-y-5">
-              {/* Warm Pastel Parcheesi Showcase Banner */}
+          {/* LEFT COLUMN: Warm Welcome & Name Entry Card */}
+          <section className="lg:col-span-5 order-1">
+            <div
+              data-testid="lobby-welcome-card"
+              className="bg-white border border-[#EAE4DC] shadow-[0_4px_20px_rgba(31,36,45,0.06)] rounded-3xl p-5 sm:p-6 space-y-5"
+            >
+              {/* Warm Welcome Banner */}
               <div className="rounded-2xl bg-gradient-to-br from-[#FFE8E2] via-[#FFF8EC] to-[#EFE9FB] border border-[#EAE4DC] p-5 flex flex-col items-center text-center gap-3">
-                {/* Four Classic Parcheesi Color Tokens + Voice Avatar */}
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/90 border border-[#EAE4DC] shadow-2xs">
+                  <span aria-hidden="true" className="text-base leading-none">
+                    👋
+                  </span>
+                  <span className="text-xs font-extrabold tracking-wide text-[#FF6B57]">
+                    BIENVENUE / WELCOME
+                  </span>
+                </div>
+
+                {/* Voice Avatar */}
                 <div className="relative flex items-center justify-center">
-                  <div className="w-18 h-18 rounded-full bg-white border-2 border-[#FF6B57]/50 shadow-[0_8px_24px_rgba(255,107,87,0.18)] flex items-center justify-center text-2xl font-extrabold text-[#FF6B57]">
+                  <div className="w-16 h-16 rounded-full bg-white border-2 border-[#FF6B57]/50 shadow-[0_8px_24px_rgba(255,107,87,0.18)] flex items-center justify-center text-xl font-extrabold text-[#FF6B57]">
                     {initials}
                   </div>
                   <span
                     aria-hidden="true"
-                    className="absolute -top-1 -end-1 w-7 h-7 rounded-full bg-[#FEF6DC] border-2 border-white text-[#D97706] flex items-center justify-center shadow-xs"
+                    className="absolute -top-1 -end-1 w-6 h-6 rounded-full bg-[#FEF6DC] border-2 border-white text-[#D97706] flex items-center justify-center shadow-xs"
                   >
-                    <Crown className="w-3.5 h-3.5" />
+                    <Crown className="w-3 h-3" />
                   </span>
                 </div>
 
                 <div className="space-y-1">
                   <p className="text-base font-extrabold text-[#1F242D]">
-                    {playerName.trim() || 'Alex'}
+                    {trimmedName || 'Player 1'}
                   </p>
-                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-bold text-[#6B7280]">
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 border border-[#EAE4DC] text-[#1F242D]">
+                  <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold text-[#6B7280]">
+                    <span className="inline-flex items-center gap-1">
                       <Mic className="w-3.5 h-3.5 text-[#FF6B57]" />
                       <span>{micMuted ? t.micMuted : micStatus === 'denied' ? t.voiceNoMic : t.micActive}</span>
                     </span>
-                    <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/90 border border-[#EAE4DC] text-[#1F242D]">
+                    <span aria-hidden="true">·</span>
+                    <span className="inline-flex items-center gap-1">
                       <MessageCircle className="w-3.5 h-3.5 text-[#7C5CFC]" />
                       <span>{t.chatTitle}</span>
                     </span>
                   </div>
                 </div>
-
-                {/* Mini 4-color classic Parcheesi pawn accent row */}
-                <div className="flex items-center gap-2 pt-1" aria-hidden="true">
-                  <span className="w-4 h-4 rounded-full bg-[#E53935] border-2 border-white shadow-xs" />
-                  <span className="w-4 h-4 rounded-full bg-[#FBC02D] border-2 border-white shadow-xs" />
-                  <span className="w-4 h-4 rounded-full bg-[#2E9E5B] border-2 border-white shadow-xs" />
-                  <span className="w-4 h-4 rounded-full bg-[#1E88E5] border-2 border-white shadow-xs" />
-                </div>
               </div>
 
-              {/* Prominent Nickname Input */}
-              <div className="space-y-1.5">
+              {/* Welcome Name Input with Strict Default Helper */}
+              <div className="space-y-2">
                 <label
                   htmlFor="couplecam-player-name"
-                  className="block text-sm font-bold text-[#1F242D]"
+                  className="block text-sm font-extrabold text-[#1F242D]"
                 >
-                  {t.yourNameLabel}
+                  Quel est ton nom ? / What&apos;s your name?
                 </label>
                 <input
                   id="couplecam-player-name"
+                  data-testid="lobby-player-name-input"
                   type="text"
                   maxLength={24}
                   value={playerName}
@@ -209,9 +208,15 @@ export function LobbyView({
                     onPlayerNameChange(e.target.value);
                     if (formError) setFormError(null);
                   }}
-                  placeholder={t.yourNamePlaceholder}
-                  className="w-full min-h-[52px] px-4 py-3 rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] text-[#1F242D] placeholder-[#6B7280] text-base font-semibold focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all"
+                  placeholder="Ex: Alex (vide = Player 1 / Player 2 par défaut)"
+                  className="w-full min-h-[52px] px-3.5 py-3 rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] text-[#1F242D] placeholder-[#6B7280] placeholder:text-[11.5px] text-sm font-semibold focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all"
                 />
+                <p
+                  data-testid="lobby-name-helper"
+                  className="text-[11.5px] font-medium text-[#6B7280] leading-snug"
+                >
+                  Si vide, tu seras &apos;Player 1&apos; (Hôte) ou &apos;Player 2&apos; (Invité) par défaut
+                </p>
               </div>
 
               {micHint && (
@@ -221,9 +226,9 @@ export function LobbyView({
           </section>
 
           {/* RIGHT COLUMN: Clean Warm Action Panel */}
-          <section className="lg:col-span-7 order-1 lg:order-2 space-y-5">
+          <section className="lg:col-span-7 order-2 space-y-5">
             <div className="space-y-2">
-              <h1 className="text-3xl sm:text-5xl font-extrabold leading-[1.08] tracking-tight text-[#1F242D]">
+              <h1 className="text-3xl sm:text-5xl font-extrabold leading-[1.08] tracking-tight text-[#1F242D] text-balance">
                 {t.lobbyHeadline}
               </h1>
               <p className="text-sm sm:text-base text-[#6B7280] leading-relaxed">

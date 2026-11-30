@@ -8,7 +8,7 @@ interface LiveChatPanelProps {
   localRole: RoomRole;
   onSendMessage: (text: string) => Promise<void> | void;
   onSendReaction: (emoji: QuickReactionEmoji) => Promise<void> | void;
-  variant?: 'inline' | 'drawer';
+  variant?: 'inline' | 'drawer' | 'floating';
   onClose?: () => void;
 }
 
@@ -47,25 +47,41 @@ export function LiveChatPanel({
     }
   };
 
+  const isOverlayVariant = variant === 'drawer' || variant === 'floating';
+
   const panelBody = (
     <div
-      data-testid={variant === 'drawer' ? 'live-chat-drawer' : 'live-chat-panel'}
-      className={`flex flex-col bg-white border border-[#EAE4DC] ${
-        variant === 'drawer'
-          ? 'h-full w-full max-w-sm rounded-s-3xl shadow-[0_20px_50px_rgba(31,36,45,0.22)]'
-          : 'rounded-3xl shadow-[0_4px_20px_rgba(31,36,45,0.06)] h-[320px] sm:h-[360px]'
-      } overflow-hidden`}
+      data-testid={
+        variant === 'floating'
+          ? 'live-chat-floating-drawer'
+          : variant === 'drawer'
+            ? 'live-chat-drawer'
+            : 'live-chat-panel'
+      }
+      className={`flex flex-col border border-[#EAE4DC] overflow-hidden ${
+        variant === 'floating'
+          ? 'w-[min(92vw,340px)] h-[min(52vh,390px)] rounded-3xl bg-white/92 backdrop-blur-md shadow-[0_20px_50px_rgba(31,36,45,0.20)]'
+          : variant === 'drawer'
+            ? 'bg-white h-full w-full max-w-sm rounded-s-3xl shadow-[0_20px_50px_rgba(31,36,45,0.22)]'
+            : 'bg-white rounded-3xl shadow-[0_4px_20px_rgba(31,36,45,0.06)] h-[320px] sm:h-[360px]'
+      }`}
     >
       {/* Header + Quick Reactions */}
-      <div className="shrink-0 px-4 py-3 border-b border-[#EAE4DC] bg-[#FFFDF9] flex items-center justify-between gap-2">
+      <div
+        className={`shrink-0 px-3.5 py-2.5 border-b border-[#EAE4DC] flex items-center justify-between gap-2 ${
+          variant === 'floating' ? 'bg-[#FFFDF9]/85' : 'bg-[#FFFDF9]'
+        }`}
+      >
         <div className="flex items-center gap-2 min-w-0">
-          <span className="w-8 h-8 rounded-full bg-[#FFE8E2] text-[#FF6B57] flex items-center justify-center shrink-0">
+          <span className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#FFE8E2] text-[#FF6B57] flex items-center justify-center shrink-0">
             <MessageCircle className="w-4 h-4" />
           </span>
-          <h3 className="text-sm font-extrabold text-[#1F242D] truncate">{t.chatTitle}</h3>
+          <h3 className="text-xs sm:text-sm font-extrabold text-[#1F242D] truncate">
+            {t.chatTitle}
+          </h3>
         </div>
 
-        <div className="flex items-center gap-1.5 shrink-0">
+        <div className="flex items-center gap-1 shrink-0">
           {REACTIONS.map((emoji) => (
             <button
               key={emoji}
@@ -73,19 +89,19 @@ export function LiveChatPanel({
               data-testid={`quick-reaction-${emoji === '❤️' ? 'heart' : emoji === '😂' ? 'laugh' : 'fire'}`}
               onClick={() => void onSendReaction(emoji)}
               aria-label={`Reaction ${emoji}`}
-              className="w-8 h-8 rounded-full bg-[#FAF7F2] hover:bg-[#FFE8E2] active:scale-90 border border-[#EAE4DC] text-sm flex items-center justify-center transition-all cursor-pointer"
+              className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#FAF7F2] hover:bg-[#FFE8E2] active:scale-90 border border-[#EAE4DC] text-sm flex items-center justify-center transition-all cursor-pointer"
             >
               {emoji}
             </button>
           ))}
 
-          {variant === 'drawer' && onClose && (
+          {isOverlayVariant && onClose && (
             <button
               type="button"
               data-testid="close-chat-drawer"
               onClick={onClose}
               aria-label="Fermer le chat"
-              className="ms-1 w-8 h-8 rounded-full bg-[#FAF7F2] hover:bg-[#F1ECE3] border border-[#EAE4DC] text-[#6B7280] flex items-center justify-center transition-colors cursor-pointer"
+              className="ms-1 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#FAF7F2] hover:bg-[#F1ECE3] border border-[#EAE4DC] text-[#6B7280] flex items-center justify-center transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
@@ -97,7 +113,9 @@ export function LiveChatPanel({
       <div
         ref={scrollRef}
         data-testid="chat-messages-list"
-        className="flex-1 min-h-0 overflow-y-auto px-3.5 py-3 space-y-2.5 bg-[#FAF7F2]/60"
+        className={`flex-1 min-h-0 overflow-y-auto px-3 py-2.5 space-y-2 ${
+          variant === 'floating' ? 'bg-[#FAF7F2]/45' : 'bg-[#FAF7F2]/60'
+        }`}
       >
         {messages.length === 0 ? (
           <div className="h-full flex items-center justify-center text-center px-4">
@@ -112,7 +130,7 @@ export function LiveChatPanel({
                   key={msg.id}
                   className={`flex ${isMine ? 'justify-end' : 'justify-start'}`}
                 >
-                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#EAE4DC] shadow-xs text-xs font-semibold text-[#6B7280]">
+                  <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/95 border border-[#EAE4DC] shadow-xs text-xs font-semibold text-[#6B7280]">
                     <span className="truncate max-w-[100px]">{msg.senderName}</span>
                     <span className="text-base leading-none">{msg.text}</span>
                   </div>
@@ -129,7 +147,7 @@ export function LiveChatPanel({
                   {msg.senderName}
                 </span>
                 <div
-                  className={`max-w-[84%] px-3.5 py-2 rounded-2xl text-xs sm:text-sm font-medium leading-snug break-words shadow-xs ${
+                  className={`max-w-[84%] px-3 py-1.5 rounded-2xl text-xs sm:text-sm font-medium leading-snug break-words shadow-xs ${
                     isMine
                       ? 'bg-[#FF6B57] text-white rounded-ee-sm'
                       : 'bg-white text-[#1F242D] border border-[#EAE4DC] rounded-es-sm'
@@ -146,7 +164,9 @@ export function LiveChatPanel({
       {/* Composer */}
       <form
         onSubmit={handleSubmit}
-        className="shrink-0 p-2.5 border-t border-[#EAE4DC] bg-white flex items-center gap-2"
+        className={`shrink-0 p-2 border-t border-[#EAE4DC] flex items-center gap-2 ${
+          variant === 'floating' ? 'bg-white/90' : 'bg-white'
+        }`}
       >
         <input
           type="text"
@@ -156,14 +176,14 @@ export function LiveChatPanel({
           maxLength={280}
           placeholder={t.chatPlaceholder}
           aria-label={t.chatPlaceholder}
-          className="flex-1 min-w-0 min-h-[42px] px-3.5 py-2 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] text-xs sm:text-sm font-medium text-[#1F242D] placeholder-[#9CA3AF] focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all"
+          className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] text-xs sm:text-sm font-medium text-[#1F242D] placeholder-[#9CA3AF] focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all"
         />
         <button
           type="submit"
           data-testid="chat-send-btn"
           disabled={!draft.trim() || sending}
           aria-label={t.chatSendBtn}
-          className="min-h-[42px] px-3.5 rounded-xl bg-[#FF6B57] hover:bg-[#F25743] disabled:opacity-45 text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-xs transition-all shrink-0 cursor-pointer"
+          className="min-h-[40px] px-3 rounded-xl bg-[#FF6B57] hover:bg-[#F25743] disabled:opacity-45 text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-xs transition-all shrink-0 cursor-pointer"
         >
           <Send className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">{t.chatSendBtn}</span>

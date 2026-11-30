@@ -11,7 +11,7 @@ import { RoomMenuView } from './components/RoomMenuView';
 import { ParchisiDuoGameView } from './components/ParchisiDuoGameView';
 import { MonopolyGameView } from './components/monopoly/MonopolyGameView';
 import type { MonopolyTokenId } from './game/monopolyTypes';
-import { LiveChatPanel } from './components/LiveChatPanel';
+import { FloatingChatBubble } from './components/FloatingChatBubble';
 import { LeaveRoomModal } from './components/LeaveRoomModal';
 import { ToastStack, type AppToast } from './components/ToastStack';
 import { GameErrorBoundary } from './components/GameErrorBoundary';
@@ -100,6 +100,9 @@ function CoupleCamApp() {
   );
   const [sfxMuted, setSfxMuted] = useState(false);
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
+  const [rulesOpen, setRulesOpen] = useState(false);
+  const [tradeOpen, setTradeOpen] = useState(false);
+  const [monopolyCanOpenTrade, setMonopolyCanOpenTrade] = useState(false);
   const [toasts, setToasts] = useState<AppToast[]>([]);
 
   // Active Parcheesi message subscriber + short queue for messages arriving right during mount
@@ -123,8 +126,10 @@ function CoupleCamApp() {
         ? 'monopoly'
         : 'room-menu';
 
-  // Mirror current top-level screen to document.body.dataset.state for testability
+  // Mirror current top-level screen to document.body.dataset.state and reset transient game modals
   useEffect(() => {
+    setRulesOpen(false);
+    setTradeOpen(false);
     if (screen === 'lobby') {
       document.body.dataset.state = 'lobby';
     } else if (screen === 'room-menu') {
@@ -183,16 +188,16 @@ function CoupleCamApp() {
     const params = new URLSearchParams(window.location.search);
     const auto = params.get('autostart');
     if (auto === '1' || auto === 'room-menu') {
-      startSoloMode(playerName || 'Alex');
+      startSoloMode(playerName);
       return;
     }
     if (auto === 'parcheesi' || auto === 'parchisi-duo') {
-      startSoloMode(playerName || 'Alex');
+      startSoloMode(playerName);
       void startParcheesi();
       return;
     }
     if (auto === 'monopoly') {
-      startSoloMode(playerName || 'Alex');
+      startSoloMode(playerName);
       void startMonopoly('hat', 'car');
       return;
     }
@@ -202,7 +207,7 @@ function CoupleCamApp() {
         // RoomContext auto-reconnect handles restoring the exact room & active game
         return;
       }
-      void joinRoom(initialJoinCode, playerName || 'Invité');
+      void joinRoom(initialJoinCode, playerName);
     }
     // Run once on root mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -318,12 +323,12 @@ function CoupleCamApp() {
             localAudioLevel={localAudioLevel}
             voiceStatus={voiceStatus}
             sfxMuted={sfxMuted}
-            chatOpen={chatOpen}
-            unreadChatCount={unreadChatCount}
             onToggleMic={toggleMic}
             onRetryVoiceCall={retryVoiceCall}
             onToggleSfx={handleToggleSfx}
-            onToggleChat={() => setChatOpen(!chatOpen)}
+            onOpenRules={() => setRulesOpen(true)}
+            onOpenTrade={() => setTradeOpen(true)}
+            canOpenTrade={monopolyCanOpenTrade}
             onReturnToRoomMenu={handleReturnToRoomMenu}
             onRequestLeaveRoom={() => setLeaveModalOpen(true)}
             onNotify={pushToast}
@@ -403,11 +408,14 @@ function CoupleCamApp() {
                   roomGameState={roomGameState}
                   onCommitRoomGameState={commitRoomGameState}
                   micMuted={micMuted}
+                  hasLocalMic={hasLocalMic}
+                  localAudioLevel={localAudioLevel}
                   partnerMicMuted={partnerMicMuted}
                   localSpeaking={localSpeaking}
                   remoteSpeaking={remoteSpeaking}
-                  unreadChatCount={unreadChatCount}
-                  onOpenLiveChat={() => setChatOpen(true)}
+                  onToggleMic={toggleMic}
+                  rulesOpen={rulesOpen}
+                  onCloseRules={() => setRulesOpen(false)}
                   onRecordVictory={recordParchisiVictory}
                   onSendPeerMessage={sendData}
                   registerPeerHandler={registerPeerHandler}
@@ -435,18 +443,6 @@ function CoupleCamApp() {
                       ))}
                     </div>
                   </div>
-                )}
-
-                {/* Slide-over Live Chat Drawer inside Parcheesi */}
-                {chatOpen && (
-                  <LiveChatPanel
-                    messages={chatMessages}
-                    localRole={role}
-                    onSendMessage={sendChatMessage}
-                    onSendReaction={sendQuickReaction}
-                    variant="drawer"
-                    onClose={() => setChatOpen(false)}
-                  />
                 )}
               </motion.div>
             </GameErrorBoundary>
@@ -478,6 +474,11 @@ function CoupleCamApp() {
                   onSendPeerMessage={sendData}
                   registerPeerHandler={registerPeerHandler}
                   onReturnToRoomMenu={handleReturnToRoomMenu}
+                  rulesOpen={rulesOpen}
+                  onCloseRules={() => setRulesOpen(false)}
+                  tradeOpen={tradeOpen}
+                  onCloseTrade={() => setTradeOpen(false)}
+                  onCanOpenTradeChange={setMonopolyCanOpenTrade}
                 />
 
                 {/* Floating Quick Reactions during Monopoly */}
@@ -502,20 +503,22 @@ function CoupleCamApp() {
                     </div>
                   </div>
                 )}
-
-                {/* Slide-over Live Chat Drawer inside Monopoly */}
-                {chatOpen && (
-                  <LiveChatPanel
-                    messages={chatMessages}
-                    localRole={role}
-                    onSendMessage={sendChatMessage}
-                    onSendReaction={sendQuickReaction}
-                    variant="drawer"
-                    onClose={() => setChatOpen(false)}
-                  />
-                )}
               </motion.div>
             </GameErrorBoundary>
+          )}
+
+          {/* Fluid Floating Chat Bubble (Active across Parcheesi & Monopoly without obscuring the board!) */}
+          {(screen === 'parcheesi' || screen === 'monopoly') && (
+            <FloatingChatBubble
+              messages={chatMessages}
+              localRole={role}
+              unreadCount={unreadChatCount}
+              chatOpen={chatOpen}
+              onToggleChat={() => setChatOpen(!chatOpen)}
+              onCloseChat={() => setChatOpen(false)}
+              onSendMessage={sendChatMessage}
+              onSendReaction={sendQuickReaction}
+            />
           )}
         </div>
       )}
