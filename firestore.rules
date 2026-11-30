@@ -295,6 +295,7 @@ service cloud.firestore {
         ]) &&
         v.keys().hasOnly([
           'sessionId',
+          'restartNonce',
           'offer',
           'answer',
           'hostCandidates',
@@ -304,6 +305,7 @@ service cloud.firestore {
         v.sessionId.size() >= 1 &&
         v.sessionId.size() <= 64 &&
         v.sessionId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        (!('restartNonce' in v) || (v.restartNonce is int && v.restartNonce >= 0 && v.restartNonce <= 1000)) &&
         isValidSdp(v.offer, 'offer') &&
         isValidSdp(v.answer, 'answer') &&
         v.hostCandidates is list &&

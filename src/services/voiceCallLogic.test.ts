@@ -1,20 +1,32 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  applyAudioSenderTuning,
   attachAudioOrRecvOnly,
+  AUDIO_MAX_BITRATE_BPS,
   buildVoiceIceServers,
   deriveVoiceConnectionStatus,
+  DISCONNECT_GRACE_MS,
   extractInboundAudioStats,
+  fetchMeteredTurnServers,
   generateVoiceSessionId,
+  ICE_CANDIDATE_POOL_SIZE,
+  ICE_RESTART_COOLDOWN_MS,
+  ICE_RESTART_MAX_ATTEMPTS,
   ICE_SERVERS,
   IceCandidateQueue,
+  IceRestartLimiter,
   NO_AUDIO_PACKETS_GRACE_MS,
+  parseMeteredTurnServers,
   parseRoomVoiceField,
   parseVoiceCandidate,
+  resolveVoiceIceServers,
   serializeVoiceCandidate,
+  tuneOpusSdp,
 } from './voiceCallLogic';
 
-test('ICE_SERVERS includes Google & Twilio STUN defaults and buildVoiceIceServers appends optional TURN credentials', () => {
+test('ICE_SERVERS includes Google & Twilio STUN defaults, pool size is 4, and buildVoiceIceServers appends optional TURN credentials', () => {
+  assert.equal(ICE_CANDIDATE_POOL_SIZE, 4);
   const urls = ICE_SERVERS.map((s) => s.urls);
   assert.deepEqual(urls, [
     'stun:stun.l.google.com:19302',
@@ -36,6 +48,134 @@ test('ICE_SERVERS includes Google & Twilio STUN defaults and buildVoiceIceServer
     username: 'duo-user',
     credential: 'duo-secret',
   });
+});
+
+test('parseMeteredTurnServers & resolveVoiceIceServers append Metered TURN/TURNS (port 443) and gracefully survive fetch failures/timeouts', async () => {
+  const meteredPayload = [
+    { urls: 'stun:stun.relay.metered.ca:80' },
+    {
+      urls: 'turn:global.relay.metered.ca:80',
+      username: 'u1',
+      credential: 'p1',
+    },
+    {
+      urls: 'turn:global.relay.metered.ca:443?transport=tcp',
+      username: 'u1',
+      credential: 'p1',
+    },
+    {
+      urls: 'turns:global.relay.metered.ca:443?transport=tcp',
+      username: 'u1',
+      credential: 'p1',
+    },
+    { urls: 'invalid-entry' },
+  ];
+
+  const parsed = parseMeteredTurnServers(meteredPayload);
+  assert.equal(parsed.length, 3);
+  assert.equal(parsed[2].urls, 'turns:global.relay.metered.ca:443?transport=tcp');
+
+  const okFetch = (async () => ({
+    ok: true,
+    json: async () => meteredPayload,
+  })) as unknown as typeof fetch;
+
+  const resolved = await resolveVoiceIceServers(
+    { VITE_METERED_API_URL: 'https://demo.metered.live/api/v1/turn/credentials?apiKey=test' },
+    okFetch,
+  );
+  // 3 default STUN + 3 Metered TURN/TURNS entries
+  assert.equal(resolved.length, 6);
+  assert.ok(
+    resolved.some(
+      (s) => s.urls === 'turns:global.relay.metered.ca:443?transport=tcp' && s.username === 'u1',
+    ),
+  );
+
+  // Network error falls back cleanly to STUN defaults without throwing
+  const failingFetch = (async () => {
+    throw new Error('offline');
+  }) as unknown as typeof fetch;
+  const fallback = await resolveVoiceIceServers(
+    { VITE_METERED_API_URL: 'https://demo.metered.live/api/v1/turn/credentials?apiKey=test' },
+    failingFetch,
+  );
+  assert.equal(fallback.length, 3);
+
+  // Timeout aborts cleanly and returns []
+  const slowFetch = (async (_url: string, init?: RequestInit) => {
+    await new Promise((_, reject) => {
+      init?.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+    });
+    return { ok: true, json: async () => [] };
+  }) as unknown as typeof fetch;
+  const timedOut = await fetchMeteredTurnServers('https://demo.metered.live/turn', 25, slowFetch);
+  assert.deepEqual(timedOut, []);
+});
+
+test('tuneOpusSdp enables useinbandfec=1 and usedtx=1 on existing or missing Opus fmtp lines idempotently', () => {
+  const sdpWithFmtp = [
+    'v=0',
+    'm=audio 9 UDP/TLS/RTP/SAVPF 111 0',
+    'a=rtpmap:111 opus/48000/2',
+    'a=fmtp:111 minptime=10;useinbandfec=0',
+    'a=rtpmap:0 PCMU/8000',
+  ].join('\r\n');
+
+  const tuned = tuneOpusSdp(sdpWithFmtp);
+  assert.ok(tuned.includes('a=fmtp:111 minptime=10;useinbandfec=1;usedtx=1'));
+  // Idempotent on second pass
+  assert.equal(tuneOpusSdp(tuned), tuned);
+
+  const sdpWithoutFmtp = [
+    'v=0',
+    'm=audio 9 UDP/TLS/RTP/SAVPF 111',
+    'a=rtpmap:111 opus/48000/2',
+    'a=sendrecv',
+  ].join('\r\n');
+  const tunedInserted = tuneOpusSdp(sdpWithoutFmtp);
+  assert.ok(tunedInserted.includes('a=rtpmap:111 opus/48000/2\r\na=fmtp:111 minptime=10;useinbandfec=1;usedtx=1\r\na=sendrecv'));
+});
+
+test('applyAudioSenderTuning caps audio sender maxBitrate to 28000 bps and falls back if networkPriority is unsupported', async () => {
+  assert.equal(AUDIO_MAX_BITRATE_BPS, 28000);
+
+  let appliedParams: RTCRtpSendParameters | null = null;
+  const modernPc = {
+    getSenders: () => [
+      {
+        track: { kind: 'audio' },
+        getParameters: () => ({ encodings: [{}] }),
+        setParameters: async (p: RTCRtpSendParameters) => {
+          appliedParams = p;
+        },
+      },
+    ],
+  } as unknown as RTCPeerConnection;
+
+  assert.equal(await applyAudioSenderTuning(modernPc), true);
+  assert.equal((appliedParams as unknown as { encodings: Array<{ maxBitrate?: number; networkPriority?: string }> }).encodings[0].maxBitrate, 28000);
+  assert.equal((appliedParams as unknown as { encodings: Array<{ maxBitrate?: number; networkPriority?: string }> }).encodings[0].networkPriority, 'high');
+
+  // Safari fallback: rejects networkPriority, succeeds with maxBitrate only
+  let safariApplied: RTCRtpSendParameters | null = null;
+  const safariPc = {
+    getSenders: () => [
+      {
+        track: { kind: 'audio' },
+        getParameters: () => ({ encodings: [{}] }),
+        setParameters: async (p: RTCRtpSendParameters) => {
+          if ('networkPriority' in (p.encodings?.[0] ?? {})) {
+            throw new TypeError('unsupported networkPriority');
+          }
+          safariApplied = p;
+        },
+      },
+    ],
+  } as unknown as RTCPeerConnection;
+
+  assert.equal(await applyAudioSenderTuning(safariPc), true);
+  assert.equal((safariApplied as unknown as { encodings: Array<{ maxBitrate?: number }> }).encodings[0].maxBitrate, 28000);
 });
 
 test('generateVoiceSessionId creates Firestore-safe IDs matching ^[a-zA-Z0-9_-]+$', () => {
@@ -66,12 +206,13 @@ test('serializeVoiceCandidate and parseVoiceCandidate round-trip safely and reje
   assert.equal(serializeVoiceCandidate({ candidate: '' }), null);
 });
 
-test('parseRoomVoiceField extracts rooms/{code}.voice cleanly and ignores missing/invalid shapes', () => {
+test('parseRoomVoiceField extracts rooms/{code}.voice including restartNonce cleanly and ignores missing/invalid shapes', () => {
   assert.equal(parseRoomVoiceField(null), null);
   assert.equal(parseRoomVoiceField({}), null);
 
   const parsed = parseRoomVoiceField({
     sessionId: 'v-123-abc',
+    restartNonce: 2,
     offer: { type: 'offer', sdp: 'v=0\r\nm=audio 9\r\n' },
     answer: { type: 'answer', sdp: 'v=0\r\nm=audio 9\r\n' },
     hostCandidates: ['{"candidate":"c1"}', 42],
@@ -79,27 +220,84 @@ test('parseRoomVoiceField extracts rooms/{code}.voice cleanly and ignores missin
   });
   assert.deepEqual(parsed, {
     sessionId: 'v-123-abc',
+    restartNonce: 2,
     offer: { type: 'offer', sdp: 'v=0\r\nm=audio 9\r\n' },
     answer: { type: 'answer', sdp: 'v=0\r\nm=audio 9\r\n' },
     hostCandidates: ['{"candidate":"c1"}'],
     guestCandidates: ['{"candidate":"c2"}'],
   });
+
+  // Legacy voice docs without restartNonce default cleanly to 0
+  const legacy = parseRoomVoiceField({
+    sessionId: 'v-legacy-1',
+    offer: null,
+    answer: null,
+    hostCandidates: [],
+    guestCandidates: [],
+  });
+  assert.equal(legacy?.restartNonce, 0);
 });
 
-test('extractInboundAudioStats sums inbound-rtp audio stats and ignores non-audio reports', () => {
-  const report = new Map<string, unknown>([
+test('extractInboundAudioStats sums inbound-rtp audio stats and detects TURN relay candidate pairs', () => {
+  const directReport = new Map<string, unknown>([
     ['s1', { type: 'outbound-rtp', kind: 'audio', bytesReceived: 9999 }],
     ['s2', { type: 'inbound-rtp', kind: 'video', bytesReceived: 8888, packetsReceived: 50 }],
     ['s3', { type: 'inbound-rtp', kind: 'audio', bytesReceived: 4096, packetsReceived: 42, audioLevel: 0.14 }],
+    ['lc1', { id: 'lc1', type: 'local-candidate', candidateType: 'srflx' }],
+    ['rc1', { id: 'rc1', type: 'remote-candidate', candidateType: 'host' }],
+    ['cp1', { id: 'cp1', type: 'candidate-pair', state: 'succeeded', nominated: true, localCandidateId: 'lc1', remoteCandidateId: 'rc1' }],
   ]);
 
-  const stats = extractInboundAudioStats(report);
-  assert.equal(stats.bytesReceived, 4096);
-  assert.equal(stats.packetsReceived, 42);
-  assert.equal(stats.audioLevel, 0.14);
+  const directStats = extractInboundAudioStats(directReport);
+  assert.equal(directStats.bytesReceived, 4096);
+  assert.equal(directStats.packetsReceived, 42);
+  assert.equal(directStats.audioLevel, 0.14);
+  assert.equal(directStats.isRelay, false);
+
+  const relayReport = new Map<string, unknown>([
+    ['s3', { type: 'inbound-rtp', kind: 'audio', bytesReceived: 8192, packetsReceived: 90, audioLevel: 0.2 }],
+    ['lc2', { id: 'lc2', type: 'local-candidate', candidateType: 'relay' }],
+    ['rc2', { id: 'rc2', type: 'remote-candidate', candidateType: 'srflx' }],
+    ['t1', { id: 't1', type: 'transport', selectedCandidatePairId: 'cp2' }],
+    ['cp2', { id: 'cp2', type: 'candidate-pair', state: 'succeeded', nominated: true, localCandidateId: 'lc2', remoteCandidateId: 'rc2' }],
+  ]);
+
+  const relayStats = extractInboundAudioStats(relayReport);
+  assert.equal(relayStats.isRelay, true);
+  assert.equal(relayStats.bytesReceived, 8192);
 });
 
-test('deriveVoiceConnectionStatus classifies all 6 diagnostic voice stages accurately', () => {
+test('IceRestartLimiter enforces max 1 restart per 6s up to 4 attempts and resets on reconnect', () => {
+  assert.equal(ICE_RESTART_COOLDOWN_MS, 6000);
+  assert.equal(ICE_RESTART_MAX_ATTEMPTS, 4);
+
+  const limiter = new IceRestartLimiter();
+  assert.equal(limiter.canAttempt(10_000), true);
+  assert.equal(limiter.recordAttempt(10_000), 1);
+
+  // Blocked within 6000ms cooldown
+  assert.equal(limiter.canAttempt(12_000), false);
+  assert.equal(limiter.msUntilNextAllowed(12_000), 4000);
+
+  // Allowed once 6000ms elapses
+  assert.equal(limiter.canAttempt(16_000), true);
+  assert.equal(limiter.recordAttempt(16_000), 2);
+  assert.equal(limiter.recordAttempt(22_000), 3);
+  assert.equal(limiter.recordAttempt(28_000), 4);
+
+  // Exhausted after 4 attempts even after cooldown
+  assert.equal(limiter.isExhausted(), true);
+  assert.equal(limiter.canAttempt(100_000), false);
+
+  // Reset restores full allowance
+  limiter.reset();
+  assert.equal(limiter.isExhausted(), false);
+  assert.equal(limiter.canAttempt(100_000), true);
+});
+
+test('deriveVoiceConnectionStatus classifies direct live, 4G relay, 2500ms disconnect grace, reconnecting, and blocked-failed accurately', () => {
+  assert.equal(DISCONNECT_GRACE_MS, 2500);
+
   // 1. Not in Duo room -> idle
   assert.equal(
     deriveVoiceConnectionStatus({
@@ -164,7 +362,7 @@ test('deriveVoiceConnectionStatus classifies all 6 diagnostic voice stages accur
     'connecting-ice',
   );
 
-  // 5. ICE connected & inbound bytes increasing -> voice-live
+  // 5a. ICE connected & inbound bytes increasing (direct P2P) -> voice-live
   assert.equal(
     deriveVoiceConnectionStatus({
       inDuoRoom: true,
@@ -176,11 +374,64 @@ test('deriveVoiceConnectionStatus classifies all 6 diagnostic voice stages accur
       hasEverReceivedAudio: true,
       connectedSinceMs: 1000,
       nowMs: 3500,
+      isRelay: false,
     }),
     'voice-live',
   );
 
-  // 6a. ICE connected with 0 bytes past grace window -> blocked-failed
+  // 5b. ICE connected & inbound bytes increasing over TURN relay -> voice-live-relay
+  assert.equal(
+    deriveVoiceConnectionStatus({
+      inDuoRoom: true,
+      bothPlayersPresent: true,
+      hasRemoteDescription: true,
+      iceState: 'connected',
+      bytesReceived: 3600,
+      prevBytesReceived: 2400,
+      hasEverReceivedAudio: true,
+      connectedSinceMs: 1000,
+      nowMs: 5000,
+      isRelay: true,
+    }),
+    'voice-live-relay',
+  );
+
+  // 6a. Transient 4G micro-blip (< 2500ms disconnected) -> reconnecting (NOT blocked-failed!)
+  assert.equal(
+    deriveVoiceConnectionStatus({
+      inDuoRoom: true,
+      bothPlayersPresent: true,
+      hasRemoteDescription: true,
+      iceState: 'disconnected',
+      bytesReceived: 2400,
+      prevBytesReceived: 2400,
+      hasEverReceivedAudio: true,
+      connectedSinceMs: null,
+      disconnectedSinceMs: 4000,
+      nowMs: 5500,
+    }),
+    'reconnecting',
+  );
+
+  // 6b. Active silent ICE restart while failed -> reconnecting
+  assert.equal(
+    deriveVoiceConnectionStatus({
+      inDuoRoom: true,
+      bothPlayersPresent: true,
+      hasRemoteDescription: true,
+      iceState: 'failed',
+      bytesReceived: 2400,
+      prevBytesReceived: 2400,
+      hasEverReceivedAudio: true,
+      connectedSinceMs: null,
+      isReconnecting: true,
+      restartExhausted: false,
+      nowMs: 7000,
+    }),
+    'reconnecting',
+  );
+
+  // 7a. ICE connected with 0 bytes past grace window -> blocked-failed
   assert.equal(
     deriveVoiceConnectionStatus({
       inDuoRoom: true,
@@ -196,21 +447,7 @@ test('deriveVoiceConnectionStatus classifies all 6 diagnostic voice stages accur
     'blocked-failed',
   );
 
-  // 6b. ICE failed or disconnected -> blocked-failed
-  assert.equal(
-    deriveVoiceConnectionStatus({
-      inDuoRoom: true,
-      bothPlayersPresent: true,
-      hasRemoteDescription: true,
-      iceState: 'failed',
-      bytesReceived: 2400,
-      prevBytesReceived: 2400,
-      hasEverReceivedAudio: true,
-      connectedSinceMs: 1000,
-      nowMs: 5000,
-    }),
-    'blocked-failed',
-  );
+  // 7b. ICE disconnected past 2500ms grace with restarts exhausted -> blocked-failed
   assert.equal(
     deriveVoiceConnectionStatus({
       inDuoRoom: true,
@@ -220,7 +457,9 @@ test('deriveVoiceConnectionStatus classifies all 6 diagnostic voice stages accur
       bytesReceived: 2400,
       prevBytesReceived: 2400,
       hasEverReceivedAudio: true,
-      connectedSinceMs: 1000,
+      connectedSinceMs: null,
+      disconnectedSinceMs: 1000,
+      restartExhausted: true,
       nowMs: 5000,
     }),
     'blocked-failed',
@@ -246,7 +485,7 @@ test('IceCandidateQueue buffers candidates until remoteDescription is ready and 
   assert.deepEqual(applied, ['cand-1', 'cand-2', 'cand-3']);
 });
 
-test('attachAudioOrRecvOnly attaches enabled local audio track OR falls back to recvonly transceiver when mic denied', () => {
+test('attachAudioOrRecvOnly attaches live enabled local audio track OR falls back to recvonly transceiver when mic denied or ended', () => {
   const addedTracks: Array<{ id: string; enabled: boolean }> = [];
   const transceivers: Array<{ kind: string; direction?: RTCRtpTransceiverDirection }> = [];
 
@@ -259,18 +498,27 @@ test('attachAudioOrRecvOnly attaches enabled local audio track OR falls back to 
     },
   } as unknown as RTCPeerConnection;
 
-  const track = { id: 'mic-1', kind: 'audio', enabled: false };
-  const stream = { getAudioTracks: () => [track] } as unknown as MediaStream;
+  const liveTrack = { id: 'mic-1', kind: 'audio', enabled: false, readyState: 'live' };
+  const liveStream = { getAudioTracks: () => [liveTrack] } as unknown as MediaStream;
 
-  // Unmuted mic -> track.enabled forced to true and added via addTrack
-  const attached = attachAudioOrRecvOnly(mockPc, stream, false);
+  // Unmuted live mic -> track.enabled forced to true and added via addTrack
+  const attached = attachAudioOrRecvOnly(mockPc, liveStream, false);
   assert.equal(attached, true);
-  assert.equal(track.enabled, true);
+  assert.equal(liveTrack.enabled, true);
   assert.equal(addedTracks.length, 1);
   assert.equal(transceivers.length, 0);
 
+  // Ended track (e.g. mobile OS killed mic in background) -> falls back to recvonly
+  const endedTrack = { id: 'mic-ended', kind: 'audio', enabled: true, readyState: 'ended' };
+  const endedStream = { getAudioTracks: () => [endedTrack] } as unknown as MediaStream;
+  const fallbackEnded = attachAudioOrRecvOnly(mockPc, endedStream, false);
+  assert.equal(fallbackEnded, false);
+
   // Mic denied (null stream) -> adds recvonly audio transceiver
-  const fallback = attachAudioOrRecvOnly(mockPc, null, false);
-  assert.equal(fallback, false);
-  assert.deepEqual(transceivers, [{ kind: 'audio', direction: 'recvonly' }]);
+  const fallbackNull = attachAudioOrRecvOnly(mockPc, null, false);
+  assert.equal(fallbackNull, false);
+  assert.deepEqual(transceivers, [
+    { kind: 'audio', direction: 'recvonly' },
+    { kind: 'audio', direction: 'recvonly' },
+  ]);
 });

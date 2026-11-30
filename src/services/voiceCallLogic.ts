@@ -2,8 +2,9 @@ import type { RoomVoiceSignaling, VoiceConnectionStatus } from '../types/duoplay
 
 /**
  * Default public STUN servers (Google + Twilio) for direct P2P voice NAT traversal.
- * Optional TURN credentials from VITE_TURN_URL / VITE_TURN_USERNAME / VITE_TURN_CREDENTIAL
- * are appended automatically by `buildVoiceIceServers()` for restrictive 4G/5G/corporate NATs.
+ * Dynamic Metered TURN credentials (`VITE_METERED_API_URL`) and optional static TURN
+ * credentials (`VITE_TURN_URL` / `VITE_TURN_USERNAME` / `VITE_TURN_CREDENTIAL`)
+ * are appended automatically by `resolveVoiceIceServers()` for restrictive 4G/5G/carrier NATs.
  */
 export const ICE_SERVERS: readonly RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
@@ -11,7 +12,16 @@ export const ICE_SERVERS: readonly RTCIceServer[] = [
   { urls: 'stun:global.stun.twilio.com:3478' },
 ];
 
+export const ICE_CANDIDATE_POOL_SIZE = 4;
+export const METERED_FETCH_TIMEOUT_MS = 4000;
+export const DISCONNECT_GRACE_MS = 2500;
+export const ICE_RESTART_COOLDOWN_MS = 6000;
+export const ICE_RESTART_MAX_ATTEMPTS = 4;
+export const AUDIO_MAX_BITRATE_BPS = 28000;
+export const NO_AUDIO_PACKETS_GRACE_MS = 6000;
+
 export interface TurnEnvSource {
+  VITE_METERED_API_URL?: string;
   VITE_TURN_URL?: string;
   VITE_TURN_USERNAME?: string;
   VITE_TURN_CREDENTIAL?: string;
@@ -19,15 +29,20 @@ export interface TurnEnvSource {
   VITE_TURN_PASS?: string;
 }
 
+function readTurnEnv(envOverride?: TurnEnvSource): TurnEnvSource {
+  return (
+    envOverride ??
+    ((import.meta as unknown as { env?: TurnEnvSource }).env ?? {})
+  );
+}
+
 /**
- * Returns the full RTCIceServer array combining `ICE_SERVERS` with an optional TURN relay
+ * Returns the synchronous RTCIceServer array combining `ICE_SERVERS` with an optional static TURN relay
  * configured via Vite environment variables (Cloudflare Pages / `.env`).
  */
 export function buildVoiceIceServers(envOverride?: TurnEnvSource): RTCIceServer[] {
   const servers: RTCIceServer[] = ICE_SERVERS.map((server) => ({ ...server }));
-  const env: TurnEnvSource =
-    envOverride ??
-    ((import.meta as unknown as { env?: TurnEnvSource }).env ?? {});
+  const env = readTurnEnv(envOverride);
 
   const turnUrl = typeof env.VITE_TURN_URL === 'string' ? env.VITE_TURN_URL.trim() : '';
   if (turnUrl) {
@@ -47,6 +62,243 @@ export function buildVoiceIceServers(envOverride?: TurnEnvSource): RTCIceServer[
   }
 
   return servers;
+}
+
+/**
+ * Validates and extracts `turn:` / `turns:` relay entries (including port 443)
+ * returned by a Metered TURN credentials endpoint.
+ */
+export function parseMeteredTurnServers(payload: unknown): RTCIceServer[] {
+  if (!Array.isArray(payload)) return [];
+  const results: RTCIceServer[] = [];
+
+  for (const raw of payload) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) continue;
+    const item = raw as Record<string, unknown>;
+    const rawUrls = item.urls;
+
+    let validUrls: string[] = [];
+    if (typeof rawUrls === 'string') {
+      const trimmed = rawUrls.trim();
+      if (/^turns?:/i.test(trimmed)) {
+        validUrls = [trimmed];
+      }
+    } else if (Array.isArray(rawUrls)) {
+      validUrls = rawUrls
+        .filter((u): u is string => typeof u === 'string')
+        .map((u) => u.trim())
+        .filter((u) => /^turns?:/i.test(u));
+    }
+
+    if (validUrls.length === 0) continue;
+
+    const entry: RTCIceServer = {
+      urls: validUrls.length === 1 ? validUrls[0] : validUrls,
+    };
+    if (typeof item.username === 'string' && item.username.trim().length > 0) {
+      entry.username = item.username.trim();
+    }
+    if (typeof item.credential === 'string' && item.credential.trim().length > 0) {
+      entry.credential = item.credential.trim();
+    }
+    results.push(entry);
+  }
+
+  return results;
+}
+
+/**
+ * Fetches dynamic TURN/TURNS credentials (including port 443 for 4G/5G carrier firewalls)
+ * from `VITE_METERED_API_URL` with a strict 4000ms AbortController timeout.
+ * Never throws: returns `[]` on timeout, network error, or invalid payload.
+ */
+export async function fetchMeteredTurnServers(
+  apiUrl: string,
+  timeoutMs = METERED_FETCH_TIMEOUT_MS,
+  fetchFn: typeof fetch | undefined = typeof globalThis.fetch === 'function'
+    ? globalThis.fetch.bind(globalThis)
+    : undefined,
+): Promise<RTCIceServer[]> {
+  const cleanUrl = apiUrl.trim();
+  if (!cleanUrl || !fetchFn) return [];
+
+  const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer =
+    controller && timeoutMs > 0
+      ? setTimeout(() => {
+          controller.abort();
+        }, timeoutMs)
+      : null;
+
+  try {
+    const response = await fetchFn(cleanUrl, {
+      method: 'GET',
+      signal: controller?.signal,
+    });
+    if (!response.ok) return [];
+    const data: unknown = await response.json();
+    return parseMeteredTurnServers(data);
+  } catch {
+    return [];
+  } finally {
+    if (timer !== null) clearTimeout(timer);
+  }
+}
+
+/**
+ * Resolves the complete RTCIceServer list before creating `RTCPeerConnection`:
+ * - Always includes Google + Twilio STUN defaults and any static `VITE_TURN_*` fallback.
+ * - When `VITE_METERED_API_URL` is configured, fetches dynamic TURN/TURNS credentials
+ *   within a 4000ms timeout and appends all unique `turn:` / `turns:` entries.
+ */
+export async function resolveVoiceIceServers(
+  envOverride?: TurnEnvSource,
+  fetchFn?: typeof fetch,
+): Promise<RTCIceServer[]> {
+  const baseServers = buildVoiceIceServers(envOverride);
+  const env = readTurnEnv(envOverride);
+  const meteredUrl =
+    typeof env.VITE_METERED_API_URL === 'string' ? env.VITE_METERED_API_URL.trim() : '';
+
+  if (!meteredUrl) {
+    return baseServers;
+  }
+
+  const dynamicTurnServers = await fetchMeteredTurnServers(
+    meteredUrl,
+    METERED_FETCH_TIMEOUT_MS,
+    fetchFn,
+  );
+  if (dynamicTurnServers.length === 0) {
+    return baseServers;
+  }
+
+  const seenKeys = new Set<string>(
+    baseServers.map((s) => `${JSON.stringify(s.urls)}|${s.username ?? ''}`),
+  );
+  const merged: RTCIceServer[] = [...baseServers];
+  for (const srv of dynamicTurnServers) {
+    const key = `${JSON.stringify(srv.urls)}|${srv.username ?? ''}`;
+    if (!seenKeys.has(key)) {
+      seenKeys.add(key);
+      merged.push(srv);
+    }
+  }
+  return merged;
+}
+
+/**
+ * Munges the Opus `a=fmtp` line in an SDP offer/answer to enable:
+ * - Forward Error Correction (`useinbandfec=1`) for 4G/5G packet loss resilience
+ * - Discontinuous Transmission (`usedtx=1`) to save mobile bandwidth during silence
+ *
+ * Pure, idempotent, preserves CRLF/LF line endings, and leaves non-Opus SDPs untouched.
+ */
+export function tuneOpusSdp(sdp: string): string {
+  if (!sdp || typeof sdp !== 'string') return sdp;
+
+  const lineEnding = sdp.includes('\r\n') ? '\r\n' : '\n';
+  const lines = sdp.split(/\r?\n/);
+
+  // Locate Opus payload type (e.g. `a=rtpmap:111 opus/48000/2`)
+  let opusPt: string | null = null;
+  let opusRtpmapIdx = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = /^a=rtpmap:(\d+)\s+opus\/48000/i.exec(lines[i]);
+    if (match) {
+      opusPt = match[1];
+      opusRtpmapIdx = i;
+      break;
+    }
+  }
+
+  if (!opusPt || opusRtpmapIdx === -1) {
+    return sdp;
+  }
+
+  const fmtpPrefix = `a=fmtp:${opusPt} `;
+  let fmtpIdx = -1;
+  for (let i = 0; i < lines.length; i += 1) {
+    if (lines[i].startsWith(fmtpPrefix)) {
+      fmtpIdx = i;
+      break;
+    }
+  }
+
+  const ensureParam = (paramStr: string, key: string, value: string): string => {
+    const regex = new RegExp(`(^|;\\s*)${key}=[^;\\s]+`, 'i');
+    if (regex.test(paramStr)) {
+      return paramStr.replace(regex, `$1${key}=${value}`);
+    }
+    const clean = paramStr.trim().replace(/;+$/, '');
+    return clean.length > 0 ? `${clean};${key}=${value}` : `${key}=${value}`;
+  };
+
+  if (fmtpIdx !== -1) {
+    let params = lines[fmtpIdx].slice(fmtpPrefix.length);
+    params = ensureParam(params, 'useinbandfec', '1');
+    params = ensureParam(params, 'usedtx', '1');
+    lines[fmtpIdx] = `${fmtpPrefix}${params}`;
+  } else {
+    lines.splice(opusRtpmapIdx + 1, 0, `${fmtpPrefix}minptime=10;useinbandfec=1;usedtx=1`);
+  }
+
+  return lines.join(lineEnding);
+}
+
+interface ExtendedAudioEncoding extends RTCRtpEncodingParameters {
+  networkPriority?: 'very-low' | 'low' | 'medium' | 'high';
+}
+
+/**
+ * Caps outgoing audio sender `maxBitrate` to 28kbps (`28000` bps) and requests
+ * `networkPriority: 'high'` where supported so voice remains crisp on congested 4G/5G links.
+ * Safe no-op on browsers that restrict `setParameters`.
+ */
+export async function applyAudioSenderTuning(
+  pc: RTCPeerConnection | null | undefined,
+  maxBitrate = AUDIO_MAX_BITRATE_BPS,
+): Promise<boolean> {
+  if (!pc || typeof pc.getSenders !== 'function') return false;
+  let tunedAny = false;
+
+  for (const sender of pc.getSenders()) {
+    if (!sender || sender.track?.kind !== 'audio') continue;
+    if (typeof sender.getParameters !== 'function' || typeof sender.setParameters !== 'function') {
+      continue;
+    }
+    try {
+      const params = sender.getParameters();
+      const encodings: ExtendedAudioEncoding[] =
+        Array.isArray(params.encodings) && params.encodings.length > 0
+          ? params.encodings.map((enc) => ({ ...enc }))
+          : [{}];
+
+      encodings[0] = {
+        ...encodings[0],
+        maxBitrate,
+        networkPriority: 'high',
+      };
+
+      try {
+        await sender.setParameters({ ...params, encodings });
+        tunedAny = true;
+      } catch {
+        // Fallback without `networkPriority` on Safari/browsers that reject unknown encoding keys
+        const fallbackEncodings: RTCRtpEncodingParameters[] = encodings.map((enc) => {
+          const copy = { ...enc };
+          delete copy.networkPriority;
+          return copy;
+        });
+        await sender.setParameters({ ...params, encodings: fallbackEncodings });
+        tunedAny = true;
+      }
+    } catch {
+      // Ignore browser-specific setParameters errors
+    }
+  }
+
+  return tunedAny;
 }
 
 /**
@@ -130,6 +382,13 @@ export function parseRoomVoiceField(raw: unknown): RoomVoiceSignaling | null {
     return null;
   }
 
+  const restartNonce =
+    typeof rec.restartNonce === 'number' &&
+    Number.isInteger(rec.restartNonce) &&
+    rec.restartNonce >= 0
+      ? rec.restartNonce
+      : 0;
+
   const rawOffer = rec.offer as Record<string, unknown> | null | undefined;
   const offer =
     rawOffer &&
@@ -159,6 +418,7 @@ export function parseRoomVoiceField(raw: unknown): RoomVoiceSignaling | null {
 
   return {
     sessionId: rec.sessionId,
+    restartNonce,
     offer,
     answer,
     hostCandidates,
@@ -170,19 +430,29 @@ export interface InboundAudioStats {
   bytesReceived: number;
   packetsReceived: number;
   audioLevel: number;
+  isRelay: boolean;
 }
 
 interface RawStatEntry {
+  id?: string;
   type?: string;
   kind?: string;
   mediaType?: string;
   bytesReceived?: number;
   packetsReceived?: number;
   audioLevel?: number;
+  selectedCandidatePairId?: string;
+  state?: string;
+  nominated?: boolean;
+  selected?: boolean;
+  localCandidateId?: string;
+  remoteCandidateId?: string;
+  candidateType?: string;
 }
 
 /**
- * Extracts inbound audio RTP metrics from `RTCPeerConnection.getStats()`.
+ * Extracts inbound audio RTP metrics AND active TURN `relay` candidate pair detection
+ * from `RTCPeerConnection.getStats()`.
  */
 export function extractInboundAudioStats(
   report: Iterable<unknown> | Map<string, unknown> | null | undefined,
@@ -190,9 +460,10 @@ export function extractInboundAudioStats(
   let bytesReceived = 0;
   let packetsReceived = 0;
   let audioLevel = 0;
+  let isRelay = false;
 
   if (!report) {
-    return { bytesReceived, packetsReceived, audioLevel };
+    return { bytesReceived, packetsReceived, audioLevel, isRelay };
   }
 
   const values: Iterable<unknown> =
@@ -200,10 +471,15 @@ export function extractInboundAudioStats(
       ? (report as Map<string, unknown>).values()
       : report;
 
+  const candidateTypes = new Map<string, string>();
+  const candidatePairs: RawStatEntry[] = [];
+  const selectedPairIds = new Set<string>();
+
   for (const item of values) {
     if (!item || typeof item !== 'object') continue;
     const stat = item as RawStatEntry;
     const mediaKind = stat.kind ?? stat.mediaType;
+
     if (stat.type === 'inbound-rtp' && mediaKind === 'audio') {
       if (typeof stat.bytesReceived === 'number' && Number.isFinite(stat.bytesReceived)) {
         bytesReceived += Math.max(0, stat.bytesReceived);
@@ -214,13 +490,84 @@ export function extractInboundAudioStats(
       if (typeof stat.audioLevel === 'number' && Number.isFinite(stat.audioLevel)) {
         audioLevel = Math.max(audioLevel, stat.audioLevel);
       }
+    } else if (
+      (stat.type === 'local-candidate' || stat.type === 'remote-candidate') &&
+      typeof stat.id === 'string' &&
+      typeof stat.candidateType === 'string'
+    ) {
+      candidateTypes.set(stat.id, stat.candidateType);
+    } else if (stat.type === 'transport' && typeof stat.selectedCandidatePairId === 'string') {
+      selectedPairIds.add(stat.selectedCandidatePairId);
+    } else if (stat.type === 'candidate-pair') {
+      candidatePairs.push(stat);
     }
   }
 
-  return { bytesReceived, packetsReceived, audioLevel };
+  // Determine whether the active succeeded/selected candidate pair uses a TURN relay
+  const activePair =
+    candidatePairs.find((p) => typeof p.id === 'string' && selectedPairIds.has(p.id)) ??
+    candidatePairs.find((p) => p.state === 'succeeded' && (p.nominated || p.selected)) ??
+    candidatePairs.find((p) => p.state === 'succeeded');
+
+  if (activePair) {
+    const localType = activePair.localCandidateId
+      ? candidateTypes.get(activePair.localCandidateId)
+      : undefined;
+    const remoteType = activePair.remoteCandidateId
+      ? candidateTypes.get(activePair.remoteCandidateId)
+      : undefined;
+    if (localType === 'relay' || remoteType === 'relay') {
+      isRelay = true;
+    }
+  }
+
+  return { bytesReceived, packetsReceived, audioLevel, isRelay };
 }
 
-export const NO_AUDIO_PACKETS_GRACE_MS = 6000;
+/**
+ * Rate-limiter for automatic silent ICE restarts:
+ * - At most 1 attempt every `cooldownMs` (default 6000ms)
+ * - At most `maxAttempts` (default 4) automatic attempts before requiring manual Retry
+ * - Resets cleanly whenever ICE reconnects (`connected` / `completed`) or user taps Retry
+ */
+export class IceRestartLimiter {
+  private attempts = 0;
+  private lastAttemptMs: number | null = null;
+
+  public constructor(
+    private readonly cooldownMs = ICE_RESTART_COOLDOWN_MS,
+    private readonly maxAttempts = ICE_RESTART_MAX_ATTEMPTS,
+  ) {}
+
+  public getAttempts(): number {
+    return this.attempts;
+  }
+
+  public isExhausted(): boolean {
+    return this.attempts >= this.maxAttempts;
+  }
+
+  public msUntilNextAllowed(nowMs = Date.now()): number {
+    if (this.isExhausted()) return Number.POSITIVE_INFINITY;
+    if (this.lastAttemptMs === null) return 0;
+    return Math.max(0, this.cooldownMs - (nowMs - this.lastAttemptMs));
+  }
+
+  public canAttempt(nowMs = Date.now()): boolean {
+    return !this.isExhausted() && this.msUntilNextAllowed(nowMs) === 0;
+  }
+
+  public recordAttempt(nowMs = Date.now()): number {
+    this.attempts += 1;
+    this.lastAttemptMs = nowMs;
+    return this.attempts;
+  }
+
+  public reset(): void {
+    this.attempts = 0;
+    this.lastAttemptMs = null;
+  }
+}
 
 export interface VoiceStatusInput {
   inDuoRoom: boolean;
@@ -232,6 +579,10 @@ export interface VoiceStatusInput {
   hasEverReceivedAudio: boolean;
   connectedSinceMs: number | null;
   nowMs: number;
+  isRelay?: boolean;
+  isReconnecting?: boolean;
+  disconnectedSinceMs?: number | null;
+  restartExhausted?: boolean;
 }
 
 /**
@@ -240,8 +591,10 @@ export interface VoiceStatusInput {
  * - 'waiting-partner': Host waiting in Room Menu for Guest to join
  * - 'negotiating': Waiting for Offer/Answer SDP exchange to complete
  * - 'connecting-ice': SDP negotiated; ICE checking/connecting or waiting for first inbound audio bytes
- * - 'voice-live': ICE connected AND `pc.getStats()` confirms inbound audio `bytesReceived` increasing
- * - 'blocked-failed': ICE failed/disconnected/closed OR connected with zero inbound packets past grace window
+ * - 'reconnecting': Transient 4G/5G disconnect (< 2500ms grace) OR active automatic silent ICE restart
+ * - 'voice-live': ICE connected AND `pc.getStats()` confirms inbound audio `bytesReceived` increasing (direct P2P)
+ * - 'voice-live-relay': ICE connected AND inbound audio confirmed over TURN relay (`candidateType === 'relay'`)
+ * - 'blocked-failed': ICE failed/closed/disconnected past grace window with restarts exhausted, or zero inbound packets past grace window
  */
 export function deriveVoiceConnectionStatus(input: VoiceStatusInput): VoiceConnectionStatus {
   if (!input.inDuoRoom) {
@@ -252,22 +605,10 @@ export function deriveVoiceConnectionStatus(input: VoiceStatusInput): VoiceConne
     return 'waiting-partner';
   }
 
-  if (
-    input.iceState === 'failed' ||
-    input.iceState === 'disconnected' ||
-    input.iceState === 'closed'
-  ) {
-    return 'blocked-failed';
-  }
-
-  if (!input.hasRemoteDescription) {
-    return 'negotiating';
-  }
-
   if (input.iceState === 'connected' || input.iceState === 'completed') {
     const bytesIncreased = input.bytesReceived > input.prevBytesReceived;
     if (bytesIncreased || (input.hasEverReceivedAudio && input.bytesReceived > 0)) {
-      return 'voice-live';
+      return input.isRelay ? 'voice-live-relay' : 'voice-live';
     }
     if (
       input.connectedSinceMs !== null &&
@@ -275,7 +616,31 @@ export function deriveVoiceConnectionStatus(input: VoiceStatusInput): VoiceConne
     ) {
       return 'blocked-failed';
     }
-    return 'connecting-ice';
+    return input.isReconnecting ? 'reconnecting' : 'connecting-ice';
+  }
+
+  if (input.isReconnecting && !input.restartExhausted) {
+    return 'reconnecting';
+  }
+
+  if (input.iceState === 'disconnected') {
+    if (
+      !input.restartExhausted &&
+      input.disconnectedSinceMs !== null &&
+      input.disconnectedSinceMs !== undefined &&
+      input.nowMs - input.disconnectedSinceMs < DISCONNECT_GRACE_MS
+    ) {
+      return 'reconnecting';
+    }
+    return 'blocked-failed';
+  }
+
+  if (input.iceState === 'failed' || input.iceState === 'closed') {
+    return 'blocked-failed';
+  }
+
+  if (!input.hasRemoteDescription) {
+    return 'negotiating';
   }
 
   // 'new' | 'checking' | 'idle' after SDP negotiation
@@ -336,15 +701,17 @@ export class IceCandidateQueue {
 }
 
 /**
- * Attaches local audio track(s) strictly BEFORE createOffer/createAnswer,
- * or adds a `recvonly` audio transceiver if the microphone was denied/unavailable.
+ * Attaches live local audio track(s) strictly BEFORE createOffer/createAnswer,
+ * or adds a `recvonly` audio transceiver if the microphone was denied/unavailable/ended.
  */
 export function attachAudioOrRecvOnly(
   pc: RTCPeerConnection,
   localStream: MediaStream | null,
   micMuted: boolean,
 ): boolean {
-  const audioTracks = localStream?.getAudioTracks() ?? [];
+  const audioTracks = (localStream?.getAudioTracks() ?? []).filter(
+    (track) => track.readyState !== 'ended',
+  );
   if (localStream && audioTracks.length > 0) {
     for (const track of audioTracks) {
       track.enabled = !micMuted;

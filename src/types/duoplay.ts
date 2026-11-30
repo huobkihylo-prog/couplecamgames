@@ -13,7 +13,9 @@ export type VoiceConnectionStatus =
   | 'waiting-partner'
   | 'negotiating'
   | 'connecting-ice'
+  | 'reconnecting'
   | 'voice-live'
+  | 'voice-live-relay'
   | 'blocked-failed';
 
 export interface RoomVoiceSdp {
@@ -23,6 +25,7 @@ export interface RoomVoiceSdp {
 
 export interface RoomVoiceSignaling {
   sessionId: string;
+  restartNonce: number;
   offer: { type: 'offer'; sdp: string } | null;
   answer: { type: 'answer'; sdp: string } | null;
   hostCandidates: string[];

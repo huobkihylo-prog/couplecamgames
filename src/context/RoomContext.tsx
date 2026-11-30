@@ -416,8 +416,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
    * 100% non-blocking: denying permission or having no mic still allows full room entry, Parcheesi, and chat!
    */
   const requestLocalAudio = useCallback(async (): Promise<MediaStream | null> => {
-    if (localStreamRef.current && localStreamRef.current.getAudioTracks().length > 0) {
-      localStreamRef.current.getAudioTracks().forEach((track) => {
+    const existingLiveTracks =
+      localStreamRef.current?.getAudioTracks().filter((track) => track.readyState === 'live') ?? [];
+    if (localStreamRef.current && existingLiveTracks.length > 0) {
+      existingLiveTracks.forEach((track) => {
         track.enabled = !micMutedRef.current;
       });
       setMicStatus('granted');
@@ -438,6 +440,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: {
+            channelCount: 1,
             echoCancellation: true,
             noiseSuppression: true,
             autoGainControl: true,
@@ -779,8 +782,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     // Unlock remote audio playback synchronously on Mic click (iOS Safari / mobile gesture)
     void unlockRemoteAudio();
 
-    if (!localStreamRef.current) {
-      // Clicking Mic when permission hasn't been granted yet attempts non-blocking audio request
+    const liveAudioTracks =
+      localStreamRef.current?.getAudioTracks().filter((track) => track.readyState === 'live') ?? [];
+    if (!localStreamRef.current || liveAudioTracks.length === 0) {
+      // Clicking Mic when permission hasn't been granted yet (or OS ended track in background) attempts non-blocking audio request
       void requestLocalAudio();
       setMicMuted(false);
       serviceRef.current?.syncMicMuted(false);
@@ -789,7 +794,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setMicMuted((prev) => {
       const next = !prev;
       // Mute button rule: ONLY toggle track.enabled (NEVER stop track or close RTCPeerConnection)
-      localStreamRef.current?.getAudioTracks().forEach((track) => {
+      liveAudioTracks.forEach((track) => {
         track.enabled = !next;
       });
       serviceRef.current?.syncMicMuted(next);

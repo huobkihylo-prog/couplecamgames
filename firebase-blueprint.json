@@ -51,7 +51,7 @@
         },
         "voice": {
           "type": ["object", "null"],
-          "description": "Dedicated audio-only WebRTC signaling object stored directly on rooms/{code} ({ sessionId, offer, answer, hostCandidates, guestCandidates })."
+          "description": "Dedicated audio-only WebRTC signaling object stored directly on rooms/{code} ({ sessionId, restartNonce, offer, answer, hostCandidates, guestCandidates })."
         },
         "offer": {
           "type": ["object", "null"],
