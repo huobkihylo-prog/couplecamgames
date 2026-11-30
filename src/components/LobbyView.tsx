@@ -220,7 +220,7 @@ export function LobbyView({
                     if (formError) setFormError(null);
                   }}
                   placeholder={t.welcomeNamePlaceholder}
-                  className="w-full min-h-[50px] px-3.5 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] text-[#1F242D] placeholder-[#6B7280] text-sm font-semibold focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all"
+                  className="w-full min-h-[50px] px-3.5 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] text-[#1F242D] placeholder-[#6B7280] text-[16px] font-semibold focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all touch-manipulation"
                 />
                 <p
                   data-testid="lobby-name-helper"

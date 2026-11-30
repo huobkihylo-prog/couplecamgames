@@ -8,6 +8,7 @@ import {
   clampChatHeadY,
   clampDragPoint,
   computeDrawerAnchor,
+  detectVirtualKeyboardOpen,
   getDefaultChatHeadPosition,
   getInwardDirection,
   getSnappedX,
@@ -69,4 +70,44 @@ test('computeDrawerAnchor keeps floating drawer inside viewport for both left & 
   assert.equal(leftAnchor.left, CHAT_HEAD_EDGE_MARGIN);
   assert.ok(leftAnchor.left + leftAnchor.width <= MOBILE_BOUNDS.viewportWidth - CHAT_HEAD_EDGE_MARGIN);
   assert.ok(leftAnchor.top >= 64);
+});
+
+test('detectVirtualKeyboardOpen ignores minor browser chrome changes and detects keyboard open', () => {
+  assert.equal(detectVirtualKeyboardOpen(844, 844), false);
+  assert.equal(detectVirtualKeyboardOpen(844, 790), false); // 54px browser toolbar delta
+  assert.equal(detectVirtualKeyboardOpen(844, 480), true); // 364px iOS keyboard open
+});
+
+test('computeDrawerAnchor docks chat drawer cleanly above mobile virtual keyboard via visualViewport', () => {
+  const pos = getDefaultChatHeadPosition(MOBILE_BOUNDS);
+  const anchor = computeDrawerAnchor(
+    pos,
+    {
+      ...MOBILE_BOUNDS,
+      visualViewportHeight: 460,
+      visualViewportOffsetTop: 24,
+    },
+    340,
+    410,
+  );
+  // Drawer stays strictly inside [offsetTop + 8, offsetTop + visualViewportHeight - 8]
+  assert.ok(anchor.top >= 32);
+  assert.ok(anchor.top + anchor.height <= 24 + 460 - 8);
+  assert.equal(anchor.height, 410);
+  assert.equal(anchor.top + anchor.height, 24 + 460 - 8);
+
+  // Tight landscape mobile keyboard shrinks height safely without overflowing
+  const tightAnchor = computeDrawerAnchor(
+    pos,
+    {
+      viewportWidth: 667,
+      viewportHeight: 375,
+      visualViewportHeight: 220,
+      visualViewportOffsetTop: 0,
+    },
+    340,
+    410,
+  );
+  assert.equal(tightAnchor.top, 8);
+  assert.equal(tightAnchor.height, 204);
 });

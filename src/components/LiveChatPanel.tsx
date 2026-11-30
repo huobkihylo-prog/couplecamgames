@@ -69,6 +69,10 @@ export function LiveChatPanel({
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const blurResetTimerRef = useRef<number | null>(null);
+  const [drawerViewport, setDrawerViewport] = useState<{ height: number; offsetTop: number } | null>(
+    null,
+  );
 
   useEffect(() => {
     const el = scrollRef.current;
@@ -76,6 +80,65 @@ export function LiveChatPanel({
       el.scrollTop = el.scrollHeight;
     }
   }, [messages.length]);
+
+  useEffect(() => {
+    if (variant !== 'drawer' || typeof window === 'undefined') return;
+    const syncViewport = () => {
+      const vv = window.visualViewport;
+      if (vv) {
+        setDrawerViewport({
+          height: Math.round(vv.height),
+          offsetTop: Math.max(0, Math.round(vv.offsetTop)),
+        });
+      } else {
+        setDrawerViewport({ height: window.innerHeight, offsetTop: 0 });
+      }
+    };
+    syncViewport();
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', syncViewport);
+    vv?.addEventListener('scroll', syncViewport);
+    window.addEventListener('resize', syncViewport);
+    return () => {
+      vv?.removeEventListener('resize', syncViewport);
+      vv?.removeEventListener('scroll', syncViewport);
+      window.removeEventListener('resize', syncViewport);
+    };
+  }, [variant]);
+
+  useEffect(() => {
+    return () => {
+      if (blurResetTimerRef.current !== null) {
+        window.clearTimeout(blurResetTimerRef.current);
+      }
+    };
+  }, []);
+
+  const handleInputFocus = () => {
+    const el = scrollRef.current;
+    if (el) {
+      window.requestAnimationFrame(() => {
+        el.scrollTop = el.scrollHeight;
+      });
+    }
+  };
+
+  const handleInputBlur = () => {
+    if (typeof window === 'undefined') return;
+    const resetViewportScroll = () => {
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
+    };
+    resetViewportScroll();
+    if (blurResetTimerRef.current !== null) {
+      window.clearTimeout(blurResetTimerRef.current);
+    }
+    blurResetTimerRef.current = window.setTimeout(() => {
+      resetViewportScroll();
+      blurResetTimerRef.current = null;
+    }, 80);
+  };
 
   const soundboardLabels = useMemo<Record<SoundboardItemId, string>>(
     () => ({
@@ -158,7 +221,7 @@ export function LiveChatPanel({
               aria-pressed={reactionSfxMuted}
               title={reactionSfxMuted ? t.reactionSfxUnmuteAria : t.reactionSfxMuteAria}
               aria-label={reactionSfxMuted ? t.reactionSfxUnmuteAria : t.reactionSfxMuteAria}
-              className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer ${
+              className={`w-7 h-7 rounded-full border flex items-center justify-center transition-colors cursor-pointer touch-manipulation ${
                 reactionSfxMuted
                   ? 'bg-[#FEE2E2] border-[#FECACA] text-[#DC2626]'
                   : 'bg-[#FAF7F2] hover:bg-[#FFE8E2] border-[#EAE4DC] text-[#1F242D]'
@@ -178,7 +241,7 @@ export function LiveChatPanel({
               data-testid="close-chat-drawer"
               onClick={onClose}
               aria-label={t.chatCloseAria}
-              className="w-7 h-7 rounded-full bg-[#FAF7F2] hover:bg-[#F1ECE3] border border-[#EAE4DC] text-[#6B7280] flex items-center justify-center transition-colors cursor-pointer"
+              className="w-7 h-7 rounded-full bg-[#FAF7F2] hover:bg-[#F1ECE3] border border-[#EAE4DC] text-[#6B7280] flex items-center justify-center transition-colors cursor-pointer touch-manipulation"
             >
               <X className="w-4 h-4" />
             </button>
@@ -189,7 +252,7 @@ export function LiveChatPanel({
       {/* 1-Tap Floating Reaction Trail Strip (😂 🔥 ❤️ 😭 😈 👏) */}
       <div
         data-testid="reaction-trail-strip"
-        className="shrink-0 px-2.5 py-1.5 border-b border-[#EFE9E1] bg-[#FFFDF9]/80 flex items-center justify-between gap-1"
+        className="shrink-0 px-2.5 py-1.5 border-b border-[#EFE9E1] bg-[#FFFDF9]/80 flex items-center justify-between gap-1 touch-manipulation"
       >
         {TRAIL_REACTION_EMOJIS.map((emoji, idx) => (
           <button
@@ -199,7 +262,7 @@ export function LiveChatPanel({
             disabled={reactionCooldownActive}
             onClick={() => handleTrailTap(emoji)}
             aria-label={emoji}
-            className="flex-1 min-h-[30px] rounded-xl bg-[#FAF7F2] hover:bg-[#FFE8E2] disabled:opacity-45 active:scale-90 border border-[#EAE4DC] text-sm sm:text-base flex items-center justify-center transition-all cursor-pointer"
+            className="flex-1 min-h-[30px] rounded-xl bg-[#FAF7F2] hover:bg-[#FFE8E2] disabled:opacity-45 active:scale-90 border border-[#EAE4DC] text-sm sm:text-base flex items-center justify-center transition-all cursor-pointer touch-manipulation select-none"
           >
             {emoji}
           </button>
@@ -265,7 +328,7 @@ export function LiveChatPanel({
       {onSendRoomReaction && (
         <div
           data-testid="comedy-soundboard-bar"
-          className="shrink-0 px-2.5 py-1.5 border-t border-[#EFE9E1] bg-[#FFFDF9]/90 flex items-center gap-1.5"
+          className="shrink-0 px-2.5 py-1.5 border-t border-[#EFE9E1] bg-[#FFFDF9]/90 flex items-center gap-1.5 touch-manipulation"
         >
           <span className="text-[10px] font-extrabold uppercase tracking-wide text-[#9CA3AF] shrink-0 px-0.5">
             {t.reactionSoundboardLabel}
@@ -285,7 +348,7 @@ export function LiveChatPanel({
                   aria-label={label}
                   onClick={() => handleSfxTap(item)}
                   style={{ backgroundColor: cfg.bg, color: cfg.accent }}
-                  className="min-h-[28px] rounded-lg border border-black/5 hover:brightness-95 disabled:opacity-45 active:scale-90 flex items-center justify-center transition-all cursor-pointer"
+                  className="min-h-[28px] rounded-lg border border-black/5 hover:brightness-95 disabled:opacity-45 active:scale-90 flex items-center justify-center transition-all cursor-pointer touch-manipulation select-none"
                 >
                   <Icon className="w-3.5 h-3.5" />
                 </button>
@@ -295,11 +358,11 @@ export function LiveChatPanel({
         </div>
       )}
 
-      {/* Composer */}
+      {/* Composer — >= 16px font-size prevents iOS Safari auto-zoom */}
       <form
         onSubmit={handleSubmit}
         className={`shrink-0 p-2 border-t border-[#EAE4DC] flex items-center gap-2 ${
-          variant === 'floating' ? 'bg-white/92' : 'bg-white'
+          variant === 'floating' ? 'bg-white/95' : 'bg-white'
         }`}
       >
         <input
@@ -307,17 +370,19 @@ export function LiveChatPanel({
           data-testid="chat-input"
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
+          onFocus={handleInputFocus}
+          onBlur={handleInputBlur}
           maxLength={280}
           placeholder={t.chatPlaceholder}
           aria-label={t.chatPlaceholder}
-          className="flex-1 min-w-0 min-h-[38px] px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] text-xs sm:text-sm font-medium text-[#1F242D] placeholder-[#9CA3AF] focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all"
+          className="flex-1 min-w-0 min-h-[40px] px-3 py-1.5 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] text-[16px] leading-snug font-medium text-[#1F242D] placeholder-[#9CA3AF] focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all touch-manipulation"
         />
         <button
           type="submit"
           data-testid="chat-send-btn"
           disabled={!draft.trim() || sending}
           aria-label={t.chatSendBtn}
-          className="min-h-[38px] px-3 rounded-xl bg-[#FF6B57] hover:bg-[#F25743] disabled:opacity-45 text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-xs transition-all shrink-0 cursor-pointer"
+          className="min-h-[40px] px-3 rounded-xl bg-[#FF6B57] hover:bg-[#F25743] disabled:opacity-45 text-white font-bold text-xs sm:text-sm inline-flex items-center justify-center gap-1.5 shadow-xs transition-all shrink-0 cursor-pointer touch-manipulation"
         >
           <Send className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">{t.chatSendBtn}</span>
@@ -329,7 +394,15 @@ export function LiveChatPanel({
   if (variant === 'drawer') {
     return (
       <div
-        className="fixed inset-0 z-50 flex justify-end bg-transparent"
+        style={
+          drawerViewport
+            ? {
+                top: drawerViewport.offsetTop,
+                height: drawerViewport.height,
+              }
+            : undefined
+        }
+        className="fixed inset-x-0 top-0 h-[100dvh] z-50 flex justify-end bg-transparent"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose?.();
         }}

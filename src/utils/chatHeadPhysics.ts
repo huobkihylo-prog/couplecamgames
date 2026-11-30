@@ -9,6 +9,12 @@ export interface ChatHeadPosition {
 export interface ChatHeadBounds {
   viewportWidth: number;
   viewportHeight: number;
+  /** Optional visualViewport height when a mobile virtual keyboard shrinks the visible area */
+  visualViewportHeight?: number;
+  /** Optional visualViewport vertical scroll offset on iOS Safari */
+  visualViewportOffsetTop?: number;
+  /** Optional explicit keyboard-open override */
+  keyboardOpen?: boolean;
   headSize?: number;
   edgeMargin?: number;
   topSafeMargin?: number;
@@ -21,6 +27,20 @@ export const CHAT_HEAD_TOP_SAFE = 72;
 export const CHAT_HEAD_BOTTOM_SAFE = 92;
 export const CHAT_HEAD_DRAG_THRESHOLD_PX = 6;
 export const CHAT_HEAD_STORAGE_KEY = 'titritgames_chat_head_pos_v1';
+export const VIRTUAL_KEYBOARD_THRESHOLD_PX = 110;
+
+/**
+ * Pure detector for an open mobile virtual keyboard based on the delta
+ * between layout viewport height and visualViewport height.
+ */
+export function detectVirtualKeyboardOpen(
+  layoutHeight: number,
+  visualHeight: number,
+  threshold = VIRTUAL_KEYBOARD_THRESHOLD_PX,
+): boolean {
+  if (!Number.isFinite(layoutHeight) || !Number.isFinite(visualHeight)) return false;
+  return layoutHeight - visualHeight >= threshold;
+}
 
 /**
  * Pure tap-vs-drag detector: movement strictly under 6px counts as a tap.
@@ -115,7 +135,8 @@ export function getInwardDirection(edge: ChatHeadEdge): 'left' | 'right' {
 
 /**
  * Computes safe floating drawer anchor style coordinates so the drawer stays fully
- * inside viewport bounds regardless of whether the chat head is snapped left or right.
+ * inside viewport bounds regardless of whether the chat head is snapped left or right,
+ * and smoothly docks right above the mobile virtual keyboard via visualViewport metrics.
  */
 export function computeDrawerAnchor(
   pos: ChatHeadPosition,
@@ -126,26 +147,55 @@ export function computeDrawerAnchor(
   const margin = bounds.edgeMargin ?? CHAT_HEAD_EDGE_MARGIN;
   const size = bounds.headSize ?? CHAT_HEAD_SIZE;
   const w = Math.min(drawerWidth, Math.max(240, bounds.viewportWidth - margin * 2));
-  const h = Math.min(drawerHeight, Math.max(260, bounds.viewportHeight - 96));
 
   const left =
     pos.edge === 'right'
       ? Math.max(margin, bounds.viewportWidth - margin - w)
       : margin;
 
+  const visHeight =
+    typeof bounds.visualViewportHeight === 'number' && bounds.visualViewportHeight > 0
+      ? bounds.visualViewportHeight
+      : bounds.viewportHeight;
+  const visOffsetTop =
+    typeof bounds.visualViewportOffsetTop === 'number' && Number.isFinite(bounds.visualViewportOffsetTop)
+      ? Math.max(0, bounds.visualViewportOffsetTop)
+      : 0;
+
+  const keyboardOpen =
+    bounds.keyboardOpen === true ||
+    detectVirtualKeyboardOpen(bounds.viewportHeight, visHeight);
+
+  if (keyboardOpen) {
+    const kbPad = 8;
+    const minTop = visOffsetTop + kbPad;
+    const maxBottom = visOffsetTop + visHeight - kbPad;
+    const availableHeight = Math.max(180, maxBottom - minTop);
+    const h = Math.min(drawerHeight, availableHeight);
+    const top = Math.max(minTop, maxBottom - h);
+    return {
+      left: Math.round(left),
+      top: Math.round(top),
+      width: Math.round(w),
+      height: Math.round(h),
+    };
+  }
+
+  const h = Math.min(drawerHeight, Math.max(260, visHeight - 96));
+
   // Prefer opening above the chat head if it's in the lower half, otherwise align near it
   const preferAboveTop = pos.y - h - 10;
   const preferBelowTop = pos.y + size + 10;
-  const minTop = 64;
-  const maxTop = Math.max(minTop, bounds.viewportHeight - margin - h);
+  const minTop = visOffsetTop + 64;
+  const maxTop = Math.max(minTop, visOffsetTop + visHeight - margin - h);
 
   let top: number;
   if (preferAboveTop >= minTop) {
     top = preferAboveTop;
-  } else if (preferBelowTop + h <= bounds.viewportHeight - margin) {
+  } else if (preferBelowTop + h <= visOffsetTop + visHeight - margin) {
     top = preferBelowTop;
   } else {
-    top = Math.min(maxTop, Math.max(minTop, bounds.viewportHeight - margin - h - 64));
+    top = Math.min(maxTop, Math.max(minTop, visOffsetTop + visHeight - margin - h - 64));
   }
 
   return {

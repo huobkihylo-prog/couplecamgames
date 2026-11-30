@@ -14,6 +14,7 @@ import {
   clampChatHeadY,
   clampDragPoint,
   computeDrawerAnchor,
+  detectVirtualKeyboardOpen,
   getInwardDirection,
   getSnappedX,
   isDragDistance,
@@ -54,9 +55,12 @@ function getViewportBounds(): ChatHeadBounds {
   if (typeof window === 'undefined') {
     return { viewportWidth: 1024, viewportHeight: 768 };
   }
+  const vv = window.visualViewport;
   return {
-    viewportWidth: window.innerWidth,
+    viewportWidth: vv ? Math.round(vv.width) : window.innerWidth,
     viewportHeight: window.innerHeight,
+    visualViewportHeight: vv ? Math.round(vv.height) : window.innerHeight,
+    visualViewportOffsetTop: vv ? Math.round(vv.offsetTop) : 0,
   };
 }
 
@@ -68,6 +72,7 @@ function getViewportBounds(): ChatHeadBounds {
  * - Magnetic spring snap (`280ms cubic-bezier(0.22, 1, 0.36, 1)`) to nearest left/right edge (`12px` margin)
  * - Safely clamped between top navbar (`72px`) and bottom dice bar (`92px`), auto-reclamped on resize
  * - Direction-aware 2.8s cream-glass preview pill (`max-w-[200px]`) and direction-aware floating drawer
+ * - Uses `window.visualViewport` to position the floating chat drawer cleanly above mobile keyboards
  */
 export function FloatingChatHead({
   messages,
@@ -108,9 +113,9 @@ export function FloatingChatHead({
   const didDragRef = useRef(false);
   const liveCoordRef = useRef<{ x: number; y: number } | null>(null);
 
-  // Keep snapped Y safely clamped on resize / orientation change
+  // Track window resize, orientation change, and mobile visualViewport (virtual keyboard)
   useEffect(() => {
-    const handleResize = () => {
+    const handleLayoutResize = () => {
       const nextBounds = getViewportBounds();
       setBounds(nextBounds);
       setSnappedPos((prev) => ({
@@ -118,11 +123,21 @@ export function FloatingChatHead({
         y: clampChatHeadY(prev.y, nextBounds),
       }));
     };
-    window.addEventListener('resize', handleResize);
-    window.addEventListener('orientationchange', handleResize);
+    const handleVisualViewportChange = () => {
+      setBounds(getViewportBounds());
+    };
+
+    window.addEventListener('resize', handleLayoutResize);
+    window.addEventListener('orientationchange', handleLayoutResize);
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', handleVisualViewportChange);
+    vv?.addEventListener('scroll', handleVisualViewportChange);
+
     return () => {
-      window.removeEventListener('resize', handleResize);
-      window.removeEventListener('orientationchange', handleResize);
+      window.removeEventListener('resize', handleLayoutResize);
+      window.removeEventListener('orientationchange', handleLayoutResize);
+      vv?.removeEventListener('resize', handleVisualViewportChange);
+      vv?.removeEventListener('scroll', handleVisualViewportChange);
     };
   }, []);
 
@@ -184,6 +199,11 @@ export function FloatingChatHead({
   const renderX = dragCoord ? dragCoord.x : restingX;
   const renderY = dragCoord ? dragCoord.y : snappedPos.y;
   const inwardDir = getInwardDirection(snappedPos.edge);
+
+  const isKeyboardOpen = detectVirtualKeyboardOpen(
+    bounds.viewportHeight,
+    bounds.visualViewportHeight ?? bounds.viewportHeight,
+  );
 
   const drawerRect = useMemo(
     () => computeDrawerAnchor(snappedPos, bounds, 340, 410),
@@ -310,13 +330,14 @@ export function FloatingChatHead({
         <div
           data-testid="floating-chat-drawer-wrapper"
           data-anchor-edge={snappedPos.edge}
+          data-keyboard-open={isKeyboardOpen ? 'true' : 'false'}
           style={{
             left: drawerRect.left,
             top: drawerRect.top,
             width: drawerRect.width,
             height: drawerRect.height,
           }}
-          className="fixed z-[55] chat-preview-slide-in"
+          className="fixed z-[55] chat-preview-slide-in transition-[top,height] duration-150 ease-out"
         >
           <LiveChatPanel
             messages={messages}
@@ -335,6 +356,7 @@ export function FloatingChatHead({
       )}
 
       {/* Magnetic Draggable Chat Head + Direction-Aware Preview Pill */}
+      {!(chatOpen && isKeyboardOpen) && (
       <div
         data-testid="floating-chat-head-container"
         data-edge={snappedPos.edge}
@@ -417,6 +439,7 @@ export function FloatingChatHead({
           )}
         </button>
       </div>
+      )}
     </>
   );
 }

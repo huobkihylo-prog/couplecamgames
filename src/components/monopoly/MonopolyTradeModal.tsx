@@ -345,7 +345,7 @@ export function MonopolyTradeModal({
                     onChange={(e) =>
                       setOfferCash(Math.min(me.cash, Math.max(0, Number(e.target.value) || 0)))
                     }
-                    className="w-full h-10 px-3 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] text-sm font-extrabold text-[#1F242D] tabular-nums focus:outline-none focus:border-[#FF6B57]"
+                    className="w-full h-10 px-3 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] text-[16px] font-extrabold text-[#1F242D] tabular-nums focus:outline-none focus:border-[#FF6B57] touch-manipulation"
                   />
                 </label>
 
@@ -401,7 +401,7 @@ export function MonopolyTradeModal({
                     onChange={(e) =>
                       setRequestCash(Math.min(opp.cash, Math.max(0, Number(e.target.value) || 0)))
                     }
-                    className="w-full h-10 px-3 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] text-sm font-extrabold text-[#1F242D] tabular-nums focus:outline-none focus:border-[#16A34A]"
+                    className="w-full h-10 px-3 rounded-xl bg-[#FAF7F2] border border-[#EAE4DC] text-[16px] font-extrabold text-[#1F242D] tabular-nums focus:outline-none focus:border-[#16A34A] touch-manipulation"
                   />
                 </label>
 

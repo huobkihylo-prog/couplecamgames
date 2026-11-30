@@ -24,12 +24,19 @@
     --ease-fluid: cubic-bezier(0.16, 1, 0.3, 1);
   }
 
+  html {
+    -webkit-text-size-adjust: 100%;
+    text-size-adjust: 100%;
+    touch-action: manipulation;
+  }
+
   html,
   body {
     font-family: var(--font-sans);
     background-color: #faf7f2;
     color: #1f242d;
     overflow-x: hidden;
+    touch-action: manipulation;
   }
 
   h1,
@@ -47,11 +54,28 @@
     font-family: "Cairo", var(--font-sans), sans-serif;
   }
 
+  /* Prevent double-tap zoom across all buttons, reactions, soundboard, avatars, and game controls */
+  button,
+  [role="button"],
+  a[href],
+  [data-reaction-target],
+  [data-testid^="trail-reaction-btn-"],
+  [data-testid^="sfx-btn-"],
+  [data-testid^="throwable-opt-"] {
+    touch-action: manipulation;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  /* Prevent iOS Safari auto-zoom on focus by enforcing >= 16px on all text/number inputs and textareas */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  textarea {
+    font-size: max(16px, 1rem);
+    touch-action: manipulation;
+  }
+
   button:not(:disabled),
   a[href] {
     cursor: pointer;
-    touch-action: manipulation;
-    -webkit-tap-highlight-color: transparent;
     transition-timing-function: var(--ease-fluid);
   }
 
