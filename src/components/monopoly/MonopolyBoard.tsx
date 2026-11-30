@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo } from 'react';
 import { motion } from 'motion/react';
 import {
   Bot,
@@ -18,22 +18,19 @@ import {
 } from '../../game/monopolyData';
 import {
   getInnerColorBandEdge,
-  MONOPOLY_DICE_EASING,
-  MONOPOLY_DICE_ROLL_MS,
   MONOPOLY_STEP_MS,
   MONOPOLY_TELEPORT_MS,
 } from '../../game/monopolyAnimation';
-import { getDieFaceAngle } from '../../game/parchisiAnimation';
+import { getPlayerOrder } from '../../game/monopolyLogic';
 import type {
   MonopolyLastCard,
   MonopolyPlayerId,
   MonopolyState,
 } from '../../game/monopolyTypes';
-import {
-  computeMonopolyDieRotation3D,
-  getLocalizedCardCopy,
-  type MonopolyDieRotation3D,
-} from './monopolyArtMeta';
+import type { DiceSkin } from '../../types/duoplay';
+import { useI18n } from '../../i18n/LanguageContext';
+import { getLocalizedCardCopy, getLocalizedSpaceName } from '../../i18n/monopolyI18n';
+import { StyledDie } from '../StyledDie';
 import {
   ChanceDeckPile,
   CommunityChestDeckPile,
@@ -46,13 +43,40 @@ import {
   MonopolyTokenSvg,
 } from './MonopolyBoardArtwork';
 
+export const MONOPOLY_PLAYER_ACCENTS: Record<MonopolyPlayerId, string> = {
+  host: '#FF6B57',
+  guest: '#7C5CFC',
+  p2: '#16A34A',
+  p3: '#D97706',
+};
+
+const MULTI_TOKEN_OFFSETS: Record<number, readonly [number, number][]> = {
+  1: [[0, 0]],
+  2: [
+    [-1.5, -1.0],
+    [1.5, 1.0],
+  ],
+  3: [
+    [0, -1.5],
+    [-1.6, 1.1],
+    [1.6, 1.1],
+  ],
+  4: [
+    [-1.5, -1.3],
+    [1.5, -1.3],
+    [-1.5, 1.3],
+    [1.5, 1.3],
+  ],
+};
+
 interface MonopolyBoardProps {
   state: MonopolyState;
-  displayPositions: Record<MonopolyPlayerId, number>;
+  displayPositions: Record<string, number>;
   movingPlayerId: MonopolyPlayerId | null;
   stepHopTick: number;
   isTeleportStep: boolean;
   localPlayerId: MonopolyPlayerId;
+  diceSkin?: DiceSkin;
   isRolling: boolean;
   isBusy: boolean;
   showDiceTotal: boolean;
@@ -71,160 +95,6 @@ interface MonopolyBoardProps {
   hideCenterActions?: boolean;
 }
 
-const PIP_LAYOUTS: Record<number, readonly [number, number][]> = {
-  1: [[50, 50]],
-  2: [
-    [28, 28],
-    [72, 72],
-  ],
-  3: [
-    [28, 28],
-    [50, 50],
-    [72, 72],
-  ],
-  4: [
-    [28, 28],
-    [72, 28],
-    [28, 72],
-    [72, 72],
-  ],
-  5: [
-    [28, 28],
-    [72, 28],
-    [50, 50],
-    [28, 72],
-    [72, 72],
-  ],
-  6: [
-    [28, 24],
-    [72, 24],
-    [28, 50],
-    [72, 50],
-    [28, 76],
-    [72, 76],
-  ],
-};
-
-const FACE_TRANSFORMS: readonly { face: number; transform: string }[] = [
-  { face: 1, transform: 'rotateY(0deg) translateZ(var(--die-half))' },
-  { face: 6, transform: 'rotateY(180deg) translateZ(var(--die-half))' },
-  { face: 2, transform: 'rotateY(90deg) translateZ(var(--die-half))' },
-  { face: 5, transform: 'rotateY(-90deg) translateZ(var(--die-half))' },
-  { face: 3, transform: 'rotateX(90deg) translateZ(var(--die-half))' },
-  { face: 4, transform: 'rotateX(-90deg) translateZ(var(--die-half))' },
-];
-
-function MonopolyDieFaceSvg({ face }: { face: number }) {
-  const pips = PIP_LAYOUTS[face] ?? PIP_LAYOUTS[1];
-  const pipFill = face === 1 || face === 6 ? '#D92D20' : '#1F242D';
-
-  return (
-    <svg viewBox="0 0 100 100" className="w-full h-full pointer-events-none" aria-hidden="true">
-      {pips.map(([cx, cy], idx) => (
-        <g key={idx}>
-          {/* Subtle recessed bowl rim highlight */}
-          <circle cx={cx + 0.8} cy={cy + 1.1} r="9.8" fill="#FFFFFF" opacity="0.65" />
-          {/* Deep carved pip */}
-          <circle cx={cx} cy={cy} r="9.4" fill={pipFill} />
-          {/* Top-left inner depth crescent */}
-          <circle cx={cx - 2.1} cy={cy - 2.1} r="2.2" fill="#FFFFFF" opacity="0.22" />
-        </g>
-      ))}
-    </svg>
-  );
-}
-
-/**
- * True 6-face 3D Monopoly Die:
- * - Persists its cube DOM node across rolls (no React key remount!) so CSS transform smoothly rotates on X/Y/Z.
- * - Rests at an authentic isometric 3D tilt (.monopoly-die-stage) with a separate ground shadow (no filter flattening).
- */
-function MonopolyDie3D({
-  value,
-  rollSeq,
-  rolling,
-  variant,
-}: {
-  value: number;
-  rollSeq: number;
-  rolling: boolean;
-  variant: 'a' | 'b';
-}) {
-  const safeFace = Math.max(1, Math.min(6, Math.round(value)));
-  const [rotation, setRotation] = useState<MonopolyDieRotation3D>(() => ({
-    ...getDieFaceAngle(safeFace),
-    z: 0,
-  }));
-  const [transitionMs, setTransitionMs] = useState<number>(0);
-  const [bounceParity, setBounceParity] = useState<0 | 1>(0);
-  const [hasRolled, setHasRolled] = useState<boolean>(false);
-  const rotRef = useRef<MonopolyDieRotation3D>(rotation);
-  const handledSeqRef = useRef<number>(rollSeq);
-
-  useEffect(() => {
-    if (rollSeq <= 0) {
-      handledSeqRef.current = 0;
-      const base: MonopolyDieRotation3D = { ...getDieFaceAngle(safeFace), z: 0 };
-      rotRef.current = base;
-      setTransitionMs(0);
-      setHasRolled(false);
-      setRotation(base);
-      return;
-    }
-    if (rollSeq === handledSeqRef.current) return;
-    handledSeqRef.current = rollSeq;
-
-    const nextRot = computeMonopolyDieRotation3D(rotRef.current, safeFace, variant, rollSeq);
-    rotRef.current = nextRot;
-    setTransitionMs(MONOPOLY_DICE_ROLL_MS);
-    setHasRolled(true);
-    setBounceParity((prev) => (prev === 0 ? 1 : 0));
-    setRotation(nextRot);
-  }, [rollSeq, safeFace, variant]);
-
-  const arcClass = hasRolled ? `monopoly-die-arc-${variant}-${bounceParity}` : '';
-  const shadowClass = hasRolled ? `monopoly-die-shadow-${bounceParity}` : '';
-
-  return (
-    <div
-      data-testid={`monopoly-die-${variant}`}
-      data-die-value={safeFace}
-      data-rolling={rolling ? 'true' : 'false'}
-      data-roll-seq={rollSeq}
-      className="monopoly-die-scene shrink-0"
-    >
-      {/* Dynamic ground shadow decoupled from preserve-3d so WebKit/Chromium never flattens the 3D cube */}
-      <div aria-hidden="true" className={`monopoly-die-shadow ${shadowClass}`} />
-
-      {/* Subtle isometric stage tilt so beveled 3D sides stay visible even when settled */}
-      <div className={`monopoly-die-stage monopoly-die-stage--${variant}`}>
-        <div className={`monopoly-die-lift ${arcClass}`}>
-          <div
-            data-testid={`monopoly-die-cube-${variant}`}
-            className="monopoly-die-cube"
-            style={{
-              transform: `rotateX(${rotation.x}deg) rotateY(${rotation.y}deg) rotateZ(${rotation.z}deg)`,
-              transition:
-                transitionMs > 0
-                  ? `transform ${transitionMs}ms ${MONOPOLY_DICE_EASING}`
-                  : 'none',
-            }}
-          >
-            <div className="monopoly-die-core" style={{ transform: 'rotateY(0deg)' }} />
-            <div className="monopoly-die-core" style={{ transform: 'rotateY(90deg)' }} />
-            <div className="monopoly-die-core" style={{ transform: 'rotateX(90deg)' }} />
-            {FACE_TRANSFORMS.map(({ face, transform }) => (
-              <div key={face} className="monopoly-die-face" style={{ transform }}>
-                <MonopolyDieFaceSvg face={face} />
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function MonopolyBoard({
   state,
   displayPositions,
@@ -232,6 +102,7 @@ export function MonopolyBoard({
   stepHopTick,
   isTeleportStep,
   localPlayerId,
+  diceSkin = 'simple',
   isRolling,
   isBusy,
   showDiceTotal,
@@ -249,27 +120,53 @@ export function MonopolyBoard({
   onDeclareBankruptcy,
   hideCenterActions = false,
 }: MonopolyBoardProps) {
+  const { lang, t } = useI18n();
   const coords = useMemo(() => MONOPOLY_SPACES.map((s) => getBoardGridCoord(s.index)), []);
+  const playerOrder = useMemo(() => getPlayerOrder(state), [state]);
 
   const isMyTurn = state.turn === localPlayerId;
   const localPlayer = state.players[localPlayerId];
   const activePlayer = state.players[state.turn];
-  const activeAccent = state.turn === 'host' ? '#FF6B57' : '#7C5CFC';
+  const activeAccent = MONOPOLY_PLAYER_ACCENTS[state.turn] ?? '#FF6B57';
   const diceVals: [number, number] = state.dice ?? [1, 1];
-
-  const hostCoord = coords[displayPositions.host] ?? coords[0];
-  const guestCoord = coords[displayPositions.guest] ?? coords[0];
-  const sameSpace = displayPositions.host === displayPositions.guest;
 
   const myDebt =
     state.phase === 'RAISE_FUNDS' && state.debt?.debtor === localPlayerId ? state.debt : null;
 
-  const hostIsMoving = movingPlayerId === 'host';
-  const guestIsMoving = movingPlayerId === 'guest';
+  // Group non-bankrupt players by their current display position for clean 2-4 token offsets
+  const activeTokens = useMemo(() => {
+    const alive = playerOrder.filter((id) => state.players[id] && !state.players[id].bankrupt);
+    const groups = new Map<number, MonopolyPlayerId[]>();
+    for (const id of alive) {
+      const pos = displayPositions[id] ?? state.players[id].position ?? 0;
+      const list = groups.get(pos) ?? [];
+      list.push(id);
+      groups.set(pos, list);
+    }
 
-  // Position tokens slightly lower when resting on GO (0) so "DÉPART +$200" stays 100% readable
-  const hostGoOffsetY = displayPositions.host === 0 ? 2.0 : 0;
-  const guestGoOffsetY = displayPositions.guest === 0 ? 2.0 : 0;
+    return alive.map((id) => {
+      const pos = displayPositions[id] ?? state.players[id].position ?? 0;
+      const peers = groups.get(pos) ?? [id];
+      const idx = peers.indexOf(id);
+      const layout = MULTI_TOKEN_OFFSETS[Math.min(4, peers.length)] ?? MULTI_TOKEN_OFFSETS[1];
+      const [ox, oy] = layout[idx] ?? [0, 0];
+      const coord = coords[pos] ?? coords[0];
+      const goOffsetY = pos === 0 ? 2.0 : 0;
+      return {
+        id,
+        player: state.players[id],
+        pos,
+        xPct: coord.xPct + ox,
+        yPct: coord.yPct + goOffsetY + oy,
+        accent: MONOPOLY_PLAYER_ACCENTS[id] ?? '#FF6B57',
+      };
+    });
+  }, [playerOrder, state.players, displayPositions, coords]);
+
+  const cornerGoLabel = lang === 'fr' ? 'DÉPART' : lang === 'ar' ? 'البداية' : 'GO';
+  const cornerJailLabel = lang === 'fr' ? 'PRISON' : lang === 'ar' ? 'السجن' : 'JAIL';
+  const cornerVisitA = lang === 'fr' ? 'Simple' : lang === 'ar' ? 'زيارة' : 'Just';
+  const cornerVisitB = lang === 'fr' ? 'Visite' : lang === 'ar' ? 'فقط' : 'Visiting';
 
   return (
     <div
@@ -277,7 +174,7 @@ export function MonopolyBoard({
       data-testid="monopoly-board"
       className="relative w-full h-full aspect-square max-w-full max-h-full rounded-2xl sm:rounded-3xl bg-[#EDE6DA] border-2 border-[#D4C8B6] shadow-[0_18px_46px_rgba(31,36,45,0.14)] p-[3px] sm:p-1.5 select-none overflow-hidden"
     >
-      {/* 11×11 Real-World Clockwise Monopoly Perimeter Grid (strictly LTR so 0=BR, 10=BL, 20=TL, 30=TR) */}
+      {/* 11×11 Real-World Clockwise Monopoly Perimeter Grid (strictly LTR: 0=BR, 10=BL, 20=TL, 30=TR) */}
       <div
         dir="ltr"
         className="relative w-full h-full grid gap-[1px] bg-[#C9BEAC] rounded-xl sm:rounded-2xl overflow-hidden"
@@ -286,9 +183,9 @@ export function MonopolyBoard({
           gridTemplateRows: '1.45fr repeat(9, 1fr) 1.45fr',
         }}
       >
-        {/* 40 Board Spaces */}
         {MONOPOLY_SPACES.map((space) => {
           const coord = coords[space.index];
+          const loc = getLocalizedSpaceName(space.index, lang);
           const key = String(space.index);
           const owner = state.ownership[key];
           const houses = state.houses[key] ?? 0;
@@ -296,10 +193,9 @@ export function MonopolyBoard({
           const groupMeta = space.colorGroup ? COLOR_GROUP_META[space.colorGroup] : null;
           const isCorner = coord.side === 'corner';
           const isVerticalColumn = coord.side === 'left' || coord.side === 'right';
-          const isCurrentActivePos =
-            displayPositions[state.turn] === space.index && state.phase !== 'GAME_OVER';
+          const activePos = displayPositions[state.turn] ?? state.players[state.turn]?.position ?? 0;
+          const isCurrentActivePos = activePos === space.index && state.phase !== 'GAME_OVER';
 
-          // Strictly physical inner-facing color band (top for bottom row, right for left col, bottom for top row, left for right col)
           const innerEdge = getInnerColorBandEdge(coord.side);
           const bandClass =
             innerEdge === 'top'
@@ -310,7 +206,6 @@ export function MonopolyBoard({
                   ? 'right-0 top-0 bottom-0 w-[21%] flex-col'
                   : 'left-0 top-0 bottom-0 w-[21%] flex-col';
 
-          // Physical inner padding away from the color band so text NEVER overlaps the color stripe
           const contentPaddingClass = !groupMeta
             ? 'px-0.5'
             : innerEdge === 'top'
@@ -321,7 +216,6 @@ export function MonopolyBoard({
                   ? 'pr-[23%] pl-[2px]'
                   : 'pl-[23%] pr-[2px]';
 
-          // Owner indicator dot placed on the outer corner away from the inner color band
           const ownerDotPosClass =
             coord.side === 'bottom'
               ? 'bottom-0.5 right-0.5'
@@ -331,8 +225,7 @@ export function MonopolyBoard({
                   ? 'top-0.5 left-0.5'
                   : 'top-0.5 right-0.5';
 
-          const ownerRingColor =
-            owner === 'host' ? '#FF6B57' : owner === 'guest' ? '#7C5CFC' : undefined;
+          const ownerRingColor = owner ? MONOPOLY_PLAYER_ACCENTS[owner] : undefined;
 
           const hasSpecialArt =
             space.type === 'railroad' ||
@@ -353,7 +246,7 @@ export function MonopolyBoard({
               data-side={coord.side}
               data-band-edge={innerEdge ?? 'none'}
               onClick={() => onInspectSpace(space.index)}
-              title={`${space.name}${space.price ? ` ($${space.price})` : ''}`}
+              title={`${loc.name}${space.price ? ` ($${space.price})` : ''}`}
               style={{
                 gridRow: coord.row,
                 gridColumn: coord.col,
@@ -366,7 +259,6 @@ export function MonopolyBoard({
                     : 'bg-[#FFFDF9] hover:bg-[#FFF7EE]'
               } ${isCurrentActivePos ? 'ring-2 ring-inset ring-[#FF6B57]/85 z-10' : ''}`}
             >
-              {/* Authentic Inner-Facing Street Color Band + Isometric SVG Houses / Hotel */}
               {groupMeta && (
                 <span
                   style={{ backgroundColor: groupMeta.hex }}
@@ -393,7 +285,6 @@ export function MonopolyBoard({
                 </span>
               )}
 
-              {/* Owner Badge Dot */}
               {ownerRingColor && (
                 <span
                   style={{ backgroundColor: ownerRingColor }}
@@ -401,18 +292,16 @@ export function MonopolyBoard({
                 />
               )}
 
-              {/* Mortgaged Mini Diagonal Tag */}
               {isMortgaged && (
                 <span className="absolute bottom-0.5 left-0.5 px-0.5 rounded-[2px] border border-[#D92D20]/80 bg-[#FFFDF9]/90 text-[#D92D20] text-[5.5px] sm:text-[7.5px] font-black leading-none z-10 -rotate-6">
-                  HYP
+                  M
                 </span>
               )}
 
-              {/* CORNER 0: GO / DÉPART — Coral stylized arrow pointing left + "+$200" badge */}
               {space.index === 0 ? (
                 <div className="w-full h-full flex flex-col items-center justify-start pt-0.5 sm:pt-1.5 px-0.5 bg-gradient-to-br from-[#FFFDF9] to-[#F2FAF3]">
                   <span className="font-deed-serif text-[7.5px] sm:text-[11px] md:text-[12.5px] font-extrabold tracking-wide text-[#1F242D] uppercase leading-none">
-                    DÉPART
+                    {cornerGoLabel}
                   </span>
                   <span className="mt-0.5 px-1 sm:px-1.5 py-[1px] rounded-full bg-[#DCFCE7] border border-[#86EFAC] text-[6px] sm:text-[8.5px] md:text-[9.5px] font-black text-[#15803D] tabular-nums leading-none">
                     +$200
@@ -420,25 +309,21 @@ export function MonopolyBoard({
                   <GoArrowSvg className="w-[80%] h-3 sm:h-4 md:h-5 mt-0.5" />
                 </div>
               ) : space.index === 10 ? (
-                /* CORNER 10: PRISON / SIMPLE VISITE — Pastel orange upper-right cell with bars + outer L-zone */
                 <div className="relative w-full h-full bg-[#FFFDF9]">
-                  {/* Upper-right pastel orange cell with drawn SVG bars */}
                   <div className="absolute top-0 right-0 w-[68%] h-[68%] p-[2px] sm:p-1 flex flex-col items-center justify-center bg-[#FFF2E4] border-b border-l border-[#E6B88A]">
                     <JailCornerCellSvg className="w-[82%] h-[78%]" />
                     <span className="text-[5px] sm:text-[7.5px] font-black uppercase tracking-wider text-[#9A3412] leading-none mt-[1px]">
-                      PRISON
+                      {cornerJailLabel}
                     </span>
                   </div>
-                  {/* Cleanly traced L-shaped Simple Visite outer zone */}
                   <span className="absolute left-[2px] sm:left-1 top-[34%] -translate-y-1/2 -rotate-90 origin-center text-[4.8px] sm:text-[7px] font-extrabold uppercase tracking-wider text-[#64748B] whitespace-nowrap leading-none">
-                    Simple
+                    {cornerVisitA}
                   </span>
                   <span className="absolute bottom-[2px] sm:bottom-1 left-[58%] -translate-x-1/2 text-[5px] sm:text-[7.2px] font-extrabold uppercase tracking-wider text-[#64748B] whitespace-nowrap leading-none">
-                    Visite
+                    {cornerVisitB}
                   </span>
                 </div>
               ) : (
-                /* ALL OTHER 38 SPACES (Streets, Railroads, Utilities, Taxes, Chance, Chest, Free Parking, Go To Jail) */
                 <div
                   className={`relative z-0 w-full h-full flex flex-col items-center justify-center leading-none overflow-hidden ${contentPaddingClass}`}
                 >
@@ -465,13 +350,7 @@ export function MonopolyBoard({
                           : 'text-[5.8px] min-[380px]:text-[6.5px] sm:text-[9px] md:text-[10px] mt-[1.5px] leading-[1.06] line-clamp-2'
                     }`}
                   >
-                    {space.index === 20
-                      ? 'PARC GRATUIT'
-                      : space.index === 30
-                        ? 'ALLEZ EN PRISON'
-                        : space.type === 'community_chest'
-                          ? 'Caisse'
-                          : space.shortName}
+                    {loc.shortName}
                   </span>
 
                   {(space.price || space.taxAmount) && (
@@ -485,23 +364,22 @@ export function MonopolyBoard({
           );
         })}
 
-        {/* CENTER BOARD ARENA (Rows 2..10, Cols 2..10) — Soft Sage/Cream Textured Luxury Surface */}
+        {/* CENTER BOARD ARENA */}
         <div
           style={{ gridRow: '2 / 11', gridColumn: '2 / 11' }}
           className="relative monopoly-board-paper p-2 sm:p-4 md:p-5 flex flex-col items-center justify-between overflow-hidden"
         >
-          {/* Fine double interior board border frame */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-[5px] sm:inset-2.5 rounded-lg sm:rounded-xl border border-[#C7D4C3] shadow-[inset_0_0_0_2px_rgba(255,253,249,0.55)]"
           />
 
-          {/* Subtle Diagonal Luxury Cream & Coral "MONOPOLY" Cartouche (strictly non-obstructing behind controls) */}
+          {/* Subtle Diagonal Cream & Coral MONOPOLY Watermark */}
           <div
             aria-hidden="true"
             className="pointer-events-none absolute inset-0 flex items-center justify-center overflow-hidden"
           >
-            <div className="-rotate-22 opacity-[0.13] sm:opacity-[0.17] px-5 py-1.5 sm:px-8 sm:py-2.5 rounded-2xl border-2 border-[#FF6B57] bg-[#FFFDF9] shadow-xs">
+            <div className="-rotate-22 opacity-[0.12] sm:opacity-[0.16] px-5 py-1.5 sm:px-8 sm:py-2.5 rounded-2xl border-2 border-[#FF6B57] bg-[#FFFDF9]">
               <div className="rounded-xl border border-[#FF6B57]/60 px-3 py-0.5 sm:px-5 sm:py-1">
                 <span className="font-deed-serif text-lg sm:text-3xl md:text-4xl font-extrabold tracking-[0.22em] text-[#FF6B57] uppercase whitespace-nowrap">
                   MONOPOLY
@@ -510,43 +388,57 @@ export function MonopolyBoard({
             </div>
           </div>
 
-          {/* Top Center: Tilted Illustrated Community Chest Pile + Modern Cartouche & Turn Status + Tilted Chance Pile */}
+          {/* Top Center: Decks & Live Turn Pill */}
           <div className="relative z-10 w-full flex items-start justify-between gap-1 sm:gap-2">
-            {/* Tilted Community Chest Deck Pile */}
-            <CommunityChestDeckPile className="-rotate-6 origin-top-left mt-0.5 ml-0.5" />
+            <CommunityChestDeckPile
+              className="-rotate-6 origin-top-left mt-0.5 ml-0.5"
+              label={lang === 'ar' ? 'صندوق' : lang === 'fr' ? 'Caisse' : 'Chest'}
+            />
 
-            {/* Modern Cream & Coral MONOPOLY Emblem + Live Turn Pill */}
             <div className="min-w-0 flex-1 flex flex-col items-center text-center pt-0.5">
               <div className="inline-flex items-center px-2.5 sm:px-4 py-0.5 sm:py-1 rounded-lg sm:rounded-xl bg-[#FF6B57] text-[#FFFDF9] border-2 border-[#FFFDF9] shadow-[0_4px_12px_rgba(255,107,87,0.28)]">
                 <span className="font-deed-serif text-[10px] sm:text-sm md:text-base font-extrabold tracking-[0.18em] uppercase leading-none">
                   MONOPOLY
                 </span>
               </div>
-              <div
-                data-testid="monopoly-center-turn"
-                className="mt-1 inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-full bg-[#FFFDF9]/95 border border-[#DFD6C7] text-[9px] sm:text-xs font-extrabold text-[#1F242D] shadow-2xs max-w-full"
-              >
-                <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0">
-                  <MonopolyTokenSvg token={activePlayer.token} accentColor={activeAccent} />
-                </span>
-                <span className="truncate">
-                  {state.phase === 'GAME_OVER'
-                    ? 'Partie terminée'
-                    : isMyTurn
-                      ? 'À ton tour'
-                      : `Tour de ${activePlayer.name}`}
-                </span>
-              </div>
+              {activePlayer && (
+                <div
+                  data-testid="monopoly-center-turn"
+                  dir={t.dir}
+                  className="mt-1 inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-0.5 rounded-full bg-[#FFFDF9]/95 border border-[#DFD6C7] text-[9px] sm:text-xs font-extrabold text-[#1F242D] shadow-2xs max-w-full"
+                >
+                  <span className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0">
+                    <MonopolyTokenSvg token={activePlayer.token} accentColor={activeAccent} />
+                  </span>
+                  <span className="truncate">
+                    {state.phase === 'GAME_OVER'
+                      ? t.monoWinnerTitle
+                      : isMyTurn
+                        ? t.monoYourTurn
+                        : `${t.monoWaitingFor} ${activePlayer.name}`}
+                  </span>
+                </div>
+              )}
             </div>
 
-            {/* Tilted Chance Deck Pile */}
-            <ChanceDeckPile className="rotate-6 origin-top-right mt-0.5 mr-0.5" />
+            <ChanceDeckPile
+              className="rotate-6 origin-top-right mt-0.5 mr-0.5"
+              label={t.monoChanceLabel}
+            />
           </div>
 
-          {/* Middle Center: Compact Drawn Card Reminder + Smooth 3D Dual Dice + Primary Turn Action */}
-          <div className="relative z-10 w-full max-w-[232px] sm:max-w-[310px] flex flex-col items-center gap-1.5 sm:gap-2.5 my-auto">
+          {/* Middle Center: Card Reminder + Selectable 3D Dual Dice */}
+          <div
+            dir={t.dir}
+            className="relative z-10 w-full max-w-[232px] sm:max-w-[310px] flex flex-col items-center gap-1.5 sm:gap-2.5 my-auto"
+          >
             {revealedCard && (() => {
-              const localized = getLocalizedCardCopy(revealedCard);
+              const localized = getLocalizedCardCopy(
+                revealedCard.cardId,
+                revealedCard.title,
+                revealedCard.description,
+                lang,
+              );
               return (
                 <motion.button
                   type="button"
@@ -556,7 +448,6 @@ export function MonopolyBoard({
                   transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
                   data-testid="monopoly-last-card"
                   onClick={onReplayCard}
-                  title="Revoir la carte en 3D"
                   className={`w-full rounded-xl sm:rounded-2xl px-2.5 py-1 sm:px-3 sm:py-1.5 border text-center shadow-2xs transition-all hover:shadow-sm cursor-pointer ${
                     revealedCard.deck === 'chance'
                       ? 'monopoly-luxury-linen-chance border-[#FDBA74] text-[#9A3412]'
@@ -564,7 +455,7 @@ export function MonopolyBoard({
                   }`}
                 >
                   <p className="font-deed-serif text-[9.5px] sm:text-xs font-extrabold leading-tight truncate">
-                    {revealedCard.deck === 'chance' ? 'Chance · ' : 'Caisse · '}
+                    {revealedCard.deck === 'chance' ? t.monoChanceLabel : t.monoChestLabel} ·{' '}
                     {localized.title}
                   </p>
                   <p className="text-[8.5px] sm:text-[10.5px] font-semibold opacity-90 line-clamp-1 sm:line-clamp-2 leading-tight mt-0.5">
@@ -574,19 +465,27 @@ export function MonopolyBoard({
               );
             })()}
 
-            {/* 1000ms Smooth Decelerating True 3D Dual Dice */}
-            <div className="flex items-center justify-center gap-4 sm:gap-6 py-2">
-              <MonopolyDie3D
+            {/* Selectable 3D Cube Dual Dice (Simple / Girly / Golden) */}
+            <div dir="ltr" className="flex items-center justify-center gap-4 sm:gap-6 py-2">
+              <StyledDie
                 value={diceVals[0]}
+                skin={diceSkin}
                 rollSeq={state.diceRollSeq}
-                rolling={isRolling}
+                isRolling={isRolling}
+                hasRealDice={state.dice !== null}
+                size="md"
                 variant="a"
+                testId="monopoly-die-a"
               />
-              <MonopolyDie3D
+              <StyledDie
                 value={diceVals[1]}
+                skin={diceSkin}
                 rollSeq={state.diceRollSeq}
-                rolling={isRolling}
+                isRolling={isRolling}
+                hasRealDice={state.dice !== null}
+                size="md"
                 variant="b"
+                testId="monopoly-die-b"
               />
             </div>
 
@@ -599,156 +498,131 @@ export function MonopolyBoard({
                 data-testid="monopoly-dice-total"
                 className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#FFFDF9]/95 border border-[#DFD6C7] text-[10px] sm:text-xs font-extrabold text-[#1F242D] tabular-nums shadow-2xs"
               >
-                <span>Total : {state.dice[0] + state.dice[1]}</span>
+                <span>{state.dice[0] + state.dice[1]}</span>
                 {state.dice[0] === state.dice[1] && (
                   <span className="inline-flex items-center gap-0.5 text-[#FF6B57]">
                     <Sparkles className="w-3 h-3" />
-                    <span>Double !</span>
+                    <span>2×</span>
                   </span>
                 )}
               </motion.span>
             )}
 
-            {/* Primary Turn Action Buttons (optional when moved to ergonomic bottom dock) */}
-            {!hideCenterActions && (
-            <div className="w-full flex flex-col items-center gap-1.5">
-              {myDebt ? (
-                <div className="w-full rounded-xl sm:rounded-2xl bg-[#FEF2F2] border border-[#FECACA] p-2 space-y-1.5 text-center">
-                  <p className="text-[10px] sm:text-xs font-extrabold text-[#B91C1C]">
-                    Dette : ${myDebt.amount}
-                  </p>
-                  {localPlayer.cash >= myDebt.amount ? (
-                    <button
-                      type="button"
-                      data-testid="monopoly-pay-debt-btn"
-                      onClick={onPayDebt}
-                      className="w-full min-h-[36px] sm:min-h-[40px] rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold shadow-xs cursor-pointer"
-                    >
-                      Payer ${myDebt.amount}
-                    </button>
-                  ) : (
-                    <div className="grid grid-cols-2 gap-1.5">
+            {!hideCenterActions && localPlayer && (
+              <div className="w-full flex flex-col items-center gap-1.5">
+                {myDebt ? (
+                  <div className="w-full rounded-xl bg-[#FEF2F2] border border-[#FECACA] p-2 space-y-1.5 text-center">
+                    {localPlayer.cash >= myDebt.amount ? (
                       <button
                         type="button"
-                        onClick={onOpenProperties}
-                        className="min-h-[34px] inline-flex items-center justify-center gap-1 rounded-xl bg-white border border-[#EAE4DC] text-[#1F242D] text-[10px] sm:text-xs font-extrabold cursor-pointer"
+                        data-testid="monopoly-pay-debt-btn"
+                        onClick={onPayDebt}
+                        className="w-full min-h-[36px] rounded-xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-extrabold cursor-pointer"
                       >
-                        <Briefcase className="w-3.5 h-3.5 text-[#D97706]" />
-                        <span>Biens</span>
+                        {t.monoPayDebtBtn} (${myDebt.amount})
                       </button>
-                      <button
-                        type="button"
-                        data-testid="monopoly-bankrupt-btn"
-                        onClick={onDeclareBankruptcy}
-                        className="min-h-[34px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-[10px] sm:text-xs font-extrabold cursor-pointer"
-                      >
-                        <Flag className="w-3.5 h-3.5" />
-                        <span>Faillite</span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ) : isMyTurn && state.phase === 'WAIT_ROLL' ? (
-                <>
-                  {localPlayer.inJail && (
-                    <div className="w-full flex flex-wrap items-center justify-center gap-1.5">
-                      <button
-                        type="button"
-                        data-testid="monopoly-jail-pay-btn"
-                        disabled={isBusy || localPlayer.cash < MONOPOLY_JAIL_FINE}
-                        onClick={onPayJailFine}
-                        className={`px-2.5 py-1 rounded-xl text-[10px] sm:text-xs font-extrabold border transition-colors ${
-                          !isBusy && localPlayer.cash >= MONOPOLY_JAIL_FINE
-                            ? 'bg-[#FFFDF9] hover:bg-[#FEF6DC] border-[#F3E3BE] text-[#B45309] cursor-pointer'
-                            : 'bg-[#EAE4DC] text-[#9CA3AF] border-[#EAE4DC] cursor-not-allowed'
-                        }`}
-                      >
-                        Payer ${MONOPOLY_JAIL_FINE}
-                      </button>
-                      {localPlayer.getOutOfJailCards > 0 && (
+                    ) : (
+                      <div className="grid grid-cols-2 gap-1.5">
                         <button
                           type="button"
-                          data-testid="monopoly-jail-card-btn"
-                          disabled={isBusy}
-                          onClick={onUseJailCard}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-[10px] sm:text-xs font-extrabold bg-[#E6F6EF] hover:bg-[#D1F2E4] text-[#15803D] border border-[#BBF7D0] cursor-pointer"
+                          onClick={onOpenProperties}
+                          className="min-h-[34px] inline-flex items-center justify-center gap-1 rounded-xl bg-white border border-[#EAE4DC] text-[#1F242D] text-xs font-extrabold cursor-pointer"
                         >
-                          <JailFreeKeySvg className="w-3.5 h-3.5" />
-                          <span>Carte Prison</span>
+                          <Briefcase className="w-3.5 h-3.5 text-[#D97706]" />
+                          <span>{t.monoPropertiesBtn}</span>
                         </button>
-                      )}
-                    </div>
-                  )}
+                        <button
+                          type="button"
+                          data-testid="monopoly-bankrupt-btn"
+                          onClick={onDeclareBankruptcy}
+                          className="min-h-[34px] inline-flex items-center justify-center gap-1 rounded-xl bg-[#DC2626] text-white text-xs font-extrabold cursor-pointer"
+                        >
+                          <Flag className="w-3.5 h-3.5" />
+                          <span>{t.monoBankruptBadge}</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                ) : isMyTurn && state.phase === 'WAIT_ROLL' ? (
+                  <>
+                    {localPlayer.inJail && (
+                      <div className="w-full flex flex-wrap items-center justify-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid="monopoly-jail-pay-btn"
+                          disabled={isBusy || localPlayer.cash < MONOPOLY_JAIL_FINE}
+                          onClick={onPayJailFine}
+                          className="px-2.5 py-1 rounded-xl text-xs font-extrabold bg-[#FFFDF9] border border-[#F3E3BE] text-[#B45309] cursor-pointer"
+                        >
+                          {t.monoPayFineBtn}
+                        </button>
+                        {localPlayer.getOutOfJailCards > 0 && (
+                          <button
+                            type="button"
+                            data-testid="monopoly-jail-card-btn"
+                            disabled={isBusy}
+                            onClick={onUseJailCard}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-extrabold bg-[#E6F6EF] text-[#15803D] border border-[#BBF7D0] cursor-pointer"
+                          >
+                            <JailFreeKeySvg className="w-3.5 h-3.5" />
+                            <span>{t.monoUseJailCardBtn}</span>
+                          </button>
+                        )}
+                      </div>
+                    )}
+                    <button
+                      type="button"
+                      data-testid="monopoly-roll-btn"
+                      disabled={isBusy}
+                      onClick={onRollDice}
+                      className="tactile-btn-coral w-full max-w-[210px] min-h-[42px] px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <Dices className="w-4 h-4 shrink-0" />
+                      <span>{isRolling ? t.monoRollingBtn : t.monoRollBtn}</span>
+                    </button>
+                  </>
+                ) : isMyTurn && state.phase === 'MANAGE_TURN' && !isBusy ? (
                   <button
                     type="button"
-                    data-testid="monopoly-roll-btn"
+                    data-testid="monopoly-end-turn-btn"
                     disabled={isBusy}
-                    onClick={onRollDice}
-                    className={`w-full max-w-[196px] sm:max-w-[224px] min-h-[38px] sm:min-h-[46px] px-4 py-1.5 sm:py-2 rounded-2xl text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
-                      isBusy
-                        ? 'bg-[#EAE4DC] text-[#6B7280] cursor-wait'
-                        : 'btn-shine bg-[#FF6B57] hover:bg-[#F25743] text-white shadow-[0_8px_20px_rgba(255,107,87,0.38)] hover:-translate-y-0.5 cursor-pointer'
-                    }`}
+                    onClick={onEndTurn}
+                    className="w-full max-w-[210px] min-h-[42px] px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold bg-[#1F242D] text-white inline-flex items-center justify-center gap-1.5 cursor-pointer"
                   >
-                    <Dices className="w-4 h-4 shrink-0" />
-                    <span>
-                      {isRolling
-                        ? 'Lancer en cours…'
-                        : isBusy
-                          ? 'Déplacement…'
-                          : localPlayer.inJail
-                            ? `Double (${localPlayer.jailTurns + 1}/3)`
-                            : state.extraRollPending
-                              ? 'Rejouer (Double !)'
-                              : 'Lancer les dés'}
-                    </span>
+                    <Check className="w-4 h-4 shrink-0" />
+                    <span>{t.monoEndTurnBtn}</span>
                   </button>
-                </>
-              ) : isMyTurn && state.phase === 'MANAGE_TURN' && !isBusy ? (
-                <button
-                  type="button"
-                  data-testid="monopoly-end-turn-btn"
-                  disabled={isBusy}
-                  onClick={onEndTurn}
-                  className="w-full max-w-[196px] sm:max-w-[224px] min-h-[38px] sm:min-h-[46px] px-4 py-1.5 sm:py-2 rounded-2xl text-xs sm:text-sm font-extrabold bg-[#1F242D] hover:bg-[#313846] text-white shadow-md inline-flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                >
-                  <Check className="w-4 h-4 shrink-0" />
-                  <span>Fin du tour</span>
-                </button>
-              ) : (
-                <div
-                  data-testid="monopoly-turn-status"
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFDF9]/95 border border-[#DFD6C7] text-[10px] sm:text-xs font-extrabold text-[#5B21B6] shadow-2xs text-center"
-                >
-                  {state.phase === 'GAME_OVER' ? (
-                    <>
-                      <Trophy className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
-                      <span>Partie terminée !</span>
-                    </>
-                  ) : isBusy ? (
-                    <>
-                      <Dices className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
-                      <span>{isRolling ? 'Lancer des dés…' : 'Déplacement en cours…'}</span>
-                    </>
-                  ) : isAIMode && state.turn === 'guest' ? (
-                    <>
-                      <Bot className="w-3.5 h-3.5 text-[#7C5CFC] shrink-0" />
-                      <span>{activePlayer.name} joue…</span>
-                    </>
-                  ) : (
-                    <>
-                      <Clock className="w-3.5 h-3.5 text-[#7C5CFC] shrink-0" />
-                      <span>Tour de {activePlayer.name}…</span>
-                    </>
-                  )}
-                </div>
-              )}
-            </div>
+                ) : (
+                  <div
+                    data-testid="monopoly-turn-status"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFDF9]/95 border border-[#DFD6C7] text-xs font-extrabold text-[#5B21B6]"
+                  >
+                    {state.phase === 'GAME_OVER' ? (
+                      <>
+                        <Trophy className="w-3.5 h-3.5 text-[#D97706] shrink-0" />
+                        <span>{t.monoWinnerTitle}</span>
+                      </>
+                    ) : isAIMode && state.turn !== 'host' ? (
+                      <>
+                        <Bot className="w-3.5 h-3.5 text-[#7C5CFC] shrink-0" />
+                        <span>{activePlayer?.name}</span>
+                      </>
+                    ) : (
+                      <>
+                        <Clock className="w-3.5 h-3.5 text-[#7C5CFC] shrink-0" />
+                        <span>
+                          {t.monoWaitingFor} {activePlayer?.name}
+                        </span>
+                      </>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
 
-          {/* Bottom Center: Clear Last Event Banner + Deed Hint */}
-          <div className="relative z-10 w-full flex flex-col items-center gap-0.5">
+          {/* Bottom Center Event Banner */}
+          <div dir={t.dir} className="relative z-10 w-full flex flex-col items-center gap-0.5">
             <div
               data-testid="monopoly-event-banner"
               className="w-full rounded-xl bg-[#FFFDF9]/94 border border-[#DFD6C7] px-2.5 py-1 sm:py-1.5 text-center shadow-2xs"
@@ -757,77 +631,47 @@ export function MonopolyBoard({
                 {revealedEventText}
               </p>
             </div>
-            <p className="hidden sm:block text-[9.5px] font-semibold text-[#4B5563]">
-              Touche une case pour afficher son Titre de Propriété
-            </p>
           </div>
         </div>
 
-        {/* ANIMATED SCULPTED 3D-RELIEF PLAYER TOKENS OVERLAY */}
+        {/* ANIMATED 2-4 SCULPTED PLAYER TOKENS OVERLAY */}
         <div className="pointer-events-none absolute inset-0 z-20">
-          {/* Host Sculpted Token */}
-          <motion.div
-            data-testid="monopoly-token-host"
-            data-position={displayPositions.host}
-            animate={{
-              left: `${hostCoord.xPct + (sameSpace ? -1.6 : 0)}%`,
-              top: `${hostCoord.yPct + hostGoOffsetY + (sameSpace ? -1.1 : 0)}%`,
-            }}
-            transition={{
-              duration: hostIsMoving
-                ? (isTeleportStep ? MONOPOLY_TELEPORT_MS : MONOPOLY_STEP_MS * 0.92) / 1000
-                : 0.25,
-              ease: [0.22, 1, 0.36, 1],
-            }}
-            style={{ zIndex: hostIsMoving ? 40 : 30 }}
-            className="absolute -translate-x-1/2 -translate-y-1/2"
-          >
-            <motion.div
-              key={hostIsMoving && !isTeleportStep ? `host-hop-${stepHopTick}` : 'host-rest'}
-              animate={
-                hostIsMoving && !isTeleportStep
-                  ? { y: [0, -12, 0], scale: [1, 1.18, 1] }
-                  : { y: 0, scale: hostIsMoving ? 1.12 : 1 }
-              }
-              transition={{ duration: MONOPOLY_STEP_MS / 1000, ease: [0.22, 1, 0.36, 1] }}
-              aria-label={state.players.host.name}
-              className="w-7 h-7 sm:w-9 sm:h-9 md:w-11 md:h-11 drop-shadow-[0_4px_7px_rgba(31,36,45,0.28)]"
-            >
-              <MonopolyTokenSvg token={state.players.host.token} accentColor="#FF6B57" />
-            </motion.div>
-          </motion.div>
-
-          {/* Guest / AI Sculpted Token */}
-          <motion.div
-            data-testid="monopoly-token-guest"
-            data-position={displayPositions.guest}
-            animate={{
-              left: `${guestCoord.xPct + (sameSpace ? 1.6 : 0)}%`,
-              top: `${guestCoord.yPct + guestGoOffsetY + (sameSpace ? 1.1 : 0)}%`,
-            }}
-            transition={{
-              duration: guestIsMoving
-                ? (isTeleportStep ? MONOPOLY_TELEPORT_MS : MONOPOLY_STEP_MS * 0.92) / 1000
-                : 0.25,
-              ease: [0.22, 1, 0.36, 1],
-            }}
-            style={{ zIndex: guestIsMoving ? 40 : 30 }}
-            className="absolute -translate-x-1/2 -translate-y-1/2"
-          >
-            <motion.div
-              key={guestIsMoving && !isTeleportStep ? `guest-hop-${stepHopTick}` : 'guest-rest'}
-              animate={
-                guestIsMoving && !isTeleportStep
-                  ? { y: [0, -12, 0], scale: [1, 1.18, 1] }
-                  : { y: 0, scale: guestIsMoving ? 1.12 : 1 }
-              }
-              transition={{ duration: MONOPOLY_STEP_MS / 1000, ease: [0.22, 1, 0.36, 1] }}
-              aria-label={state.players.guest.name}
-              className="w-7 h-7 sm:w-9 sm:h-9 md:w-11 md:h-11 drop-shadow-[0_4px_7px_rgba(31,36,45,0.28)]"
-            >
-              <MonopolyTokenSvg token={state.players.guest.token} accentColor="#7C5CFC" />
-            </motion.div>
-          </motion.div>
+          {activeTokens.map(({ id, player, pos, xPct, yPct, accent }) => {
+            const isMoving = movingPlayerId === id;
+            return (
+              <motion.div
+                key={id}
+                data-testid={`monopoly-token-${id}`}
+                data-position={pos}
+                animate={{
+                  left: `${xPct}%`,
+                  top: `${yPct}%`,
+                }}
+                transition={{
+                  duration: isMoving
+                    ? (isTeleportStep ? MONOPOLY_TELEPORT_MS : MONOPOLY_STEP_MS * 0.92) / 1000
+                    : 0.25,
+                  ease: [0.22, 1, 0.36, 1],
+                }}
+                style={{ zIndex: isMoving ? 40 : 30 }}
+                className="absolute -translate-x-1/2 -translate-y-1/2"
+              >
+                <motion.div
+                  key={isMoving && !isTeleportStep ? `${id}-hop-${stepHopTick}` : `${id}-rest`}
+                  animate={
+                    isMoving && !isTeleportStep
+                      ? { y: [0, -12, 0], scale: [1, 1.18, 1] }
+                      : { y: 0, scale: isMoving ? 1.12 : 1 }
+                  }
+                  transition={{ duration: MONOPOLY_STEP_MS / 1000, ease: [0.22, 1, 0.36, 1] }}
+                  aria-label={player.name}
+                  className="w-7 h-7 sm:w-9 sm:h-9 md:w-10 md:h-10 drop-shadow-[0_4px_7px_rgba(31,36,45,0.28)]"
+                >
+                  <MonopolyTokenSvg token={player.token} accentColor={accent} />
+                </motion.div>
+              </motion.div>
+            );
+          })}
         </div>
       </div>
     </div>

@@ -1,8 +1,10 @@
-import type { RoomRole } from '../types/duoplay';
+import type { DiceSkin, Language, RoomRole, RoomSeatIndex } from '../types/duoplay';
+import { getDefaultPlayerName } from '../i18n/i18n';
 import { normalizeRoomCode, sanitizePlayerName } from './roomCode';
 
-export const ROOM_SESSION_STORAGE_KEY = 'couplecam_parcheesi_room_session_v1';
-export const PLAYER_NAME_STORAGE_KEY = 'couplecam_player_name_v1';
+export const ROOM_SESSION_STORAGE_KEY = 'titritgames_room_session_v2';
+export const PLAYER_NAME_STORAGE_KEY = 'titritgames_player_name_v2';
+export const DICE_SKIN_STORAGE_KEY = 'titritgames_dice_skin_v1';
 
 export const DEFAULT_HOST_PLAYER_NAME = 'Player 1';
 export const DEFAULT_GUEST_PLAYER_NAME = 'Player 2';
@@ -10,6 +12,7 @@ export const DEFAULT_GUEST_PLAYER_NAME = 'Player 2';
 export interface PersistedRoomSession {
   roomCode: string;
   role: RoomRole;
+  seatIndex: RoomSeatIndex;
   playerName: string;
   savedAt: number;
 }
@@ -20,7 +23,7 @@ export interface StorageLike {
   removeItem: (key: string) => void;
 }
 
-function getDefaultStorage(): StorageLike | null {
+function getDefaultSessionStorage(): StorageLike | null {
   try {
     if (typeof window !== 'undefined' && window.sessionStorage) {
       return window.sessionStorage;
@@ -31,22 +34,70 @@ function getDefaultStorage(): StorageLike | null {
   return null;
 }
 
-/**
- * Resolves the display name strictly applying the default naming rule:
- * - Empty or whitespace-only name -> "Player 1" for Host / Solo, "Player 2" for Guest.
- * - Otherwise trims and clamps to <= 32 chars.
- */
-export function resolvePlayerNameForRole(rawName: string, role: RoomRole): string {
-  const fallback = role === 'guest' ? DEFAULT_GUEST_PLAYER_NAME : DEFAULT_HOST_PLAYER_NAME;
-  return sanitizePlayerName(rawName, fallback);
+function getDefaultLocalStorage(): StorageLike | null {
+  try {
+    if (typeof window !== 'undefined' && window.localStorage) {
+      return window.localStorage;
+    }
+  } catch {
+    // Ignore restricted storage environments
+  }
+  return null;
 }
 
 /**
- * Persists the user's nickname in `sessionStorage` so page refreshes keep it seamlessly.
+ * Resolves the display name strictly applying the localized default seat naming rule:
+ * - Empty or whitespace-only name -> localized seat name (`Joueur 1..4` / `Player 1..4` / `لاعب 1..4`)
+ * - Otherwise trims and clamps to <= 32 chars.
  */
+export function resolvePlayerNameForSeat(
+  rawName: string,
+  seatIndex: number,
+  lang: Language = 'en',
+): string {
+  const fallback = getDefaultPlayerName(seatIndex, lang);
+  return sanitizePlayerName(rawName, fallback);
+}
+
+/** Backwards-compatible role helper */
+export function resolvePlayerNameForRole(
+  rawName: string,
+  role: RoomRole,
+  lang: Language = 'en',
+): string {
+  return resolvePlayerNameForSeat(rawName, role === 'guest' ? 1 : 0, lang);
+}
+
+export function savePersistedDiceSkin(
+  skin: DiceSkin,
+  storage: StorageLike | null = getDefaultLocalStorage(),
+): void {
+  if (!storage) return;
+  try {
+    storage.setItem(DICE_SKIN_STORAGE_KEY, skin);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function loadPersistedDiceSkin(
+  storage: StorageLike | null = getDefaultLocalStorage(),
+): DiceSkin {
+  if (!storage) return 'simple';
+  try {
+    const raw = storage.getItem(DICE_SKIN_STORAGE_KEY);
+    if (raw === 'simple' || raw === 'girly' || raw === 'golden') {
+      return raw;
+    }
+  } catch {
+    // Ignore
+  }
+  return 'simple';
+}
+
 export function savePersistedPlayerName(
   name: string,
-  storage: StorageLike | null = getDefaultStorage(),
+  storage: StorageLike | null = getDefaultSessionStorage(),
 ): void {
   if (!storage) return;
   const clean = name.trim().slice(0, 32);
@@ -61,11 +112,8 @@ export function savePersistedPlayerName(
   }
 }
 
-/**
- * Loads the persisted nickname from `sessionStorage` (returns `''` when none saved).
- */
 export function loadPersistedPlayerName(
-  storage: StorageLike | null = getDefaultStorage(),
+  storage: StorageLike | null = getDefaultSessionStorage(),
 ): string {
   if (!storage) return '';
   try {
@@ -78,17 +126,31 @@ export function loadPersistedPlayerName(
 }
 
 export function savePersistedRoomSession(
-  session: { roomCode: string; role: RoomRole; playerName: string },
-  storage: StorageLike | null = getDefaultStorage(),
+  session: {
+    roomCode: string;
+    role: RoomRole;
+    seatIndex?: RoomSeatIndex;
+    playerName: string;
+  },
+  storage: StorageLike | null = getDefaultSessionStorage(),
 ): void {
   if (!storage) return;
   const cleanCode = normalizeRoomCode(session.roomCode);
   if (cleanCode.length !== 4) return;
   const role: RoomRole = session.role === 'guest' ? 'guest' : 'host';
+  const seatIndex: RoomSeatIndex =
+    session.seatIndex !== undefined &&
+    session.seatIndex >= 0 &&
+    session.seatIndex <= 3
+      ? session.seatIndex
+      : role === 'guest'
+        ? 1
+        : 0;
   const payload: PersistedRoomSession = {
     roomCode: cleanCode,
     role,
-    playerName: resolvePlayerNameForRole(session.playerName, role),
+    seatIndex,
+    playerName: resolvePlayerNameForSeat(session.playerName, seatIndex, 'en'),
     savedAt: Date.now(),
   };
   try {
@@ -99,7 +161,7 @@ export function savePersistedRoomSession(
 }
 
 export function loadPersistedRoomSession(
-  storage: StorageLike | null = getDefaultStorage(),
+  storage: StorageLike | null = getDefaultSessionStorage(),
 ): PersistedRoomSession | null {
   if (!storage) return null;
   try {
@@ -109,10 +171,18 @@ export function loadPersistedRoomSession(
     const cleanCode = normalizeRoomCode(String(parsed.roomCode ?? ''));
     if (cleanCode.length !== 4) return null;
     if (parsed.role !== 'host' && parsed.role !== 'guest') return null;
-    const playerName = resolvePlayerNameForRole(String(parsed.playerName ?? ''), parsed.role);
+    const rawSeat = parsed.seatIndex;
+    const seatIndex: RoomSeatIndex =
+      rawSeat === 0 || rawSeat === 1 || rawSeat === 2 || rawSeat === 3
+        ? rawSeat
+        : parsed.role === 'guest'
+          ? 1
+          : 0;
+    const playerName = resolvePlayerNameForSeat(String(parsed.playerName ?? ''), seatIndex, 'en');
     return {
       roomCode: cleanCode,
       role: parsed.role,
+      seatIndex,
       playerName,
       savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
     };
@@ -122,7 +192,7 @@ export function loadPersistedRoomSession(
 }
 
 export function clearPersistedRoomSession(
-  storage: StorageLike | null = getDefaultStorage(),
+  storage: StorageLike | null = getDefaultSessionStorage(),
 ): void {
   if (!storage) return;
   try {

@@ -1,12 +1,19 @@
 import { useEffect, useState } from 'react';
 import { ArrowLeftRight, Check, Handshake, RefreshCw, X } from 'lucide-react';
-import { getOpponent, getOwnedSpaces, getSpace, isPropertyTradeable } from '../../game/monopolyLogic';
+import {
+  getActiveOpponents,
+  getOwnedSpaces,
+  getSpace,
+  isPropertyTradeable,
+} from '../../game/monopolyLogic';
 import type { MonopolyPlayerId, MonopolyState } from '../../game/monopolyTypes';
+import { useI18n } from '../../i18n/LanguageContext';
 import { formatMonopolyCash } from './monopolyArtMeta';
 import { BanknoteBadge, JailFreeKeySvg } from './MonopolyBoardArtwork';
 import { MonopolyTitleDeedCard } from './MonopolyTitleDeedCard';
 
 interface TradePayload {
+  targetPlayerId?: MonopolyPlayerId;
   offerCash: number;
   requestCash: number;
   offerSpaces: number[];
@@ -36,14 +43,33 @@ export function MonopolyTradeModal({
   onCounter,
   onClose,
 }: MonopolyTradeModalProps) {
-  const oppId = getOpponent(localPlayerId);
-  const me = state.players[localPlayerId];
-  const opp = state.players[oppId];
+  const { t } = useI18n();
+  const activeOpponents = getActiveOpponents(state, localPlayerId);
 
   const incomingTrade =
     state.phase === 'TRADE_PENDING' && state.trade?.to === localPlayerId ? state.trade : null;
   const outgoingTrade =
     state.phase === 'TRADE_PENDING' && state.trade?.from === localPlayerId ? state.trade : null;
+
+  const [selectedTargetId, setSelectedTargetId] = useState<MonopolyPlayerId>(
+    activeOpponents[0] ?? 'guest',
+  );
+
+  // Keep selectedTargetId valid if opponents change (e.g. bankruptcy)
+  useEffect(() => {
+    if (activeOpponents.length > 0 && !activeOpponents.includes(selectedTargetId)) {
+      setSelectedTargetId(activeOpponents[0]);
+    }
+  }, [activeOpponents, selectedTargetId]);
+
+  const oppId: MonopolyPlayerId = incomingTrade
+    ? incomingTrade.from
+    : outgoingTrade
+      ? outgoingTrade.to
+      : selectedTargetId;
+
+  const me = state.players[localPlayerId];
+  const opp = state.players[oppId];
 
   const [isCountering, setIsCountering] = useState(false);
   const [offerCash, setOfferCash] = useState(0);
@@ -53,7 +79,6 @@ export function MonopolyTradeModal({
   const [offerJailCards, setOfferJailCards] = useState(0);
   const [requestJailCards, setRequestJailCards] = useState(0);
 
-  // Reset form when opening fresh or switching to counter mode
   useEffect(() => {
     if (!open && !incomingTrade) {
       setIsCountering(false);
@@ -66,7 +91,16 @@ export function MonopolyTradeModal({
     }
   }, [open, incomingTrade]);
 
-  const shouldRender = open || Boolean(incomingTrade) || Boolean(outgoingTrade);
+  // Clear requested items if switching trade partner in 3-4P mode
+  const handleSelectTarget = (nextOppId: MonopolyPlayerId) => {
+    if (nextOppId === selectedTargetId) return;
+    setSelectedTargetId(nextOppId);
+    setRequestCash(0);
+    setRequestSpaces([]);
+    setRequestJailCards(0);
+  };
+
+  const shouldRender = (open || Boolean(incomingTrade) || Boolean(outgoingTrade)) && Boolean(me && opp);
   if (!shouldRender) return null;
 
   const myTradeable = getOwnedSpaces(state, localPlayerId).filter((idx) =>
@@ -102,6 +136,7 @@ export function MonopolyTradeModal({
   const handleSubmit = () => {
     if (!canSubmit) return;
     const payload: TradePayload = {
+      targetPlayerId: oppId,
       offerCash: Math.min(me.cash, Math.max(0, Math.floor(offerCash))),
       requestCash: Math.min(opp.cash, Math.max(0, Math.floor(requestCash))),
       offerSpaces,
@@ -136,34 +171,28 @@ export function MonopolyTradeModal({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Centre d'Échange"
+      aria-label={t.monoTradeTitle}
       data-testid="monopoly-trade-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F242D]/48 p-3 sm:p-5"
       onClick={!incomingTrade && !outgoingTrade ? onClose : undefined}
     >
       <div
-        className="w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-3xl bg-[#FAF7F2] border border-[#EAE4DC] shadow-[0_22px_60px_rgba(31,36,45,0.24)] overflow-hidden"
+        className="tactile-card w-full max-w-2xl max-h-[88dvh] flex flex-col rounded-3xl bg-[#FAF7F2] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="px-5 py-3.5 bg-[#FFFDF9] border-b border-[#EAE4DC] flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-2xl bg-[#E6F6EF] border border-[#BBF7D0] text-[#15803D] flex items-center justify-center shrink-0">
               <Handshake className="w-5 h-5" />
             </span>
-            <div>
-              <h2 className="font-deed-serif text-base font-extrabold text-[#1F242D]">
+            <div className="min-w-0">
+              <h2 className="font-deed-serif text-base font-extrabold text-[#1F242D] truncate">
                 {incomingTrade && !isCountering
-                  ? `Proposition d'échange de ${opp.name}`
+                  ? `${t.monoTradeIncomingTitle} — ${opp.name}`
                   : outgoingTrade
-                    ? `En attente de ${opp.name}…`
-                    : isCountering
-                      ? `Contre-offre à ${opp.name}`
-                      : `Proposer un échange à ${opp.name}`}
+                    ? `${t.monoTradeWaitingResponse} (${opp.name})`
+                    : `${t.monoTradeTitle} — ${opp.name}`}
               </h2>
-              <p className="text-[11px] font-medium text-[#6B7280]">
-                Échange billets, titres de propriété sans construction et cartes Libéré de Prison.
-              </p>
             </div>
           </div>
           {!incomingTrade && !outgoingTrade && (
@@ -171,7 +200,7 @@ export function MonopolyTradeModal({
               type="button"
               data-testid="monopoly-trade-close"
               onClick={onClose}
-              aria-label="Fermer l'échange"
+              aria-label={t.closeBtn}
               className="w-9 h-9 rounded-full bg-[#FAF7F2] hover:bg-[#EFE9FB] border border-[#EAE4DC] flex items-center justify-center cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -179,24 +208,47 @@ export function MonopolyTradeModal({
           )}
         </div>
 
-        {/* Body */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 sm:p-5 space-y-4">
+          {/* 3-4 Player Opponent Selector */}
+          {!incomingTrade && !outgoingTrade && activeOpponents.length > 1 && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#6B7280]">
+                {t.monoTradeWithLabel}:
+              </span>
+              {activeOpponents.map((pid) => {
+                const candidate = state.players[pid];
+                const active = pid === selectedTargetId;
+                return (
+                  <button
+                    key={pid}
+                    type="button"
+                    data-testid={`monopoly-trade-target-${pid}`}
+                    onClick={() => handleSelectTarget(pid)}
+                    className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border transition-all cursor-pointer ${
+                      active
+                        ? 'bg-[#FF6B57] text-white border-[#D94A38] shadow-2xs'
+                        : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:border-[#FF6B57]/50'
+                    }`}
+                  >
+                    {candidate.name} ({formatMonopolyCash(candidate.cash)})
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           {outgoingTrade ? (
             <div className="rounded-2xl bg-[#FFFDF9] border border-[#EAE4DC] p-5 text-center space-y-3">
               <ArrowLeftRight className="w-8 h-8 text-[#7C5CFC] mx-auto" />
-              <p className="text-sm font-extrabold text-[#1F242D]">
-                Offre envoyée à {opp.name} !
-              </p>
-              <p className="text-xs text-[#6B7280]">
-                En attente de la réponse de {opp.name} (Accepter, Refuser ou Contre-offre)…
-              </p>
+              <p className="text-sm font-extrabold text-[#1F242D]">{t.monoTradeWaitingResponse}</p>
+              <p className="text-xs text-[#6B7280]">{opp.name}</p>
             </div>
           ) : incomingTrade && !isCountering ? (
             <div className="space-y-4">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div className="rounded-2xl bg-[#FFFDF9] border border-[#EAE4DC] p-3.5 space-y-2.5">
                   <p className="text-xs font-extrabold uppercase tracking-wider text-[#15803D]">
-                    Tu reçois de {opp.name}
+                    {opp.name}
                   </p>
                   {incomingTrade.offerCash > 0 && (
                     <BanknoteBadge amount={incomingTrade.offerCash} tone="gain" className="text-xs" />
@@ -204,22 +256,19 @@ export function MonopolyTradeModal({
                   {incomingTrade.offerJailCards > 0 && (
                     <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1F242D]">
                       <JailFreeKeySvg className="w-4 h-4" />
-                      <span>{incomingTrade.offerJailCards} Carte Libéré de Prison</span>
+                      <span>
+                        {incomingTrade.offerJailCards} × {t.monoJailCardsLabel}
+                      </span>
                     </p>
                   )}
                   <div className="flex flex-wrap gap-2">
                     {incomingTrade.offerSpaces.map((idx) => renderMiniDeed(idx, true))}
                   </div>
-                  {incomingTrade.offerCash === 0 &&
-                    incomingTrade.offerSpaces.length === 0 &&
-                    incomingTrade.offerJailCards === 0 && (
-                      <p className="text-xs text-[#6B7280]">Rien</p>
-                    )}
                 </div>
 
                 <div className="rounded-2xl bg-[#FFFDF9] border border-[#EAE4DC] p-3.5 space-y-2.5">
                   <p className="text-xs font-extrabold uppercase tracking-wider text-[#DC2626]">
-                    Tu donnes à {opp.name}
+                    {me.name}
                   </p>
                   {incomingTrade.requestCash > 0 && (
                     <BanknoteBadge
@@ -231,17 +280,14 @@ export function MonopolyTradeModal({
                   {incomingTrade.requestJailCards > 0 && (
                     <p className="inline-flex items-center gap-1.5 text-xs font-bold text-[#1F242D]">
                       <JailFreeKeySvg className="w-4 h-4" />
-                      <span>{incomingTrade.requestJailCards} Carte Libéré de Prison</span>
+                      <span>
+                        {incomingTrade.requestJailCards} × {t.monoJailCardsLabel}
+                      </span>
                     </p>
                   )}
                   <div className="flex flex-wrap gap-2">
                     {incomingTrade.requestSpaces.map((idx) => renderMiniDeed(idx, true))}
                   </div>
-                  {incomingTrade.requestCash === 0 &&
-                    incomingTrade.requestSpaces.length === 0 &&
-                    incomingTrade.requestJailCards === 0 && (
-                      <p className="text-xs text-[#6B7280]">Rien</p>
-                    )}
                 </div>
               </div>
 
@@ -253,7 +299,7 @@ export function MonopolyTradeModal({
                   className="min-h-[44px] rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <Check className="w-4 h-4" />
-                  <span>Accepter</span>
+                  <span>{t.monoTradeAcceptBtn}</span>
                 </button>
                 <button
                   type="button"
@@ -262,7 +308,7 @@ export function MonopolyTradeModal({
                   className="min-h-[44px] rounded-2xl bg-[#EFE9FB] hover:bg-[#E4DBFA] text-[#5B21B6] border border-[#DDD4F7] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <RefreshCw className="w-4 h-4" />
-                  <span>Contre-offre</span>
+                  <span>{t.monoTradeCounterBtn}</span>
                 </button>
                 <button
                   type="button"
@@ -271,26 +317,25 @@ export function MonopolyTradeModal({
                   className="min-h-[44px] rounded-2xl bg-[#FEF2F2] hover:bg-[#FEE2E2] text-[#DC2626] border border-[#FECACA] text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <X className="w-4 h-4" />
-                  <span>Refuser</span>
+                  <span>{t.monoTradeDeclineBtn}</span>
                 </button>
               </div>
             </div>
           ) : (
-            /* Builder Form (Propose or Counter) */
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
               {/* My Offer */}
               <div className="rounded-2xl bg-[#FFFDF9] border border-[#EAE4DC] p-3.5 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold uppercase tracking-wider text-[#FF6B57]">
-                    Tu proposes
+                    {t.monoTradeYouOffer}
                   </span>
                   <span className="text-[11px] font-bold text-[#6B7280] tabular-nums">
-                    Solde : {formatMonopolyCash(me.cash)}
+                    {formatMonopolyCash(me.cash)}
                   </span>
                 </div>
 
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-bold text-[#6B7280]">Espèces ($)</span>
+                  <span className="text-[11px] font-bold text-[#6B7280]">{t.monoCashLabel} ($)</span>
                   <input
                     type="number"
                     min={0}
@@ -308,7 +353,7 @@ export function MonopolyTradeModal({
                   <label className="flex items-center justify-between text-xs font-bold text-[#1F242D]">
                     <span className="inline-flex items-center gap-1.5">
                       <JailFreeKeySvg className="w-4 h-4" />
-                      <span>Carte Libéré de Prison</span>
+                      <span>{t.monoJailCardsLabel}</span>
                     </span>
                     <input
                       type="checkbox"
@@ -320,11 +365,8 @@ export function MonopolyTradeModal({
                 )}
 
                 <div className="space-y-2">
-                  <span className="block text-[11px] font-bold text-[#6B7280]">
-                    Tes titres ({myTradeable.length})
-                  </span>
                   {myTradeable.length === 0 ? (
-                    <p className="text-[11px] text-[#9CA3AF]">Aucune propriété sans maison</p>
+                    <p className="text-[11px] text-[#9CA3AF]">{t.monoTradeNoTradeableProps}</p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {myTradeable.map((idx) =>
@@ -341,15 +383,15 @@ export function MonopolyTradeModal({
               <div className="rounded-2xl bg-[#FFFDF9] border border-[#EAE4DC] p-3.5 space-y-3">
                 <div className="flex items-center justify-between">
                   <span className="text-xs font-extrabold uppercase tracking-wider text-[#15803D]">
-                    Tu demandes
+                    {t.monoTradeYouRequest}
                   </span>
                   <span className="text-[11px] font-bold text-[#6B7280] tabular-nums">
-                    Solde : {formatMonopolyCash(opp.cash)}
+                    {formatMonopolyCash(opp.cash)}
                   </span>
                 </div>
 
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-bold text-[#6B7280]">Espèces ($)</span>
+                  <span className="text-[11px] font-bold text-[#6B7280]">{t.monoCashLabel} ($)</span>
                   <input
                     type="number"
                     min={0}
@@ -367,7 +409,7 @@ export function MonopolyTradeModal({
                   <label className="flex items-center justify-between text-xs font-bold text-[#1F242D]">
                     <span className="inline-flex items-center gap-1.5">
                       <JailFreeKeySvg className="w-4 h-4" />
-                      <span>Carte Libéré de Prison</span>
+                      <span>{t.monoJailCardsLabel}</span>
                     </span>
                     <input
                       type="checkbox"
@@ -379,11 +421,8 @@ export function MonopolyTradeModal({
                 )}
 
                 <div className="space-y-2">
-                  <span className="block text-[11px] font-bold text-[#6B7280]">
-                    Titres de {opp.name} ({oppTradeable.length})
-                  </span>
                   {oppTradeable.length === 0 ? (
-                    <p className="text-[11px] text-[#9CA3AF]">Aucune propriété sans maison</p>
+                    <p className="text-[11px] text-[#9CA3AF]">{t.monoTradeNoTradeableProps}</p>
                   ) : (
                     <div className="flex flex-wrap gap-2">
                       {oppTradeable.map((idx) =>
@@ -399,7 +438,6 @@ export function MonopolyTradeModal({
           )}
         </div>
 
-        {/* Footer for Builder Form */}
         {!outgoingTrade && (!incomingTrade || isCountering) && (
           <div className="px-5 py-3 bg-[#FFFDF9] border-t border-[#EAE4DC] flex items-center justify-end gap-2">
             <button
@@ -408,22 +446,22 @@ export function MonopolyTradeModal({
                 if (isCountering) setIsCountering(false);
                 else onClose();
               }}
-              className="min-h-[42px] px-4 py-2 rounded-full bg-[#FAF7F2] hover:bg-[#EFE9FB] border border-[#EAE4DC] text-xs sm:text-sm font-bold text-[#1F242D] cursor-pointer"
+              className="tactile-btn-cream min-h-[42px] px-4 py-2 rounded-2xl text-xs sm:text-sm font-bold text-[#1F242D] cursor-pointer"
             >
-              Annuler
+              {t.cancelBtn}
             </button>
             <button
               type="button"
               data-testid="monopoly-trade-submit"
               disabled={!canSubmit}
               onClick={handleSubmit}
-              className={`min-h-[42px] px-5 py-2 rounded-full text-xs sm:text-sm font-extrabold transition-all ${
+              className={`min-h-[42px] px-5 py-2 rounded-2xl text-xs sm:text-sm font-extrabold transition-all ${
                 canSubmit
-                  ? 'bg-[#FF6B57] hover:bg-[#F25743] text-white shadow-xs cursor-pointer'
+                  ? 'tactile-btn-coral cursor-pointer'
                   : 'bg-[#EAE4DC] text-[#9CA3AF] cursor-not-allowed'
               }`}
             >
-              {isCountering ? 'Envoyer la contre-offre' : 'Envoyer la proposition'}
+              {isCountering ? t.monoTradeCounterBtn : t.monoTradeSendBtn}
             </button>
           </div>
         )}

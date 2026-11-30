@@ -11,14 +11,18 @@ import {
   updateDoc,
   type Unsubscribe,
 } from 'firebase/firestore';
-import type {
-  ActiveGame,
-  ParchisiDiceCount,
-  ParchisiMode,
-  ParchisiState,
-  PeerMessage,
-  RoomChatMessage,
-  RoomRole,
+import {
+  ROOM_SEAT_COLOR_ORDER,
+  type ActiveGame,
+  type DiceSkin,
+  type ParchisiDiceCount,
+  type ParchisiMode,
+  type ParchisiState,
+  type PeerMessage,
+  type RoomChatMessage,
+  type RoomPlayerSlot,
+  type RoomRole,
+  type RoomSeatIndex,
 } from '../types/duoplay';
 import type { MonopolyState } from '../game/monopolyTypes';
 import {
@@ -48,6 +52,7 @@ export interface SdpPayload {
 export interface FirestoreRoomDoc {
   hostName: string;
   guestName: string;
+  players?: Record<string, RoomPlayerSlot>;
   status: 'waiting' | 'connected' | 'playing' | 'closed';
   activeGame: ActiveGame;
   scores: Record<string, number>;
@@ -68,6 +73,7 @@ export interface FirestoreRoomDoc {
 
 export interface FirestoreChatDoc {
   sender: RoomRole;
+  senderSeat?: RoomSeatIndex;
   senderName: string;
   text: string;
   kind: 'text' | 'reaction';
@@ -76,6 +82,7 @@ export interface FirestoreChatDoc {
 
 export interface FirestoreRoomMessageDoc {
   sender: RoomRole;
+  senderSeat?: RoomSeatIndex;
   payload: PeerMessage;
   createdAt?: unknown;
 }
@@ -96,6 +103,7 @@ export interface RoomStateSummary {
   code: string;
   hostName: string;
   guestName: string;
+  players: RoomPlayerSlot[];
   status: FirestoreRoomDoc['status'];
   activeGame: ActiveGame;
   diceCount: ParchisiDiceCount;
@@ -119,7 +127,7 @@ export interface FirestoreRoomCallbacks {
   onRemoteStream: (stream: MediaStream | null) => void;
   onMessage: (msg: PeerMessage) => void;
   onChatMessage?: (msg: RoomChatMessage, isFromRemote: boolean, isInitialHistory: boolean) => void;
-  onVoiceRenegotiateRequested?: () => void;
+  onVoiceRenegotiateRequested?: (pairKey?: string) => void;
 }
 
 export interface RoomSnapshotMeta {
@@ -335,8 +343,10 @@ export class FirestoreRoomService {
 
   private sessionGen = 0;
   private role: RoomRole = 'host';
+  private seatIndex: RoomSeatIndex = 0;
+  private diceSkin: DiceSkin = 'simple';
   private activeRoomCode = '';
-  private localName = 'Moi';
+  private localName = 'Player 1';
   private localStream: MediaStream | null = null;
   private remoteStream: MediaStream | null = null;
   private localMicMuted = false;
@@ -386,16 +396,77 @@ export class FirestoreRoomService {
     return this.role;
   }
 
+  public getSeatIndex(): RoomSeatIndex {
+    return this.seatIndex;
+  }
+
   public getRoomCode(): string {
     return this.activeRoomCode;
   }
 
+  private normalizePlayersFromDoc(room: FirestoreRoomDoc): RoomPlayerSlot[] {
+    const out: RoomPlayerSlot[] = [];
+    const rawMap = room.players;
+    if (rawMap && typeof rawMap === 'object') {
+      for (const seat of [0, 1, 2, 3] as RoomSeatIndex[]) {
+        const slot = rawMap[String(seat)];
+        if (slot && typeof slot.name === 'string' && slot.name.trim().length > 0) {
+          out.push({
+            seat,
+            name: slot.name,
+            color: ROOM_SEAT_COLOR_ORDER[seat],
+            hasAudio: Boolean(slot.hasAudio),
+            micMuted: Boolean(slot.micMuted),
+            diceSkin:
+              slot.diceSkin === 'girly' || slot.diceSkin === 'golden' ? slot.diceSkin : 'simple',
+            isHost: seat === 0,
+          });
+        }
+      }
+    }
+
+    if (out.length === 0) {
+      if (room.hostName) {
+        out.push({
+          seat: 0,
+          name: room.hostName,
+          color: ROOM_SEAT_COLOR_ORDER[0],
+          hasAudio: Boolean(room.hostHasAudio),
+          micMuted: Boolean(room.hostMicMuted),
+          diceSkin: 'simple',
+          isHost: true,
+        });
+      }
+      if (room.guestName) {
+        out.push({
+          seat: 1,
+          name: room.guestName,
+          color: ROOM_SEAT_COLOR_ORDER[1],
+          hasAudio: Boolean(room.guestHasAudio),
+          micMuted: Boolean(room.guestMicMuted),
+          diceSkin: 'simple',
+          isHost: false,
+        });
+      }
+    }
+    return out;
+  }
+
+  private normalizeGameMode(mode: unknown): ParchisiMode {
+    if (mode === '2p' || mode === '3p' || mode === '4p' || mode === '1v1') {
+      return mode;
+    }
+    return '1v1';
+  }
+
   private emitRoomSummary(code: string, room: FirestoreRoomDoc): void {
     this.latestRoom = room;
+    const players = this.normalizePlayersFromDoc(room);
     this.callbacks.onRoomState?.({
       code,
-      hostName: room.hostName || 'Hôte',
+      hostName: room.hostName || 'Player 1',
       guestName: room.guestName || '',
+      players,
       status: room.status,
       activeGame:
         room.activeGame === 'parcheesi'
@@ -404,7 +475,7 @@ export class FirestoreRoomService {
             ? 'monopoly'
             : null,
       diceCount: room.diceCount === 1 ? 1 : 2,
-      gameMode: room.gameMode === '4p' ? '4p' : '1v1',
+      gameMode: this.normalizeGameMode(room.gameMode),
       gameState: room.gameState ?? null,
       monopolyState: room.monopolyState ?? null,
       scores: room.scores ?? {},
@@ -467,13 +538,16 @@ export class FirestoreRoomService {
     micMuted = false,
     diceCount: ParchisiDiceCount = 2,
     attempt = 0,
+    diceSkin: DiceSkin = 'simple',
   ): Promise<string | null> {
     this.destroy({ closeRemoteDoc: false });
     const gen = this.sessionGen;
     const cleanCode = normalizeRoomCode(code) || generateRoomCode();
-    const cleanHostName = sanitizePlayerName(hostName, 'Hôte');
+    const cleanHostName = sanitizePlayerName(hostName, 'Player 1');
 
     this.role = 'host';
+    this.seatIndex = 0;
+    this.diceSkin = diceSkin;
     this.activeRoomCode = cleanCode;
     this.localName = cleanHostName;
     this.localStream = audioStream;
@@ -485,7 +559,7 @@ export class FirestoreRoomService {
     this.appliedAnswerGen = -1;
     this.lastKnownGuestHasAudio = false;
 
-    this.callbacks.onStatusChange('creating', `Ouverture du salon ${cleanCode}...`);
+    this.callbacks.onStatusChange('creating', `Room ${cleanCode}...`);
 
     try {
       const existing = await this.adapter.getRoom(cleanCode);
@@ -494,12 +568,32 @@ export class FirestoreRoomService {
       if (existing && attempt < 3) {
         const freshCode = generateRoomCode();
         this.callbacks.onRoomCodeChange?.(freshCode);
-        return this.createHostRoom(freshCode, cleanHostName, audioStream, micMuted, diceCount, attempt + 1);
+        return this.createHostRoom(
+          freshCode,
+          cleanHostName,
+          audioStream,
+          micMuted,
+          diceCount,
+          attempt + 1,
+          diceSkin,
+        );
       }
+
+      const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
+      const hostSlot: RoomPlayerSlot = {
+        seat: 0,
+        name: cleanHostName,
+        color: ROOM_SEAT_COLOR_ORDER[0],
+        hasAudio,
+        micMuted,
+        diceSkin,
+        isHost: true,
+      };
 
       const roomDoc: FirestoreRoomDoc = {
         hostName: cleanHostName,
         guestName: '',
+        players: { '0': hostSlot },
         status: 'waiting',
         activeGame: null,
         scores: {},
@@ -510,7 +604,7 @@ export class FirestoreRoomService {
         offer: null,
         answer: null,
         webrtcGen: 0,
-        hostHasAudio: Boolean(audioStream && audioStream.getAudioTracks().length > 0),
+        hostHasAudio: hasAudio,
         guestHasAudio: false,
         hostMicMuted: micMuted,
         guestMicMuted: false,
@@ -535,19 +629,20 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Guest verifies `rooms/{code}` and joins into the Room Menu (`activeGame` is NEVER mutated by Guest).
-   * Parcheesi NEVER auto-starts on Guest join.
+   * Guest verifies `rooms/{code}` and joins into the first available seat (1, 2, or 3)
+   * inside the Room Menu (`activeGame` is NEVER mutated by Guest).
    */
   public async joinGuestRoom(
     code: string,
     guestName: string,
     audioStream: MediaStream | null,
     micMuted = false,
+    diceSkin: DiceSkin = 'simple',
+    seatNameResolver?: (seat: RoomSeatIndex) => string,
   ): Promise<boolean> {
     this.destroy({ closeRemoteDoc: false });
     const gen = this.sessionGen;
     const cleanCode = normalizeRoomCode(code);
-    const cleanGuestName = sanitizePlayerName(guestName, 'Invité');
 
     if (cleanCode.length !== 4) {
       this.callbacks.onStatusChange('error', ERR_ROOM_NOT_FOUND);
@@ -555,8 +650,8 @@ export class FirestoreRoomService {
     }
 
     this.role = 'guest';
+    this.diceSkin = diceSkin;
     this.activeRoomCode = cleanCode;
-    this.localName = cleanGuestName;
     this.localStream = audioStream;
     this.localMicMuted = micMuted;
     this.hasEnteredRoom = false;
@@ -564,7 +659,7 @@ export class FirestoreRoomService {
     this.appliedOfferGen = -1;
     this.appliedAnswerGen = -1;
 
-    this.callbacks.onStatusChange('connecting', `Connexion au salon ${cleanCode}...`);
+    this.callbacks.onStatusChange('connecting', `Room ${cleanCode}...`);
 
     try {
       const room = await this.adapter.getRoom(cleanCode);
@@ -576,27 +671,67 @@ export class FirestoreRoomService {
         return false;
       }
 
+      const existingSlots = this.normalizePlayersFromDoc(room);
+      const occupiedSeats = new Set<RoomSeatIndex>(existingSlots.map((s) => s.seat));
+      const freeSeat = ([1, 2, 3] as RoomSeatIndex[]).find((s) => !occupiedSeats.has(s));
+
+      if (freeSeat === undefined) {
+        this.destroy({ closeRemoteDoc: false });
+        this.callbacks.onStatusChange('error', 'ROOM_FULL');
+        return false;
+      }
+
+      const resolvedName = sanitizePlayerName(
+        guestName.trim() || (seatNameResolver ? seatNameResolver(freeSeat) : `Player ${freeSeat + 1}`),
+        `Player ${freeSeat + 1}`,
+      );
+
+      this.seatIndex = freeSeat;
+      this.localName = resolvedName;
+
       const nextStatus: FirestoreRoomDoc['status'] =
         room.activeGame === 'parcheesi' || room.activeGame === 'monopoly'
           ? 'playing'
           : 'connected';
       const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
 
-      await this.adapter.updateRoom(cleanCode, {
-        guestName: cleanGuestName,
+      const newSlot: RoomPlayerSlot = {
+        seat: freeSeat,
+        name: resolvedName,
+        color: ROOM_SEAT_COLOR_ORDER[freeSeat],
+        hasAudio,
+        micMuted,
+        diceSkin,
+        isHost: false,
+      };
+
+      const nextPlayersMap: Record<string, RoomPlayerSlot> = {};
+      for (const slot of existingSlots) {
+        nextPlayersMap[String(slot.seat)] = slot;
+      }
+      nextPlayersMap[String(freeSeat)] = newSlot;
+
+      const patch: Record<string, unknown> = {
+        players: nextPlayersMap,
         status: nextStatus,
-        guestHasAudio: hasAudio,
-        guestMicMuted: micMuted,
         updatedAt: this.adapter.serverNow(),
-      });
+      };
+      if (freeSeat === 1 || !room.guestName) {
+        patch.guestName = resolvedName;
+        patch.guestHasAudio = hasAudio;
+        patch.guestMicMuted = micMuted;
+      }
+
+      await this.adapter.updateRoom(cleanCode, patch);
       if (gen !== this.sessionGen) return false;
 
       const updatedRoom: FirestoreRoomDoc = {
         ...room,
-        guestName: cleanGuestName,
+        players: nextPlayersMap,
+        guestName: freeSeat === 1 || !room.guestName ? resolvedName : room.guestName,
         status: nextStatus,
-        guestHasAudio: hasAudio,
-        guestMicMuted: micMuted,
+        guestHasAudio: freeSeat === 1 ? hasAudio : room.guestHasAudio,
+        guestMicMuted: freeSeat === 1 ? micMuted : room.guestMicMuted,
       };
 
       this.callbacks.onRoomCodeChange?.(cleanCode);
@@ -614,7 +749,6 @@ export class FirestoreRoomService {
 
   /**
    * Auto-reconnect helper used after page refresh or brief mobile hiccup (`sessionStorage`).
-   * Restores the exact room screen (Room Menu or active Parcheesi match) without destroying room data.
    */
   public async resumeSession(
     code: string,
@@ -622,14 +756,19 @@ export class FirestoreRoomService {
     playerName: string,
     audioStream: MediaStream | null,
     micMuted = false,
+    seatIndex?: RoomSeatIndex,
+    diceSkin: DiceSkin = 'simple',
   ): Promise<boolean> {
     this.destroy({ closeRemoteDoc: false });
     const gen = this.sessionGen;
     const cleanCode = normalizeRoomCode(code);
     if (cleanCode.length !== 4) return false;
 
-    const cleanName = sanitizePlayerName(playerName, role === 'host' ? 'Hôte' : 'Invité');
+    const assignedSeat: RoomSeatIndex = seatIndex ?? (role === 'host' ? 0 : 1);
+    const cleanName = sanitizePlayerName(playerName, `Player ${assignedSeat + 1}`);
     this.role = role;
+    this.seatIndex = assignedSeat;
+    this.diceSkin = diceSkin;
     this.activeRoomCode = cleanCode;
     this.localName = cleanName;
     this.localStream = audioStream;
@@ -649,41 +788,61 @@ export class FirestoreRoomService {
 
       const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
       this.webrtcGen = typeof room.webrtcGen === 'number' ? room.webrtcGen : 0;
-      this.guestJoinedNotified = Boolean(room.guestName);
+      const existingSlots = this.normalizePlayersFromDoc(room);
+      this.guestJoinedNotified = existingSlots.length >= 2 || Boolean(room.guestName);
       this.lastKnownGuestHasAudio = Boolean(room.guestHasAudio);
 
-      const audioPatch =
-        role === 'host'
-          ? { hostHasAudio: hasAudio, hostMicMuted: micMuted, updatedAt: this.adapter.serverNow() }
-          : room.guestName === cleanName
-            ? {
-                guestHasAudio: hasAudio,
-                guestMicMuted: micMuted,
-                updatedAt: this.adapter.serverNow(),
-              }
-            : {
-                guestName: cleanName,
-                status:
-                  room.activeGame === 'parcheesi' || room.activeGame === 'monopoly'
-                    ? 'playing'
-                    : 'connected',
-                guestHasAudio: hasAudio,
-                guestMicMuted: micMuted,
-                updatedAt: this.adapter.serverNow(),
-              };
+      const nextPlayersMap: Record<string, RoomPlayerSlot> = {};
+      for (const slot of existingSlots) {
+        nextPlayersMap[String(slot.seat)] = slot;
+      }
+      nextPlayersMap[String(assignedSeat)] = {
+        seat: assignedSeat,
+        name: cleanName,
+        color: ROOM_SEAT_COLOR_ORDER[assignedSeat],
+        hasAudio,
+        micMuted,
+        diceSkin,
+        isHost: assignedSeat === 0,
+      };
 
-      const restoredRoom: FirestoreRoomDoc = {
-        ...room,
-        ...(role === 'host'
-          ? { hostHasAudio: hasAudio, hostMicMuted: micMuted }
+      const audioPatch: Record<string, unknown> =
+        role === 'host'
+          ? {
+              players: nextPlayersMap,
+              hostHasAudio: hasAudio,
+              hostMicMuted: micMuted,
+              updatedAt: this.adapter.serverNow(),
+            }
           : {
-              guestName: cleanName,
+              players: nextPlayersMap,
+              ...(assignedSeat === 1 || !room.guestName
+                ? {
+                    guestName: cleanName,
+                    guestHasAudio: hasAudio,
+                    guestMicMuted: micMuted,
+                  }
+                : {}),
               status:
                 room.activeGame === 'parcheesi' || room.activeGame === 'monopoly'
                   ? 'playing'
                   : 'connected',
-              guestHasAudio: hasAudio,
-              guestMicMuted: micMuted,
+              updatedAt: this.adapter.serverNow(),
+            };
+
+      const restoredRoom: FirestoreRoomDoc = {
+        ...room,
+        players: nextPlayersMap,
+        ...(role === 'host'
+          ? { hostHasAudio: hasAudio, hostMicMuted: micMuted }
+          : {
+              guestName: assignedSeat === 1 || !room.guestName ? cleanName : room.guestName,
+              status:
+                room.activeGame === 'parcheesi' || room.activeGame === 'monopoly'
+                  ? 'playing'
+                  : 'connected',
+              guestHasAudio: assignedSeat === 1 ? hasAudio : room.guestHasAudio,
+              guestMicMuted: assignedSeat === 1 ? micMuted : room.guestMicMuted,
             }),
       };
 
@@ -692,11 +851,12 @@ export class FirestoreRoomService {
       this.enterRoomSession(
         cleanCode,
         gen,
-        role === 'host' && !restoredRoom.guestName ? 'waiting' : 'connected',
+        role === 'host' && existingSlots.length < 2 && !restoredRoom.guestName
+          ? 'waiting'
+          : 'connected',
       );
       this.attachRoomListener(cleanCode, gen);
 
-      // Sync audio/presence fields in background without blocking instant UI recovery
       void this.adapter.updateRoom(cleanCode, audioPatch).catch(() => {});
       return true;
     } catch {
@@ -785,12 +945,21 @@ export class FirestoreRoomService {
         const msg: RoomChatMessage = {
           id,
           sender: chatDoc.sender === 'guest' ? 'guest' : 'host',
-          senderName: chatDoc.senderName || (chatDoc.sender === 'guest' ? 'Invité' : 'Hôte'),
+          senderSeat:
+            typeof chatDoc.senderSeat === 'number' && chatDoc.senderSeat >= 0 && chatDoc.senderSeat <= 3
+              ? (chatDoc.senderSeat as RoomSeatIndex)
+              : chatDoc.sender === 'guest'
+                ? 1
+                : 0,
+          senderName: chatDoc.senderName || (chatDoc.sender === 'guest' ? 'Player 2' : 'Player 1'),
           text: String(chatDoc.text ?? ''),
           kind: chatDoc.kind === 'reaction' ? 'reaction' : 'text',
           createdAtMs: timestampToMs(chatDoc.createdAt),
         };
-        const isFromRemote = msg.sender !== this.role;
+        const isFromRemote =
+          typeof chatDoc.senderSeat === 'number'
+            ? chatDoc.senderSeat !== this.seatIndex
+            : msg.sender !== this.role;
         this.callbacks.onChatMessage?.(msg, isFromRemote, !this.initialChatHydrated);
       },
       (err) => {
@@ -814,12 +983,15 @@ export class FirestoreRoomService {
         if (this.seenMessageIds.has(id)) return;
         this.seenMessageIds.add(id);
 
-        if (msgDoc.sender === this.role) return;
+        const isSelf =
+          typeof msgDoc.senderSeat === 'number'
+            ? msgDoc.senderSeat === this.seatIndex
+            : msgDoc.sender === this.role;
+        if (isSelf) return;
 
         if (!this.initialMessagesHydrated) {
           const ms = timestampToMs(msgDoc.createdAt);
           if (ms < joinedAtMs) {
-            // Still allow latest PARCHISI_STATE replay on reconnect if within last 15 min
             if (msgDoc.payload?.type !== 'PARCHISI_STATE') {
               return;
             }
@@ -829,9 +1001,7 @@ export class FirestoreRoomService {
         const payload = msgDoc.payload;
         if (payload && typeof payload === 'object' && 'type' in payload) {
           if (payload.type === 'ICE_RESTART_REQ') {
-            if (this.role === 'host') {
-              this.callbacks.onVoiceRenegotiateRequested?.();
-            }
+            this.callbacks.onVoiceRenegotiateRequested?.(payload.pairKey);
             return;
           }
           this.callbacks.onMessage(payload);
@@ -1128,34 +1298,56 @@ export class FirestoreRoomService {
 
     const code = this.activeRoomCode;
     const hasAudio = Boolean(stream && stream.getAudioTracks().length > 0);
+    const patch: Record<string, unknown> = {
+      [`players.${this.seatIndex}.hasAudio`]: hasAudio,
+      [`players.${this.seatIndex}.micMuted`]: micMuted,
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (this.seatIndex === 0) {
+      patch.hostHasAudio = hasAudio;
+      patch.hostMicMuted = micMuted;
+    } else if (this.seatIndex === 1) {
+      patch.guestHasAudio = hasAudio;
+      patch.guestMicMuted = micMuted;
+    }
 
-    void this.adapter
-      .updateRoom(code, {
-        ...(this.role === 'host'
-          ? { hostHasAudio: hasAudio, hostMicMuted: micMuted }
-          : { guestHasAudio: hasAudio, guestMicMuted: micMuted }),
-        updatedAt: this.adapter.serverNow(),
-      })
-      .catch(() => {});
+    void this.adapter.updateRoom(code, patch).catch(() => {});
   }
 
   /**
-   * Syncs local mute indicator to Firestore so the partner's Pastel Voice Avatar reflects mute state live.
+   * Syncs local mute indicator to Firestore so player voice badges reflect mute state live.
    */
   public syncMicMuted(muted: boolean): void {
     this.localMicMuted = muted;
     if (!this.hasEnteredRoom || !this.activeRoomCode) return;
+    const patch: Record<string, unknown> = {
+      [`players.${this.seatIndex}.micMuted`]: muted,
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (this.seatIndex === 0) {
+      patch.hostMicMuted = muted;
+    } else if (this.seatIndex === 1) {
+      patch.guestMicMuted = muted;
+    }
+    void this.adapter.updateRoom(this.activeRoomCode, patch).catch(() => {});
+  }
+
+  /**
+   * Syncs this player's selected 3D dice skin (`simple` | `girly` | `golden`) so everyone sees it live.
+   */
+  public syncDiceSkin(skin: DiceSkin): void {
+    this.diceSkin = skin;
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return;
     void this.adapter
       .updateRoom(this.activeRoomCode, {
-        ...(this.role === 'host' ? { hostMicMuted: muted } : { guestMicMuted: muted }),
+        [`players.${this.seatIndex}.diceSkin`]: skin,
         updatedAt: this.adapter.serverNow(),
       })
       .catch(() => {});
   }
 
   /**
-   * Host-only: launches Parcheesi simultaneously on both Host & Guest via non-destructive `updateDoc`,
-   * freezing `diceCount`, `gameMode`, and persisting the initial authoritative `gameState`.
+   * Host-only: launches Parcheesi simultaneously for all seated players via non-destructive `updateDoc`.
    */
   public async startParcheesi(
     diceCount: ParchisiDiceCount,
@@ -1164,7 +1356,7 @@ export class FirestoreRoomService {
   ): Promise<void> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
     const safeDice: ParchisiDiceCount = diceCount === 1 ? 1 : 2;
-    const safeMode: ParchisiMode = gameMode === '4p' ? '4p' : '1v1';
+    const safeMode: ParchisiMode = this.normalizeGameMode(gameMode);
     const cleanState = initialGameState ? stripUndefinedDeep(initialGameState) : null;
     if (this.latestRoom) {
       this.latestRoom = {
@@ -1294,7 +1486,7 @@ export class FirestoreRoomService {
   public syncGameMode(gameMode: ParchisiMode): void {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
     if (this.latestRoom?.activeGame === 'parcheesi') return;
-    const safeMode: ParchisiMode = gameMode === '4p' ? '4p' : '1v1';
+    const safeMode: ParchisiMode = this.normalizeGameMode(gameMode);
     void this.adapter
       .updateRoom(this.activeRoomCode, {
         gameMode: safeMode,
@@ -1315,7 +1507,8 @@ export class FirestoreRoomService {
     if (!trimmed) return;
     await this.adapter.addChat(this.activeRoomCode, {
       sender: this.role,
-      senderName: sanitizePlayerName(this.localName, this.role === 'host' ? 'Hôte' : 'Invité'),
+      senderSeat: this.seatIndex,
+      senderName: sanitizePlayerName(this.localName, `Player ${this.seatIndex + 1}`),
       text: trimmed,
       kind,
       createdAt: this.adapter.serverNow(),
@@ -1323,7 +1516,7 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Sends a Parcheesi action / taunt / ICE-restart event via `rooms/{code}/messages`.
+   * Sends a game action / taunt / ICE-restart event via `rooms/{code}/messages`.
    */
   public sendEvent(msg: PeerMessage): void {
     if (!this.hasEnteredRoom || !this.activeRoomCode) return;
@@ -1332,6 +1525,7 @@ export class FirestoreRoomService {
     void this.adapter
       .addMessage(this.activeRoomCode, {
         sender: this.role,
+        senderSeat: this.seatIndex,
         payload: cleanPayload,
         createdAt: this.adapter.serverNow(),
       })

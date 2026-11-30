@@ -22,7 +22,20 @@ export const PARCHISI_TURN_SECONDS = 30;
 export const PARCHISI_STEP_ANIM_MS = 105;
 
 export function getActiveColorsForMode(mode: ParchisiMode): ParchisiColor[] {
-  return mode === '4p' ? ['red', 'green', 'yellow', 'blue'] : ['red', 'yellow'];
+  if (mode === '4p') return ['red', 'green', 'yellow', 'blue'];
+  if (mode === '3p') return ['red', 'green', 'yellow'];
+  return ['red', 'yellow'];
+}
+
+export function getParchisiModeForPlayerCount(playerCount: number): ParchisiMode {
+  if (playerCount >= 4) return '4p';
+  if (playerCount === 3) return '3p';
+  return '1v1';
+}
+
+export function getSeatParchisiColor(seatIndex: number, mode: ParchisiMode): ParchisiColor {
+  const active = getActiveColorsForMode(mode);
+  return active[Math.max(0, Math.min(active.length - 1, seatIndex))] ?? 'red';
 }
 
 export function getNextActiveColor(activeColors: ParchisiColor[], current: ParchisiColor): ParchisiColor {

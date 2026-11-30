@@ -1,7 +1,9 @@
 import { Clock, Gavel } from 'lucide-react';
 import { COLOR_GROUP_META } from '../../game/monopolyData';
-import { getSpace } from '../../game/monopolyLogic';
+import { getPlayerOrder, getSpace } from '../../game/monopolyLogic';
 import type { MonopolyPlayerId, MonopolyState } from '../../game/monopolyTypes';
+import { useI18n } from '../../i18n/LanguageContext';
+import { getLocalizedSpaceName } from '../../i18n/monopolyI18n';
 import { formatMonopolyCash, getDeedHeaderTextColor } from './monopolyArtMeta';
 import { BanknoteBadge, LightBulbSvg, LocomotiveSvg, WaterFaucetSvg } from './MonopolyBoardArtwork';
 
@@ -18,15 +20,18 @@ export function MonopolyAuctionModal({
   onPlaceBid,
   onPass,
 }: MonopolyAuctionModalProps) {
+  const { lang, t } = useI18n();
   if (state.phase !== 'AUCTION' || !state.auction) return null;
 
   const auction = state.auction;
   const space = getSpace(auction.spaceIndex);
+  const loc = getLocalizedSpaceName(space.index, lang);
   const groupMeta = space.colorGroup ? COLOR_GROUP_META[space.colorGroup] : null;
   const headerFg = space.colorGroup ? getDeedHeaderTextColor(space.colorGroup) : '#FFFFFF';
   const isMyTurn = auction.activeBidder === localPlayerId;
-  const myCash = state.players[localPlayerId].cash;
+  const myCash = state.players[localPlayerId]?.cash ?? 0;
   const minBid = auction.highestBidder ? auction.currentBid + auction.minIncrement : 10;
+  const order = getPlayerOrder(state).filter((id) => state.players[id] && !state.players[id].bankrupt);
 
   const bidIncrements = auction.highestBidder
     ? [
@@ -36,17 +41,17 @@ export function MonopolyAuctionModal({
         { label: '+$100', amount: auction.currentBid + 100 },
       ]
     : [
-        { label: 'Enchérir $10', amount: 10 },
-        { label: 'Enchérir $25', amount: 25 },
-        { label: 'Enchérir $50', amount: 50 },
-        { label: 'Enchérir $100', amount: 100 },
+        { label: `${t.monoBidBtn} $10`, amount: 10 },
+        { label: `${t.monoBidBtn} $25`, amount: 25 },
+        { label: `${t.monoBidBtn} $50`, amount: 50 },
+        { label: `${t.monoBidBtn} $100`, amount: 100 },
       ];
 
   return (
     <div
       role="dialog"
       aria-modal="true"
-      aria-label={`Enchères pour ${space.name}`}
+      aria-label={`${t.monoAuctionTitle} — ${loc.name}`}
       data-testid="monopoly-auction-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F242D]/50 p-3.5"
     >
@@ -62,7 +67,7 @@ export function MonopolyAuctionModal({
           >
             <div className="inline-flex items-center gap-1.5 text-[10px] font-extrabold uppercase tracking-[0.2em] opacity-90">
               <Gavel className="w-3.5 h-3.5" />
-              <span>Enchères en direct</span>
+              <span>{t.monoAuctionTitle}</span>
             </div>
             {!groupMeta && (
               <div className="w-14 h-9 mx-auto flex items-center justify-center">
@@ -76,19 +81,44 @@ export function MonopolyAuctionModal({
               </div>
             )}
             <h3 className="font-deed-serif text-lg font-extrabold uppercase tracking-wide leading-tight">
-              {space.name}
+              {loc.name}
             </h3>
             <p className="text-xs font-bold opacity-90 tabular-nums">
-              Valeur nominale : {formatMonopolyCash(space.price ?? 0)}
+              {formatMonopolyCash(space.price ?? 0)}
             </p>
           </div>
 
-          {/* Body */}
-          <div className="p-4 sm:p-5 bg-[#FAF7F2] space-y-4">
+          <div className="p-4 sm:p-5 bg-[#FAF7F2] space-y-3.5">
+            {/* Multi-player bidder pills for 2-4 players */}
+            {order.length > 2 && (
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
+                {order.map((pid) => {
+                  const pl = state.players[pid];
+                  const hasPassed = auction.passed.includes(pid);
+                  const isActive = auction.activeBidder === pid;
+                  return (
+                    <span
+                      key={pid}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${
+                        hasPassed
+                          ? 'bg-[#F3F4F6] text-[#9CA3AF] border-[#E5E7EB] line-through'
+                          : isActive
+                            ? 'bg-[#FFE8E2] text-[#C8412F] border-[#FF6B57]'
+                            : 'bg-white text-[#1F242D] border-[#EAE4DC]'
+                      }`}
+                    >
+                      {pl.name}
+                      {hasPassed ? ` (${t.monoPassedBadge})` : ''}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
+
             {/* Current High Bid */}
             <div className="rounded-2xl bg-[#FFFDF9] border border-[#EAE4DC] p-4 text-center space-y-1.5">
               <p className="text-[11px] font-extrabold uppercase tracking-wider text-[#6B7280]">
-                {auction.highestBidder ? 'Offre la plus haute' : 'Mise de départ'}
+                {t.monoCurrentBidLabel}
               </p>
               <div className="flex justify-center">
                 <BanknoteBadge
@@ -99,17 +129,17 @@ export function MonopolyAuctionModal({
               </div>
               <p className="text-xs font-bold text-[#6B7280]">
                 {auction.highestBidder
-                  ? `En tête : ${state.players[auction.highestBidder].name}`
-                  : 'Aucune enchère placée'}
+                  ? `${t.monoHighestBidderLabel}: ${state.players[auction.highestBidder]?.name ?? ''}`
+                  : t.monoNoBidsYet}
               </p>
             </div>
 
             {isMyTurn ? (
               <div className="space-y-3">
                 <div className="flex items-center justify-between text-xs font-bold text-[#6B7280]">
-                  <span>À ton tour d&apos;enchérir</span>
+                  <span>{t.monoYourBidTurn}</span>
                   <span className="text-[#1F242D] tabular-nums">
-                    Solde : {formatMonopolyCash(myCash)}
+                    {t.monoCashLabel}: {formatMonopolyCash(myCash)}
                   </span>
                 </div>
 
@@ -126,7 +156,7 @@ export function MonopolyAuctionModal({
                         className={`min-h-[44px] rounded-2xl text-xs sm:text-sm font-extrabold tabular-nums transition-all ${
                           disabled
                             ? 'bg-[#EAE4DC] text-[#9CA3AF] cursor-not-allowed'
-                            : 'bg-[#FF6B57] hover:bg-[#F25743] text-white shadow-xs cursor-pointer'
+                            : 'tactile-btn-coral cursor-pointer'
                         }`}
                       >
                         {opt.label} ({formatMonopolyCash(opt.amount)})
@@ -141,13 +171,15 @@ export function MonopolyAuctionModal({
                   onClick={onPass}
                   className="w-full min-h-[44px] rounded-2xl bg-[#FFFDF9] hover:bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA] text-sm font-extrabold cursor-pointer transition-colors"
                 >
-                  Passer / Se retirer
+                  {t.monoPassBtn}
                 </button>
               </div>
             ) : (
               <div className="rounded-2xl bg-[#EFE9FB] border border-[#DDD4F7] px-4 py-3 flex items-center justify-center gap-1.5 text-center text-xs sm:text-sm font-extrabold text-[#5B21B6]">
                 <Clock className="w-4 h-4 shrink-0" />
-                <span>En attente de {state.players[auction.activeBidder].name}…</span>
+                <span>
+                  {t.monoWaitingBidder} {state.players[auction.activeBidder]?.name ?? ''}…
+                </span>
               </div>
             )}
           </div>

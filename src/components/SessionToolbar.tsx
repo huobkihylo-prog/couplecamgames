@@ -16,7 +16,7 @@ import {
 import type { ConnectionMode, ScreenView, VoiceConnectionStatus } from '../types/duoplay';
 import { copyTextToClipboard } from '../utils/clipboard';
 import { useI18n } from '../i18n/LanguageContext';
-import { CoupleCamLogo } from './CoupleCamLogo';
+import { TitritLogo3D } from './TitritLogo3D';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { LocalSpeakingBars, VoiceStatusBadge } from './VoiceStatusBadge';
 
@@ -39,58 +39,6 @@ interface SessionToolbarProps {
   onReturnToRoomMenu: () => void;
   onRequestLeaveRoom: () => void;
   onNotify?: (message: string, tone?: 'success' | 'info' | 'accent') => void;
-}
-
-function getInlineVoiceMeta(status: VoiceConnectionStatus): {
-  dot: string;
-  label: string;
-  shortLabel: string;
-  toneClass: string;
-  isBlocked: boolean;
-} {
-  if (status === 'voice-live-relay') {
-    return {
-      dot: '🟢',
-      label: 'Voice (4G)',
-      shortLabel: 'Voice 4G',
-      toneClass: 'text-[#15803D]',
-      isBlocked: false,
-    };
-  }
-  if (status === 'voice-live') {
-    return {
-      dot: '🟢',
-      label: 'Voice Live',
-      shortLabel: 'Live',
-      toneClass: 'text-[#15803D]',
-      isBlocked: false,
-    };
-  }
-  if (status === 'blocked-failed') {
-    return {
-      dot: '🔴',
-      label: 'Retry',
-      shortLabel: 'Retry',
-      toneClass: 'text-[#DC2626]',
-      isBlocked: true,
-    };
-  }
-  if (status === 'reconnecting') {
-    return {
-      dot: '🟡',
-      label: 'Reconnecting…',
-      shortLabel: 'Sync…',
-      toneClass: 'text-[#B45309]',
-      isBlocked: false,
-    };
-  }
-  return {
-    dot: '🟡',
-    label: 'Voice…',
-    shortLabel: 'Voice…',
-    toneClass: 'text-[#B45309]',
-    isBlocked: false,
-  };
 }
 
 export function SessionToolbar({
@@ -142,66 +90,77 @@ export function SessionToolbar({
   const isInGame = screen === 'parcheesi' || screen === 'monopoly';
   const isMonopoly = screen === 'monopoly';
 
-  // IN-GAME ZERO-CLUTTER TOP BAR: Strictly NO room code (#XXXX), NO AI pill, 3 clean zones!
+  // ULTRA-CLEAN IN-GAME MINIMAL TOP BAR: ZERO room code (#XXXX), ZERO logo banner, pure single-language!
   if (isInGame) {
-    const voiceMeta = getInlineVoiceMeta(voiceStatus);
     const showDuoVoiceStatus = connectionMode !== 'solo' && voiceStatus !== 'idle';
+    const isBlocked = voiceStatus === 'blocked-failed';
+    const isLive = voiceStatus === 'voice-live' || voiceStatus === 'voice-live-relay';
+    const voiceDot = isBlocked ? '🔴' : isLive ? '🟢' : '🟡';
+    const voiceShortText = isBlocked
+      ? t.voiceStatusRetryShort
+      : voiceStatus === 'voice-live-relay'
+        ? t.voiceStatusLive4g
+        : isLive
+          ? t.voiceStatusLive
+          : t.voiceStatusConnecting;
+    const voiceToneClass = isBlocked
+      ? 'text-[#DC2626]'
+      : isLive
+        ? 'text-[#15803D]'
+        : 'text-[#B45309]';
 
     return (
       <header
         data-testid="in-game-top-bar"
-        className="sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/95 backdrop-blur-xl px-2 sm:px-4 py-1.5"
+        className="sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/95 backdrop-blur-xl px-2 sm:px-4 py-1"
       >
-        <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
-          {/* LEFT: Discreet "← Salon" Button */}
-          <div className="flex items-center shrink-0">
-            <button
-              type="button"
-              data-testid="toolbar-back-room-menu"
-              onClick={isHostOrAi ? onReturnToRoomMenu : onRequestLeaveRoom}
-              title={isHostOrAi ? 'Retour au Salon' : t.leaveRoom}
-              aria-label={isHostOrAi ? 'Retour au Salon' : t.leaveRoom}
-              className="min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1 rounded-full text-xs font-extrabold bg-white text-[#1F242D] border border-[#EAE4DC] hover:bg-[#FFFDF9] hover:border-[#FF6B57]/40 shadow-2xs transition-all whitespace-nowrap cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-[#FF6B57] shrink-0 rtl:rotate-180" />
-              <span>Salon</span>
-            </button>
-          </div>
-
-          {/* CENTER: Discreet "🟢 Voice Live • 🎙️ Micro" Badge */}
-          <div
-            data-testid="toolbar-voice-center"
-            className="min-w-0 flex items-center justify-center"
+        <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+          {/* LEFT: Compact "← Lobby" button */}
+          <button
+            type="button"
+            data-testid="toolbar-back-room-menu"
+            onClick={isHostOrAi ? onReturnToRoomMenu : onRequestLeaveRoom}
+            title={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+            aria-label={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+            className="min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold bg-white text-[#1F242D] border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] hover:bg-[#FFFDF9] hover:border-[#FF6B57]/40 transition-all whitespace-nowrap cursor-pointer"
           >
-            <div className="inline-flex items-center gap-1 sm:gap-1.5 px-2 sm:px-2.5 py-1 min-h-[34px] rounded-full bg-white border border-[#EAE4DC] shadow-2xs text-[11px] sm:text-xs font-bold">
+            <ArrowLeft className="w-3.5 h-3.5 text-[#FF6B57] shrink-0 rtl:rotate-180" />
+            <span>{t.lobbyShort}</span>
+          </button>
+
+          {/* RIGHT: Compact Voice/Mute pill + Rules (+ Monopoly Trade) icon pills */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div
+              data-testid="toolbar-voice-center"
+              className="inline-flex items-center gap-1 px-2 py-0.5 min-h-[32px] rounded-full bg-white border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] text-[11px] font-bold"
+            >
               {showDuoVoiceStatus && (
                 <>
-                  {voiceMeta.isBlocked ? (
+                  {isBlocked ? (
                     <button
                       type="button"
                       data-testid="voice-status-badge"
                       data-voice-status={voiceStatus}
                       onClick={onRetryVoiceCall}
-                      title="Voice Blocked — Tap to Retry"
+                      title={t.voiceStatusBlocked}
                       className="inline-flex items-center gap-1 text-[#DC2626] hover:underline whitespace-nowrap cursor-pointer"
                     >
-                      <span aria-hidden="true">{voiceMeta.dot}</span>
-                      <span>{voiceMeta.shortLabel}</span>
+                      <span aria-hidden="true">{voiceDot}</span>
+                      <span>{voiceShortText}</span>
                       <RefreshCw className="w-3 h-3 shrink-0" />
                     </button>
                   ) : (
                     <span
                       data-testid="voice-status-badge"
                       data-voice-status={voiceStatus}
-                      className={`inline-flex items-center gap-1 whitespace-nowrap ${voiceMeta.toneClass}`}
+                      className={`inline-flex items-center gap-1 whitespace-nowrap ${voiceToneClass}`}
                     >
-                      <span aria-hidden="true">{voiceMeta.dot}</span>
-                      <span className="hidden sm:inline">{voiceMeta.label}</span>
-                      <span className="sm:hidden">{voiceMeta.shortLabel}</span>
+                      <span aria-hidden="true">{voiceDot}</span>
+                      <span className="hidden sm:inline">{voiceShortText}</span>
                     </span>
                   )}
                   <span className="text-[#D6CBBB]" aria-hidden="true">
-                    •
+                    ·
                   </span>
                 </>
               )}
@@ -224,24 +183,22 @@ export function SessionToolbar({
                 ) : (
                   <Mic className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
                 )}
-                <span>Micro</span>
+                <span className="hidden sm:inline">{t.micShort}</span>
                 <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
               </button>
             </div>
-          </div>
 
-          {/* RIGHT: Compact "📖 Règles" (+ "🤝 Échange" for Monopoly) */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {onOpenRules && (
               <button
                 type="button"
                 data-testid="toolbar-rules-btn"
                 onClick={onOpenRules}
-                aria-label="Règles"
-                className="min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1 rounded-full bg-white hover:bg-[#FFFDF9] border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] shadow-2xs transition-colors whitespace-nowrap cursor-pointer"
+                title={t.rulesShort}
+                aria-label={t.rulesShort}
+                className="min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#FFFDF9] border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] text-xs font-extrabold text-[#1F242D] transition-colors whitespace-nowrap cursor-pointer"
               >
                 <BookOpen className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
-                <span className={isMonopoly ? 'hidden sm:inline' : 'inline'}>Règles</span>
+                <span className="hidden sm:inline">{t.rulesShort}</span>
               </button>
             )}
 
@@ -251,15 +208,16 @@ export function SessionToolbar({
                 data-testid="toolbar-trade-btn"
                 disabled={!canOpenTrade}
                 onClick={onOpenTrade}
-                aria-label="Échange"
-                className={`min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 sm:px-3 py-1 rounded-full border text-xs font-extrabold shadow-2xs transition-colors whitespace-nowrap ${
+                title={t.tradeShort}
+                aria-label={t.tradeShort}
+                className={`min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full border text-xs font-extrabold transition-colors whitespace-nowrap ${
                   canOpenTrade
-                    ? 'bg-white hover:bg-[#E6F6EF] border-[#EAE4DC] text-[#1F242D] cursor-pointer'
+                    ? 'bg-white hover:bg-[#E6F6EF] border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] text-[#1F242D] cursor-pointer'
                     : 'bg-[#F5F2EC] border-[#EAE4DC] text-[#9CA3AF] cursor-not-allowed'
                 }`}
               >
                 <Handshake className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-                <span className="hidden sm:inline">Échange</span>
+                <span className="hidden sm:inline">{t.tradeShort}</span>
               </button>
             )}
           </div>
@@ -268,18 +226,18 @@ export function SessionToolbar({
     );
   }
 
-  // ROOM MENU HEADER (Preserved cleanly with Logo, Room Code Pill, Voice, Mic & Settings)
+  // ROOM MENU HEADER: TitritGames 3D logo, room code pill, FR|EN|AR switcher, voice, mic & settings
   return (
     <header className="sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/94 backdrop-blur-xl shadow-[0_2px_12px_rgba(31,36,45,0.04)] px-2.5 sm:px-6 py-1.5 sm:py-2">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
-        {/* Left: Brand Logo + Room Code Pill */}
-        <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
-          <CoupleCamLogo size="sm" />
+        {/* Left: 3D TitritGames Logo + Room Code Pill */}
+        <div className="flex items-center gap-2 min-w-0">
+          <TitritLogo3D size="sm" />
 
           {connectionMode === 'solo' ? (
             <span
               data-testid="toolbar-status-pill"
-              className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#EAE4DC] text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-sm whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1 sm:gap-1.5 px-2.5 py-1 rounded-full bg-white border border-[#EAE4DC] text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-2xs whitespace-nowrap shrink-0"
             >
               <span aria-hidden="true">🤖</span>
               <span className="sm:hidden">{t.toolbarAiShort}</span>
@@ -292,8 +250,8 @@ export function SessionToolbar({
                 data-testid="toolbar-copy-code"
                 onClick={handleCopyCode}
                 title={t.copyCodeBtn}
-                aria-label={`${t.roomLabel} #${roomCode} — ${t.copyCodeBtn}`}
-                className="min-h-[34px] inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white border border-[#EAE4DC] hover:border-[#FF6B57]/45 text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                aria-label={`${t.roomLabel} #${roomCode}`}
+                className="min-h-[34px] inline-flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white border border-[#EAE4DC] hover:border-[#FF6B57]/45 text-[11px] sm:text-xs font-bold text-[#1F242D] shadow-2xs transition-all whitespace-nowrap shrink-0 cursor-pointer"
               >
                 <span className="w-2 h-2 rounded-full bg-[#16A34A] shrink-0" />
                 <span className="hidden sm:inline text-[#6B7280] font-semibold">
@@ -316,14 +274,14 @@ export function SessionToolbar({
           )}
         </div>
 
-        {/* Right: Voice Status Badge + Mic Toggle + Settings */}
-        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+        {/* Right: Language Switcher + Voice Status + Mic + Settings */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <div className="hidden sm:block">
+            <LanguageSwitcher />
+          </div>
+
           {connectionMode !== 'solo' && (
-            <VoiceStatusBadge
-              status={voiceStatus}
-              onRetry={onRetryVoiceCall}
-              compact
-            />
+            <VoiceStatusBadge status={voiceStatus} onRetry={onRetryVoiceCall} compact />
           )}
 
           <button
@@ -333,7 +291,7 @@ export function SessionToolbar({
             title={micMuted ? t.micMuted : t.micActive}
             aria-label={micMuted ? t.micMuted : t.micActive}
             aria-pressed={micMuted}
-            className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-full border transition-all shrink-0 shadow-sm cursor-pointer ${
+            className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-full border transition-all shrink-0 shadow-2xs cursor-pointer ${
               micMuted
                 ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5]'
                 : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
@@ -352,7 +310,7 @@ export function SessionToolbar({
               title={t.toolbarSettingsLabel}
               aria-label={t.toolbarSettingsLabel}
               aria-expanded={settingsOpen}
-              className={`w-9 h-9 inline-flex items-center justify-center rounded-full border transition-all shrink-0 shadow-sm cursor-pointer ${
+              className={`w-9 h-9 inline-flex items-center justify-center rounded-full border transition-all shrink-0 shadow-2xs cursor-pointer ${
                 settingsOpen
                   ? 'bg-[#FF6B57] text-white border-[#FF6B57]'
                   : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
@@ -389,7 +347,7 @@ export function SessionToolbar({
                       sfxMuted ? 'bg-[#EAE4DC] text-[#6B7280]' : 'bg-[#E6F6EF] text-[#15803D]'
                     }`}
                   >
-                    {sfxMuted ? 'OFF' : 'ON'}
+                    {sfxMuted ? t.sfxOff : t.sfxOn}
                   </span>
                 </button>
 

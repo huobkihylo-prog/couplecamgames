@@ -1,5 +1,6 @@
 import { RefreshCw } from 'lucide-react';
 import type { VoiceConnectionStatus } from '../types/duoplay';
+import { useI18n } from '../i18n/LanguageContext';
 
 interface LocalSpeakingBarsProps {
   level: number;
@@ -8,8 +9,7 @@ interface LocalSpeakingBarsProps {
 }
 
 /**
- * Tiny animated 3-bar speaking meter driven purely by `localStream` RMS audio level
- * so each player can visually confirm their microphone is picking up sound.
+ * Tiny animated 3-bar speaking meter driven purely by `localStream` RMS audio level.
  */
 export function LocalSpeakingBars({ level, muted, hasMic }: LocalSpeakingBarsProps) {
   const active = hasMic && !muted;
@@ -55,14 +55,10 @@ interface VoiceStatusBadgeProps {
 }
 
 /**
- * Compact live voice status indicator displayed next to the 🎙️ Mic button:
- * - 🟡 Connecting voice...
- * - 🟡 Reconnecting...
- * - 🟢 Voice Live
- * - 🟢 Voice (4G Relay)
- * - 🔴 Voice Blocked — Tap to Retry
+ * Compact localized live voice status indicator displayed next to the Mic button.
  */
 export function VoiceStatusBadge({ status, onRetry, compact = false }: VoiceStatusBadgeProps) {
+  const { t } = useI18n();
   if (status === 'idle') return null;
 
   if (
@@ -74,11 +70,11 @@ export function VoiceStatusBadge({ status, onRetry, compact = false }: VoiceStat
       <span
         data-testid="voice-status-badge"
         data-voice-status={status}
-        title="Connecting voice..."
+        title={t.voiceStatusConnecting}
         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FEF6DC] border border-[#FDE68A] text-[#92400E] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0"
       >
         <span aria-hidden="true">🟡</span>
-        <span className={compact ? 'hidden md:inline' : 'inline'}>Connecting voice...</span>
+        <span className={compact ? 'hidden md:inline' : 'inline'}>{t.voiceStatusConnecting}</span>
       </span>
     );
   }
@@ -88,17 +84,17 @@ export function VoiceStatusBadge({ status, onRetry, compact = false }: VoiceStat
       <span
         data-testid="voice-status-badge"
         data-voice-status={status}
-        title="Reconnecting..."
+        title={t.voiceStatusReconnecting}
         className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FEF6DC] border border-[#FDE68A] text-[#92400E] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0"
       >
         <span aria-hidden="true">🟡</span>
-        <span className={compact ? 'hidden sm:inline' : 'inline'}>Reconnecting...</span>
+        <span className={compact ? 'hidden sm:inline' : 'inline'}>{t.voiceStatusReconnecting}</span>
       </span>
     );
   }
 
   if (status === 'voice-live' || status === 'voice-live-relay') {
-    const label = status === 'voice-live-relay' ? 'Voice (4G Relay)' : 'Voice Live';
+    const label = status === 'voice-live-relay' ? t.voiceStatusLive4g : t.voiceStatusLive;
     return (
       <span
         data-testid="voice-status-badge"
@@ -112,21 +108,18 @@ export function VoiceStatusBadge({ status, onRetry, compact = false }: VoiceStat
     );
   }
 
-  // status === 'blocked-failed'
   return (
     <button
       type="button"
       data-testid="voice-status-badge"
       data-voice-status={status}
       onClick={onRetry}
-      title="Voice Blocked — Tap to Retry"
-      aria-label="Voice Blocked — Tap to Retry"
+      title={t.voiceStatusBlocked}
+      aria-label={t.voiceStatusBlocked}
       className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FCA5A5] text-[#DC2626] text-[10px] sm:text-[11px] font-bold whitespace-nowrap shrink-0 transition-colors cursor-pointer"
     >
       <span aria-hidden="true">🔴</span>
-      <span className={compact ? 'hidden sm:inline' : 'inline'}>
-        Voice Blocked — Tap to Retry
-      </span>
+      <span className={compact ? 'hidden sm:inline' : 'inline'}>{t.voiceStatusBlocked}</span>
       <RefreshCw className="w-3 h-3 shrink-0" />
     </button>
   );

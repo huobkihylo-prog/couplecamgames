@@ -1,8 +1,8 @@
 {
   "entities": {
     "Room": {
-      "title": "Parcheesi Voice Room",
-      "description": "Real-time multiplayer room state, host-controlled Parcheesi launch & locked match settings, authoritative Parcheesi gameState, and audio-only WebRTC SDP signaling.",
+      "title": "TitritGames Voice Room",
+      "description": "Real-time 2-4 player multiplayer room state, host-controlled Parcheesi & Monopoly launch, authoritative game states, synced 3D dice skins, and audio-only WebRTC mesh signaling.",
       "type": "object",
       "properties": {
         "hostName": {
@@ -15,12 +15,16 @@
           "type": "string",
           "minLength": 0,
           "maxLength": 32,
-          "description": "Display name of the guest player once joined (empty string while waiting)."
+          "description": "Display name of the first guest player once joined (empty string while waiting)."
+        },
+        "players": {
+          "type": "object",
+          "description": "Map of 1 to 4 seated room players keyed by seat index ('0'..'3') with name, color, audio status, and 3D dice skin."
         },
         "status": {
           "type": "string",
           "enum": ["waiting", "connected", "playing", "closed"],
-          "description": "Lifecycle status of the room: waiting -> connected (Room Menu) -> playing (Parcheesi) -> closed."
+          "description": "Lifecycle status of the room: waiting -> connected (Room Menu) -> playing -> closed."
         },
         "activeGame": {
           "type": ["string", "null"],
@@ -38,8 +42,8 @@
         },
         "gameMode": {
           "type": "string",
-          "enum": ["1v1", "4p"],
-          "description": "Selected Parcheesi board mode (1v1 or 4p), editable ONLY in Room Menu and strictly locked while activeGame == 'parcheesi'."
+          "enum": ["1v1", "2p", "3p", "4p"],
+          "description": "Selected Parcheesi board mode (1v1, 2p, 3p, or 4p), editable ONLY in Room Menu and strictly locked while activeGame == 'parcheesi'."
         },
         "gameState": {
           "type": ["object", "null"],
@@ -47,11 +51,15 @@
         },
         "monopolyState": {
           "type": ["object", "null"],
-          "description": "Authoritative classic Monopoly match snapshot with monotonic stateVersion and matchId, persisted on the room document for instant sync and page-refresh recovery."
+          "description": "Authoritative classic 2-4 player Monopoly match snapshot with monotonic stateVersion and matchId, persisted on the room document."
         },
         "voice": {
           "type": ["object", "null"],
-          "description": "Dedicated audio-only WebRTC signaling object stored directly on rooms/{code} ({ sessionId, restartNonce, offer, answer, hostCandidates, guestCandidates })."
+          "description": "Legacy 2-player audio-only WebRTC signaling object stored on rooms/{code}."
+        },
+        "voicePairs": {
+          "type": ["object", "null"],
+          "description": "Pairwise audio-only WebRTC mesh signaling map keyed by sorted seat pairs ('0_1', '0_2', '0_3', '1_2', '1_3', '2_3')."
         },
         "offer": {
           "type": ["object", "null"],
@@ -118,6 +126,10 @@
           "enum": ["host", "guest"],
           "description": "Role of the player who sent the chat message."
         },
+        "senderSeat": {
+          "type": "number",
+          "description": "Optional room seat index (0..3) of the sender for 2-4 player rooms."
+        },
         "senderName": {
           "type": "string",
           "minLength": 1,
@@ -144,8 +156,8 @@
       "required": ["sender", "senderName", "text", "kind", "createdAt"]
     },
     "RoomMessage": {
-      "title": "Room Parcheesi Event",
-      "description": "Authoritative Parcheesi move, dice roll, ICE restart signal, or quick taunt event inside a room.",
+      "title": "Room Game Event",
+      "description": "Authoritative game move, dice roll, ICE restart signal, or quick taunt event inside a 2-4 player room.",
       "type": "object",
       "properties": {
         "sender": {
@@ -153,9 +165,13 @@
           "enum": ["host", "guest"],
           "description": "Role of the player who emitted the game event."
         },
+        "senderSeat": {
+          "type": "number",
+          "description": "Optional room seat index (0..3) of the sender."
+        },
         "payload": {
           "type": "object",
-          "description": "Structured Parcheesi event payload containing a valid type field."
+          "description": "Structured game event payload containing a valid type field."
         },
         "createdAt": {
           "type": "string",

@@ -1,6 +1,10 @@
-export type MonopolyPlayerId = 'host' | 'guest';
+export type MonopolyPlayerId = 'host' | 'guest' | 'p2' | 'p3';
+
+export const MONOPOLY_SEAT_IDS: readonly MonopolyPlayerId[] = ['host', 'guest', 'p2', 'p3'];
 
 export type MonopolyTokenId = 'hat' | 'car' | 'dog' | 'ship';
+
+export const MONOPOLY_TOKEN_ORDER: readonly MonopolyTokenId[] = ['hat', 'car', 'dog', 'ship'];
 
 export type MonopolyColorGroup =
   | 'brown'
@@ -129,6 +133,7 @@ export interface MonopolyMoveAnim {
 
 export interface MonopolyLastCard {
   id: number;
+  cardId?: string;
   deck: MonopolyCardDeck;
   title: string;
   description: string;
@@ -138,6 +143,8 @@ export interface MonopolyLastCard {
 export interface MonopolyState {
   matchId: string;
   stateVersion: number;
+  /** Ordered list of 2 to 4 participating player IDs */
+  playerOrder: MonopolyPlayerId[];
   turn: MonopolyPlayerId;
   phase: MonopolyPhase;
   dice: [number, number] | null;
@@ -145,7 +152,7 @@ export interface MonopolyState {
   doublesCount: number;
   hasRolledThisTurn: boolean;
   extraRollPending: boolean;
-  players: Record<MonopolyPlayerId, MonopolyPlayerState>;
+  players: Record<string, MonopolyPlayerState>;
   /** Space index string ("1".."39") -> owner player id */
   ownership: Record<string, MonopolyPlayerId>;
   /** Space index string -> 0..5 (5 = hotel) */
@@ -183,6 +190,7 @@ export type MonopolyAction =
   | { type: 'USE_JAIL_CARD' }
   | {
       type: 'PROPOSE_TRADE';
+      targetPlayerId?: MonopolyPlayerId;
       offerCash: number;
       requestCash: number;
       offerSpaces: number[];

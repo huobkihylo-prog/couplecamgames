@@ -4,7 +4,7 @@ import {
   canMortgageProperty,
   canSellHouse,
   canUnmortgageProperty,
-  getOpponent,
+  getActiveOpponents,
   getOwnedSpaces,
   getSpace,
   getUnmortgageCost,
@@ -19,14 +19,19 @@ function evaluateSpaceStrategicValue(
 ): number {
   const space = getSpace(spaceIndex);
   const basePrice = space.price ?? 100;
-  const oppId = getOpponent(aiId);
+  const opponents = getActiveOpponents(state, aiId);
 
   if (space.type === 'street' && space.colorGroup) {
     const groupSpaces = COLOR_GROUP_META[space.colorGroup].spaces;
     const aiOwned = groupSpaces.filter((idx) => state.ownership[String(idx)] === aiId).length;
-    const oppOwned = groupSpaces.filter((idx) => state.ownership[String(idx)] === oppId).length;
-    if (aiOwned === groupSpaces.length - 1) return Math.round(basePrice * 1.65); // Completes monopoly!
-    if (oppOwned === groupSpaces.length - 1) return Math.round(basePrice * 1.45); // Blocks opponent monopoly!
+    const maxOppOwned = Math.max(
+      0,
+      ...opponents.map(
+        (oppId) => groupSpaces.filter((idx) => state.ownership[String(idx)] === oppId).length,
+      ),
+    );
+    if (aiOwned === groupSpaces.length - 1) return Math.round(basePrice * 1.65);
+    if (maxOppOwned === groupSpaces.length - 1) return Math.round(basePrice * 1.45);
     if (aiOwned > 0) return Math.round(basePrice * 1.2);
     return basePrice;
   }
@@ -40,7 +45,7 @@ function evaluateSpaceStrategicValue(
 }
 
 /**
- * Evaluates a trade offer sent TO the AI and decides whether to accept or decline.
+ * Evaluates a trade offer sent TO the AI in a 2-4 player game and decides whether to accept or decline.
  */
 export function evaluateTradeForAI(
   state: MonopolyState,
@@ -49,24 +54,20 @@ export function evaluateTradeForAI(
   const trade = state.trade;
   if (!trade || trade.to !== aiId) return 'DECLINE_TRADE';
 
-  // Value received by AI (what proposer offers)
   let aiGain = trade.offerCash + trade.offerJailCards * 55;
   for (const idx of trade.offerSpaces) {
-    const space = getSpace(idx);
     const val = evaluateSpaceStrategicValue(state, aiId, idx);
     aiGain += state.mortgaged[String(idx)] ? Math.round(val * 0.55) : val;
   }
 
-  // Value given up by AI (what proposer requests)
   let aiGive = trade.requestCash + trade.requestJailCards * 55;
-  const oppId = getOpponent(aiId);
+  const proposerId = trade.from;
   for (const idx of trade.requestSpaces) {
     const space = getSpace(idx);
     let val = space.price ?? 100;
-    // Protect monopolies and avoid handing opponent a completed monopoly cheaply
     if (space.type === 'street' && space.colorGroup) {
       const groupSpaces = COLOR_GROUP_META[space.colorGroup].spaces;
-      const oppOwned = groupSpaces.filter((s) => state.ownership[String(s)] === oppId).length;
+      const oppOwned = groupSpaces.filter((s) => state.ownership[String(s)] === proposerId).length;
       if (ownsFullColorGroup(state, aiId, space.colorGroup)) {
         val = Math.round(val * 2.1);
       } else if (oppOwned === groupSpaces.length - 1) {
@@ -76,29 +77,27 @@ export function evaluateTradeForAI(
     aiGive += state.mortgaged[String(idx)] ? Math.round(val * 0.6) : val;
   }
 
-  // Accept if fair or slightly favorable (within 95% threshold)
   return aiGain >= aiGive * 0.95 ? 'ACCEPT_TRADE' : 'DECLINE_TRADE';
 }
 
 /**
- * Computes the next single authoritative MonopolyAction for the AI player (`guest` in Solo AI mode).
- * Returns `null` when it is not the AI's turn to act.
+ * Computes the next single authoritative MonopolyAction for any AI player (`guest`, `p2`, or `p3`).
+ * Returns `null` when it is not this AI's turn to act.
  */
 export function decideNextAIAction(
   state: MonopolyState,
   aiId: MonopolyPlayerId = 'guest',
 ): MonopolyAction | null {
   if (state.phase === 'GAME_OVER') return null;
-
   const ai = state.players[aiId];
-  const oppId = getOpponent(aiId);
+  if (!ai || ai.bankrupt) return null;
 
-  // 1. Incoming Trade Offer -> Evaluate fair value
+  // 1. Incoming Trade Offer
   if (state.phase === 'TRADE_PENDING' && state.trade?.to === aiId) {
     return { type: evaluateTradeForAI(state, aiId) };
   }
 
-  // 2. Active Auction -> AI's turn to bid or pass
+  // 2. Active Auction
   if (state.phase === 'AUCTION' && state.auction?.activeBidder === aiId) {
     const auction = state.auction;
     const minBid = auction.highestBidder ? auction.currentBid + auction.minIncrement : 10;
@@ -107,20 +106,17 @@ export function decideNextAIAction(
       evaluateSpaceStrategicValue(state, aiId, auction.spaceIndex),
     );
     if (minBid <= maxWilling && ai.cash >= minBid) {
-      // Bid cleanly in sensible increments
-      const bid = minBid;
-      return { type: 'PLACE_BID', amount: bid };
+      return { type: 'PLACE_BID', amount: minBid };
     }
     return { type: 'PASS_AUCTION' };
   }
 
-  // 3. Debt / Raise Funds -> Pay if covered, else mortgage non-monopolies, sell houses, or declare bankruptcy
+  // 3. Debt / Raise Funds
   if (state.phase === 'RAISE_FUNDS' && state.debt?.debtor === aiId) {
     if (ai.cash >= state.debt.amount) {
       return { type: 'PAY_DEBT' };
     }
 
-    // Step A: Mortgage unimproved properties NOT in a completed monopoly first
     const owned = getOwnedSpaces(state, aiId);
     const nonMonopolyMortgage = owned.find((idx) => {
       if (!canMortgageProperty(state, aiId, idx)) return false;
@@ -131,23 +127,19 @@ export function decideNextAIAction(
       return { type: 'MORTGAGE_PROPERTY', spaceIndex: nonMonopolyMortgage };
     }
 
-    // Step B: Sell houses evenly
     const sellable = owned.find((idx) => canSellHouse(state, aiId, idx));
     if (sellable !== undefined) {
       return { type: 'SELL_HOUSE', spaceIndex: sellable };
     }
 
-    // Step C: Mortgage remaining properties
     const anyMortgage = owned.find((idx) => canMortgageProperty(state, aiId, idx));
     if (anyMortgage !== undefined) {
       return { type: 'MORTGAGE_PROPERTY', spaceIndex: anyMortgage };
     }
 
-    // No way to cover debt -> Declare Bankruptcy
     return { type: 'DECLARE_BANKRUPTCY' };
   }
 
-  // All remaining phases require it to be the AI's turn
   if (state.turn !== aiId) return null;
 
   // 4. BUY_OR_AUCTION
@@ -162,30 +154,31 @@ export function decideNextAIAction(
     return { type: 'DECLINE_PROPERTY' };
   }
 
-  // 5. WAIT_ROLL (including smart Jail exit decision)
+  // 5. WAIT_ROLL
   if (state.phase === 'WAIT_ROLL') {
     if (ai.inJail) {
       if (ai.getOutOfJailCards > 0) {
         return { type: 'USE_JAIL_CARD' };
       }
-      // Early-to-mid game: pay $50 to buy properties; late game when opponent has built monopolies: stay & roll
-      const oppHasDevelopedMonopoly = (Object.keys(COLOR_GROUP_META) as MonopolyColorGroup[]).some(
-        (g) =>
-          ownsFullColorGroup(state, oppId, g) &&
-          COLOR_GROUP_META[g].spaces.some((idx) => (state.houses[String(idx)] ?? 0) >= 2),
+      const opponents = getActiveOpponents(state, aiId);
+      const anyOppHasDevelopedMonopoly = opponents.some((oppId) =>
+        (Object.keys(COLOR_GROUP_META) as MonopolyColorGroup[]).some(
+          (g) =>
+            ownsFullColorGroup(state, oppId, g) &&
+            COLOR_GROUP_META[g].spaces.some((idx) => (state.houses[String(idx)] ?? 0) >= 2),
+        ),
       );
-      if (!oppHasDevelopedMonopoly && ai.cash >= 350 && ai.cash >= MONOPOLY_JAIL_FINE) {
+      if (!anyOppHasDevelopedMonopoly && ai.cash >= 350 && ai.cash >= MONOPOLY_JAIL_FINE) {
         return { type: 'PAY_JAIL_FINE' };
       }
     }
     return { type: 'ROLL_DICE' };
   }
 
-  // 6. MANAGE_TURN: Unmortgage good properties, build houses evenly while keeping reserve, then end turn
+  // 6. MANAGE_TURN
   if (state.phase === 'MANAGE_TURN') {
     const owned = getOwnedSpaces(state, aiId);
 
-    // Unmortgage if wealthy (> $550 reserve)
     for (const idx of owned) {
       const sp = getSpace(idx);
       if (canUnmortgageProperty(state, aiId, idx) && ai.cash - getUnmortgageCost(sp) >= 420) {
@@ -193,7 +186,6 @@ export function decideNextAIAction(
       }
     }
 
-    // Build houses evenly on completed monopolies while keeping >= $260 cash reserve
     for (const idx of owned) {
       const sp = getSpace(idx);
       if (canBuildHouse(state, aiId, idx) && sp.houseCost && ai.cash - sp.houseCost >= 260) {

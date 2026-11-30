@@ -11,25 +11,34 @@ import {
   Mic,
   MicOff,
   Trophy,
+  UserPlus,
+  Users,
 } from 'lucide-react';
-import type {
-  FloatingQuickReaction,
-  MicAccessStatus,
-  ParchisiDiceCount,
-  ParchisiMode,
-  QuickReactionEmoji,
-  RoomChatMessage,
-  RoomRole,
-  VoiceConnectionStatus,
+import {
+  ROOM_SEAT_COLOR_ORDER,
+  ROOM_SEAT_HEX,
+  type AiOpponentCount,
+  type DiceSkin,
+  type FloatingQuickReaction,
+  type MicAccessStatus,
+  type ParchisiDiceCount,
+  type ParchisiMode,
+  type QuickReactionEmoji,
+  type RoomChatMessage,
+  type RoomPlayerSlot,
+  type RoomRole,
+  type RoomSeatIndex,
+  type VoiceConnectionStatus,
 } from '../types/duoplay';
 import type { MonopolyTokenId } from '../game/monopolyTypes';
 import { MONOPOLY_TOKENS } from '../game/monopolyData';
 import { buildRoomShareUrl, copyTextToClipboard } from '../utils/clipboard';
 import { useI18n } from '../i18n/LanguageContext';
-import { VoiceAvatarCard } from './VoiceAvatarCard';
+import { getLocalizedDiceSkinLabel, getLocalizedTokenName } from '../i18n/i18n';
 import { LiveChatPanel } from './LiveChatPanel';
 import { LocalSpeakingBars, VoiceStatusBadge } from './VoiceStatusBadge';
 import { MonopolyRulesModal } from './monopoly/MonopolyRulesModal';
+import { DiceSkinSelector } from './StyledDie';
 
 interface RoomMenuViewProps {
   roomCode: string;
@@ -37,6 +46,10 @@ interface RoomMenuViewProps {
   isGuest: boolean;
   isAIMode: boolean;
   localRole: RoomRole;
+  localSeat: RoomSeatIndex;
+  roomPlayers: RoomPlayerSlot[];
+  aiOpponentCount: AiOpponentCount;
+  diceSkin: DiceSkin;
   hostName: string;
   guestName: string;
   guestConnected: boolean;
@@ -56,10 +69,13 @@ interface RoomMenuViewProps {
   guestMicMuted: boolean;
   localSpeaking: boolean;
   remoteSpeaking: boolean;
+  remoteSpeakingBySeat: Record<number, boolean>;
   chatMessages: RoomChatMessage[];
   floatingReactions: FloatingQuickReaction[];
   onSetDiceCount: (count: ParchisiDiceCount) => void;
   onSetGameMode: (mode: ParchisiMode) => void;
+  onSetAiOpponentCount: (count: AiOpponentCount) => void;
+  onSetDiceSkin: (skin: DiceSkin) => void;
   onStartParcheesi: () => void;
   onStartMonopoly: (hostToken: MonopolyTokenId, guestToken: MonopolyTokenId) => void;
   onToggleMic: () => void;
@@ -70,17 +86,24 @@ interface RoomMenuViewProps {
   onNotify?: (message: string, tone?: 'success' | 'info' | 'accent') => void;
 }
 
+const SEAT_PASTEL_BG: readonly string[] = [
+  'bg-[#FFF2EE] border-[#FFD3C8]',
+  'bg-[#EEF9F2] border-[#C5EBD3]',
+  'bg-[#EFF6FF] border-[#C8DFFE]',
+  'bg-[#FEF9E7] border-[#F8E29D]',
+];
+
 export function RoomMenuView({
   roomCode,
   isHost,
-  isGuest,
   isAIMode,
   localRole,
-  hostName,
-  guestName,
+  localSeat,
+  roomPlayers,
+  aiOpponentCount,
+  diceSkin,
   guestConnected,
   diceCount,
-  gameMode,
   parcheesiWins,
   monopolyWins,
   micMuted,
@@ -89,16 +112,14 @@ export function RoomMenuView({
   hasLocalMic,
   localAudioLevel,
   voiceStatus,
-  hostHasAudio,
-  guestHasAudio,
-  hostMicMuted,
-  guestMicMuted,
   localSpeaking,
   remoteSpeaking,
+  remoteSpeakingBySeat,
   chatMessages,
   floatingReactions,
   onSetDiceCount,
-  onSetGameMode,
+  onSetAiOpponentCount,
+  onSetDiceSkin,
   onStartParcheesi,
   onStartMonopoly,
   onToggleMic,
@@ -108,25 +129,16 @@ export function RoomMenuView({
   onSendQuickReaction,
   onNotify,
 }: RoomMenuViewProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [monopolyRulesOpen, setMonopolyRulesOpen] = useState(false);
   const [selectedToken, setSelectedToken] = useState<MonopolyTokenId>('hat');
 
   const canControlGame = isHost || isAIMode;
-  const canLaunchGame = canControlGame && guestConnected;
+  const activePlayerCount = Math.max(1, roomPlayers.length);
+  const canLaunchGame = canControlGame && (isAIMode || activePlayerCount >= 2 || guestConnected);
   const partnerDefaultToken: MonopolyTokenId = selectedToken === 'car' ? 'dog' : 'car';
-
-  const hostIsLocal = isHost || isAIMode;
-  const guestIsLocal = isGuest;
-
-  const effectiveHostHasAudio = hostIsLocal ? micStatus === 'granted' : hostHasAudio;
-  const effectiveGuestHasAudio = guestIsLocal ? micStatus === 'granted' : guestHasAudio;
-  const effectiveHostMuted = hostIsLocal ? micMuted : hostMicMuted;
-  const effectiveGuestMuted = guestIsLocal ? micMuted : guestMicMuted;
-  const effectiveHostSpeaking = hostIsLocal ? localSpeaking : remoteSpeaking;
-  const effectiveGuestSpeaking = guestIsLocal ? localSpeaking : remoteSpeaking;
 
   const handleCopyCode = async () => {
     if (!roomCode || isAIMode) return;
@@ -148,12 +160,17 @@ export function RoomMenuView({
     }
   };
 
+  const slotBySeat = new Map<RoomSeatIndex, RoomPlayerSlot>();
+  for (const p of roomPlayers) {
+    slotBySeat.set(p.seat, p);
+  }
+
   return (
     <main
       data-testid="room-menu-view"
       className="relative flex-1 min-h-0 w-full overflow-y-auto bg-[#FAF7F2] text-[#1F242D]"
     >
-      {/* Subtle pastel radial background matching Home */}
+      {/* Subtle pastel radial ambiance */}
       <div
         aria-hidden="true"
         className="pointer-events-none fixed inset-0 overflow-hidden -z-0"
@@ -186,12 +203,12 @@ export function RoomMenuView({
         </div>
       )}
 
-      <div className="relative z-10 max-w-6xl mx-auto px-3.5 sm:px-6 py-4 sm:py-6">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
-          {/* LEFT 7 COLUMNS: Room Code + Voice Avatars + Parcheesi Launch Card */}
-          <div className="lg:col-span-7 space-y-4 sm:space-y-5">
-            {/* 1. Room Header & Invite Controls */}
-            <section className="bg-white border border-[#EAE4DC] rounded-3xl p-4 sm:p-5 shadow-[0_4px_20px_rgba(31,36,45,0.05)] space-y-4">
+      <div className="relative z-10 max-w-6xl mx-auto px-3.5 sm:px-6 py-4 sm:py-5">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+          {/* LEFT 7 COLUMNS: Room Code + 2x2 4-Player Grid + 3D Dice Skin Picker + 2 Game Cards */}
+          <div className="lg:col-span-7 space-y-4">
+            {/* 1. Room Header, Invite Controls & 2x2 4-Player Seat Grid */}
+            <section className="tactile-card rounded-3xl p-4 sm:p-5 space-y-4">
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div className="space-y-1 min-w-0">
                   <div className="flex items-center gap-2 flex-wrap">
@@ -201,18 +218,23 @@ export function RoomMenuView({
                     <span
                       data-testid="room-menu-connection-badge"
                       className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-extrabold ${
-                        guestConnected
+                        canLaunchGame || guestConnected
                           ? 'bg-[#E6F6EF] text-[#15803D]'
                           : 'bg-[#FEF6DC] text-[#B45309]'
                       }`}
                     >
                       <span
                         className={`w-2 h-2 rounded-full ${
-                          guestConnected ? 'bg-[#16A34A]' : 'bg-[#F59E0B] animate-pulse'
+                          canLaunchGame || guestConnected
+                            ? 'bg-[#16A34A]'
+                            : 'bg-[#F59E0B] animate-pulse'
                         }`}
                       />
                       <span>
-                        {guestConnected ? t.roomMenuPartnerReady : t.roomMenuWaitingGuest}
+                        {activePlayerCount}/4 ·{' '}
+                        {canLaunchGame || guestConnected
+                          ? t.roomMenuPlayersReady
+                          : t.roomMenuWaitingPlayers}
                       </span>
                     </span>
                   </div>
@@ -262,9 +284,9 @@ export function RoomMenuView({
                 </div>
               </div>
 
-              {/* Room Code & Share Invite Link (Duo Mode) */}
+              {/* Room Code & Share Invite Link (Multiplayer Mode) */}
               {!isAIMode && roomCode && (
-                <div className="rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] p-3 sm:p-3.5 flex flex-wrap items-center justify-between gap-2.5">
+                <div className="rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] p-3 flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex items-center gap-2.5">
                     <span className="text-xs font-bold uppercase tracking-wider text-[#6B7280]">
                       {t.shareCodeLabel}
@@ -283,7 +305,7 @@ export function RoomMenuView({
                       type="button"
                       data-testid="room-menu-copy-code"
                       onClick={handleCopyCode}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#FFFDF9] border border-[#EAE4DC] text-xs font-bold text-[#1F242D] shadow-2xs transition-colors cursor-pointer"
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#FFFDF9] border border-[#EAE4DC] text-xs font-bold text-[#1F242D] shadow-2xs transition-colors cursor-pointer"
                     >
                       {copiedCode ? (
                         <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
@@ -297,7 +319,7 @@ export function RoomMenuView({
                       type="button"
                       data-testid="room-menu-copy-link"
                       onClick={handleCopyInviteLink}
-                      className="min-h-[38px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFE8E2] hover:bg-[#FFDAD0] border border-[#FFD1C7] text-xs font-extrabold text-[#C8412F] shadow-2xs transition-colors cursor-pointer"
+                      className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFE8E2] hover:bg-[#FFDAD0] border border-[#FFD1C7] text-xs font-extrabold text-[#C8412F] shadow-2xs transition-colors cursor-pointer"
                     >
                       {copiedLink ? (
                         <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
@@ -310,32 +332,159 @@ export function RoomMenuView({
                 </div>
               )}
 
-              {/* Voice Avatar Cards (Host + Guest/AI) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <VoiceAvatarCard
-                  testId="voice-card-host"
-                  name={hostName || 'Hôte'}
-                  roleLabel={t.hostTag}
-                  isLocal={hostIsLocal}
-                  hasAudio={effectiveHostHasAudio}
-                  isMuted={effectiveHostMuted}
-                  isSpeaking={effectiveHostSpeaking}
-                  accent="coral"
-                />
+              {/* Solo AI Opponent Count Selector (1, 2, or 3 AI -> 2 to 4 players!) */}
+              {isAIMode && (
+                <div
+                  data-testid="room-menu-ai-count"
+                  className="rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] p-3 flex flex-wrap items-center justify-between gap-2.5"
+                >
+                  <div className="inline-flex items-center gap-2 text-xs font-extrabold text-[#1F242D]">
+                    <Users className="w-4 h-4 text-[#7C5CFC]" />
+                    <span>{t.roomMenuAiOpponentsLabel}</span>
+                  </div>
+                  <div className="inline-flex items-center gap-1 p-1 rounded-full bg-white border border-[#EAE4DC]">
+                    {([1, 2, 3] as AiOpponentCount[]).map((count) => {
+                      const active = aiOpponentCount === count;
+                      const label =
+                        count === 1 ? t.roomMenuAi1 : count === 2 ? t.roomMenuAi2 : t.roomMenuAi3;
+                      return (
+                        <button
+                          key={count}
+                          type="button"
+                          data-testid={`room-menu-ai-count-${count}`}
+                          aria-pressed={active}
+                          onClick={() => onSetAiOpponentCount(count)}
+                          className={`min-h-[32px] px-3 py-1 rounded-full text-xs font-extrabold transition-all cursor-pointer ${
+                            active
+                              ? 'bg-[#7C5CFC] text-white shadow-xs'
+                              : 'text-[#6B7280] hover:text-[#1F242D]'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
-                <VoiceAvatarCard
-                  testId="voice-card-guest"
-                  name={guestName || t.guestTag}
-                  roleLabel={isAIMode ? t.aiTag : t.guestTag}
-                  isLocal={guestIsLocal}
-                  isAi={isAIMode}
-                  isWaiting={!guestConnected}
-                  hasAudio={effectiveGuestHasAudio}
-                  isMuted={effectiveGuestMuted}
-                  isSpeaking={effectiveGuestSpeaking}
-                  accent={isAIMode ? 'lavender' : 'gold'}
-                />
+              {/* 2x2 4-Player Seat Grid */}
+              <div
+                data-testid="room-menu-player-grid"
+                className="grid grid-cols-2 gap-2.5"
+              >
+                {([0, 1, 2, 3] as RoomSeatIndex[]).map((seat) => {
+                  const slot = slotBySeat.get(seat);
+                  const seatColor = ROOM_SEAT_COLOR_ORDER[seat];
+                  const hex = ROOM_SEAT_HEX[seatColor];
+
+                  if (!slot) {
+                    return (
+                      <div
+                        key={seat}
+                        data-testid={`room-seat-${seat}-empty`}
+                        className="rounded-2xl border border-dashed border-[#DDD3C5] bg-[#FAF7F2]/60 px-3 py-3 flex items-center gap-2.5 text-[#9CA3AF]"
+                      >
+                        <div className="w-9 h-9 rounded-full bg-white border border-dashed border-[#D6CBBB] flex items-center justify-center shrink-0">
+                          <UserPlus className="w-4 h-4 text-[#B5ABA0]" />
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-xs font-bold text-[#9CA3AF] truncate">
+                            {t.roomMenuOpenSeat}
+                          </p>
+                          <p className="text-[10px] font-semibold text-[#B5ABA0]">
+                            #{seat + 1}
+                          </p>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const isMe = slot.seat === localSeat;
+                  const speaking = isMe
+                    ? localSpeaking
+                    : Boolean(remoteSpeakingBySeat[slot.seat] ?? (slot.seat === 1 && remoteSpeaking));
+                  const muted = isMe ? micMuted : slot.micMuted;
+                  const audioLive = isMe ? micStatus === 'granted' : slot.hasAudio;
+                  const initials = slot.name.trim().slice(0, 2).toUpperCase() || `P${seat + 1}`;
+
+                  return (
+                    <div
+                      key={seat}
+                      data-testid={`room-seat-${seat}`}
+                      className={`rounded-2xl border px-3 py-2.5 flex items-center gap-2.5 transition-all ${
+                        SEAT_PASTEL_BG[seat]
+                      } ${speaking ? 'ring-2 ring-[#FF6B57]/50 shadow-sm' : ''}`}
+                    >
+                      <div
+                        style={{ backgroundColor: hex.dot }}
+                        className="relative w-9 h-9 rounded-full text-white font-extrabold text-xs flex items-center justify-center shrink-0 shadow-xs"
+                      >
+                        {initials}
+                        {(slot.isHost || slot.seat === 0) && (
+                          <span className="absolute -top-1 -end-1 w-4 h-4 rounded-full bg-[#FEF6DC] border border-white text-[#D97706] flex items-center justify-center">
+                            <Crown className="w-2.5 h-2.5" />
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1 min-w-0">
+                          <p className="text-xs sm:text-sm font-extrabold text-[#1F242D] truncate">
+                            {slot.name}
+                          </p>
+                          {isMe && (
+                            <span className="px-1.5 py-0.2 rounded-full bg-white/90 text-[9px] font-extrabold text-[#FF6B57] shrink-0">
+                              {t.youTag}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-1.5 mt-0.5 text-[10px] font-bold text-[#6B7280]">
+                          <span>
+                            {slot.isAi
+                              ? t.aiTag
+                              : slot.isHost || slot.seat === 0
+                                ? t.hostTag
+                                : t.guestTag}
+                          </span>
+                          <span>·</span>
+                          <span className="truncate">
+                            🎲 {getLocalizedDiceSkinLabel(slot.diceSkin, lang)}
+                          </span>
+                        </div>
+                      </div>
+
+                      {!slot.isAi && (
+                        <span
+                          className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 ${
+                            muted
+                              ? 'bg-[#FEE2E2] text-[#DC2626]'
+                              : speaking
+                                ? 'bg-[#16A34A] text-white animate-pulse'
+                                : audioLive
+                                  ? 'bg-white/90 text-[#15803D]'
+                                  : 'bg-white/70 text-[#9CA3AF]'
+                          }`}
+                        >
+                          {muted ? <MicOff className="w-3.5 h-3.5" /> : <Mic className="w-3.5 h-3.5" />}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
+
+              {/* 3D Dice Skin Selector (Simple / Girly / Golden) */}
+              <DiceSkinSelector
+                value={diceSkin}
+                onChange={onSetDiceSkin}
+                labels={{
+                  title: t.diceSkinTitle,
+                  simple: t.diceSkinSimple,
+                  girly: t.diceSkinGirly,
+                  golden: t.diceSkinGolden,
+                }}
+              />
 
               {micHint && (
                 <p className="text-xs font-medium text-[#6B7280] bg-[#FAF7F2] border border-[#EAE4DC] rounded-xl px-3 py-2">
@@ -344,17 +493,16 @@ export function RoomMenuView({
               )}
             </section>
 
-            {/* 2. Two-Game Pastel Bento Selector: Parcheesi & Classic Monopoly (Host-Controlled Start) */}
+            {/* 2. Two-Game Tactile 3D Pastel Bento Selector: Parcheesi & Classic Monopoly */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {/* CARD 1: PARCHEESI ROYAL (100% Preserved Controls) */}
+              {/* CARD 1: PARCHEESI ROYAL (2–4 Players) */}
               <section
                 data-testid="room-menu-parcheesi-card"
-                className="bg-white border border-[#EAE4DC] rounded-3xl p-4 sm:p-5 shadow-[0_6px_26px_rgba(31,36,45,0.06)] flex flex-col justify-between gap-4"
+                className="tactile-card rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-4"
               >
-                <div className="space-y-4">
+                <div className="space-y-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">
-                      {/* Classic 4-Color Parcheesi Emblem */}
                       <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#FEF6DC] via-[#FFFDF9] to-[#FFE8E2] border border-[#F3E3BE] p-1.5 grid grid-cols-2 gap-1 shrink-0 shadow-xs">
                         <span className="rounded-sm bg-[#1E88E5]" />
                         <span className="rounded-sm bg-[#FBC02D]" />
@@ -384,17 +532,15 @@ export function RoomMenuView({
                     )}
                   </div>
 
-                  {/* 🎲 1 Dé / 🎲🎲 2 Dés & Mode Selectors */}
+                  {/* 1 Die / 2 Dice Selector (Locked once launched) */}
                   <div className="rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] p-3 space-y-2">
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-extrabold uppercase tracking-wider text-[#6B7280]">
                         {t.roomMenuDiceLabel}
                       </span>
-                      {!canControlGame && (
-                        <span className="text-[10px] font-bold text-[#7C5CFC]">
-                          {t.roomMenuDiceHostHint}
-                        </span>
-                      )}
+                      <span className="text-[11px] font-extrabold text-[#FF6B57] tabular-nums">
+                        {Math.max(2, activePlayerCount)}P
+                      </span>
                     </div>
 
                     <div
@@ -431,46 +577,6 @@ export function RoomMenuView({
                         {t.roomMenuDice2}
                       </button>
                     </div>
-
-                    <div className="pt-0.5 space-y-1.5">
-                      <span className="block text-[11px] font-extrabold uppercase tracking-wider text-[#6B7280]">
-                        {t.roomMenuModeLabel}
-                      </span>
-                      <div
-                        role="group"
-                        aria-label={t.roomMenuModeLabel}
-                        className="grid grid-cols-2 gap-1.5 p-1 rounded-full bg-white border border-[#EAE4DC]"
-                      >
-                        <button
-                          type="button"
-                          data-testid="room-menu-mode-1v1"
-                          aria-pressed={gameMode === '1v1'}
-                          disabled={!canControlGame}
-                          onClick={() => onSetGameMode('1v1')}
-                          className={`min-h-[36px] px-2 py-1 rounded-full text-[11px] font-extrabold transition-all whitespace-nowrap ${
-                            gameMode === '1v1'
-                              ? 'bg-[#1F242D] text-white shadow-xs'
-                              : 'text-[#6B7280] hover:text-[#1F242D]'
-                          } ${canControlGame ? 'cursor-pointer' : 'cursor-default opacity-90'}`}
-                        >
-                          {t.roomMenuMode1v1}
-                        </button>
-                        <button
-                          type="button"
-                          data-testid="room-menu-mode-4p"
-                          aria-pressed={gameMode === '4p'}
-                          disabled={!canControlGame}
-                          onClick={() => onSetGameMode('4p')}
-                          className={`min-h-[36px] px-2 py-1 rounded-full text-[11px] font-extrabold transition-all whitespace-nowrap ${
-                            gameMode === '4p'
-                              ? 'bg-[#7C5CFC] text-white shadow-xs'
-                              : 'text-[#6B7280] hover:text-[#1F242D]'
-                          } ${canControlGame ? 'cursor-pointer' : 'cursor-default opacity-90'}`}
-                        >
-                          {t.roomMenuMode4p}
-                        </button>
-                      </div>
-                    </div>
                   </div>
                 </div>
 
@@ -484,7 +590,7 @@ export function RoomMenuView({
                     onClick={onStartParcheesi}
                     className={`w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-sm font-extrabold transition-all whitespace-nowrap ${
                       canLaunchGame
-                        ? 'btn-shine bg-[#FF6B57] hover:bg-[#F25743] text-white shadow-[0_8px_22px_-4px_rgba(255,107,87,0.4)] hover:-translate-y-0.5 cursor-pointer'
+                        ? 'btn-shine tactile-btn-coral cursor-pointer'
                         : 'bg-[#EAE4DC] text-[#6B7280] cursor-not-allowed'
                     }`}
                   >
@@ -508,15 +614,14 @@ export function RoomMenuView({
                 )}
               </section>
 
-              {/* CARD 2: CLASSIC MONOPOLY */}
+              {/* CARD 2: CLASSIC MONOPOLY (2–4 Players) */}
               <section
                 data-testid="room-menu-monopoly-card"
-                className="bg-white border border-[#EAE4DC] rounded-3xl p-4 sm:p-5 shadow-[0_6px_26px_rgba(31,36,45,0.06)] flex flex-col justify-between gap-4"
+                className="tactile-card rounded-3xl p-4 sm:p-5 flex flex-col justify-between gap-4"
               >
-                <div className="space-y-4">
+                <div className="space-y-3.5">
                   <div className="flex items-start justify-between gap-3">
                     <div className="flex items-start gap-3 min-w-0">
-                      {/* Classic Monopoly Emblem styled in Cream & Pastel */}
                       <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#E6F6EF] via-[#F7FCF9] to-[#FFE8E2] border border-[#C7E9D6] flex flex-col items-center justify-center shrink-0 shadow-xs relative overflow-hidden">
                         <span className="text-xl leading-none">🎩</span>
                         <span className="mt-0.5 px-1 rounded-xs bg-[#D92D20] text-white text-[7px] font-black tracking-wider">
@@ -553,19 +658,13 @@ export function RoomMenuView({
                         {t.roomMenuMonopolyTokenLabel}
                       </span>
                       <span className="text-[11px] font-extrabold text-[#15803D] tabular-nums">
-                        $1,500 · Duo
+                        $1,500 · {Math.max(2, activePlayerCount)}P
                       </span>
                     </div>
 
                     <div className="grid grid-cols-4 gap-1.5">
                       {(Object.keys(MONOPOLY_TOKENS) as MonopolyTokenId[]).map((tid) => {
                         const tok = MONOPOLY_TOKENS[tid];
-                        const shortLabel: Record<MonopolyTokenId, string> = {
-                          hat: 'Hat',
-                          car: 'Car',
-                          dog: 'Dog',
-                          ship: 'Ship',
-                        };
                         const active = selectedToken === tid;
                         return (
                           <button
@@ -581,8 +680,8 @@ export function RoomMenuView({
                             } ${canControlGame ? 'cursor-pointer' : 'cursor-default opacity-85'}`}
                           >
                             <span className="text-base leading-none">{tok.emoji}</span>
-                            <span className="text-[9.5px] font-bold mt-0.5">
-                              {shortLabel[tid]}
+                            <span className="text-[9.5px] font-bold mt-0.5 truncate max-w-full px-0.5">
+                              {getLocalizedTokenName(tid, lang)}
                             </span>
                           </button>
                         );
@@ -596,7 +695,7 @@ export function RoomMenuView({
                       className="w-full min-h-[36px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#FFE8E2]/60 border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] cursor-pointer transition-colors"
                     >
                       <BookOpen className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
-                      <span>{t.roomMenuMonopolyRulesLink.replace(/^📖\s*/, '')}</span>
+                      <span>{t.roomMenuMonopolyRulesLink}</span>
                     </button>
                   </div>
                 </div>
@@ -610,7 +709,7 @@ export function RoomMenuView({
                     onClick={() => onStartMonopoly(selectedToken, partnerDefaultToken)}
                     className={`w-full min-h-[48px] inline-flex items-center justify-center gap-2 px-4 py-3 rounded-2xl text-sm font-extrabold transition-all whitespace-nowrap ${
                       canLaunchGame
-                        ? 'btn-shine bg-[#16A34A] hover:bg-[#15803D] text-white shadow-[0_8px_22px_-4px_rgba(22,163,74,0.38)] hover:-translate-y-0.5 cursor-pointer'
+                        ? 'btn-shine tactile-btn-sage cursor-pointer'
                         : 'bg-[#EAE4DC] text-[#6B7280] cursor-not-allowed'
                     }`}
                   >
@@ -636,11 +735,12 @@ export function RoomMenuView({
             </div>
           </div>
 
-          {/* RIGHT 5 COLUMNS: Persistent Live Chat + Quick Reactions (❤️ 😂 🔥) */}
+          {/* RIGHT 5 COLUMNS: Persistent Live Chat + Quick Reactions */}
           <div className="lg:col-span-5">
             <LiveChatPanel
               messages={chatMessages}
               localRole={localRole}
+              localSeat={localSeat}
               onSendMessage={onSendChatMessage}
               onSendReaction={onSendQuickReaction}
               variant="inline"

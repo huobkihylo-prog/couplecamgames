@@ -1,11 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { MessageCircle, Send, X } from 'lucide-react';
-import type { QuickReactionEmoji, RoomChatMessage, RoomRole } from '../types/duoplay';
+import type {
+  QuickReactionEmoji,
+  RoomChatMessage,
+  RoomRole,
+  RoomSeatIndex,
+} from '../types/duoplay';
 import { useI18n } from '../i18n/LanguageContext';
 
 interface LiveChatPanelProps {
   messages: RoomChatMessage[];
   localRole: RoomRole;
+  localSeat?: RoomSeatIndex;
   onSendMessage: (text: string) => Promise<void> | void;
   onSendReaction: (emoji: QuickReactionEmoji) => Promise<void> | void;
   variant?: 'inline' | 'drawer' | 'floating';
@@ -17,6 +23,7 @@ const REACTIONS: QuickReactionEmoji[] = ['❤️', '😂', '🔥'];
 export function LiveChatPanel({
   messages,
   localRole,
+  localSeat,
   onSendMessage,
   onSendReaction,
   variant = 'inline',
@@ -60,10 +67,10 @@ export function LiveChatPanel({
       }
       className={`flex flex-col border border-[#EAE4DC] overflow-hidden ${
         variant === 'floating'
-          ? 'w-[min(92vw,340px)] h-[min(52vh,390px)] rounded-3xl bg-white/92 backdrop-blur-md shadow-[0_20px_50px_rgba(31,36,45,0.20)]'
+          ? 'w-[min(92vw,340px)] h-[min(50vh,370px)] rounded-3xl bg-white/92 backdrop-blur-md shadow-[0_18px_46px_rgba(31,36,45,0.18)] border-b-4 border-b-[#DED6C9]'
           : variant === 'drawer'
             ? 'bg-white h-full w-full max-w-sm rounded-s-3xl shadow-[0_20px_50px_rgba(31,36,45,0.22)]'
-            : 'bg-white rounded-3xl shadow-[0_4px_20px_rgba(31,36,45,0.06)] h-[320px] sm:h-[360px]'
+            : 'tactile-card rounded-3xl h-[320px] sm:h-[360px]'
       }`}
     >
       {/* Header + Quick Reactions */}
@@ -88,7 +95,7 @@ export function LiveChatPanel({
               type="button"
               data-testid={`quick-reaction-${emoji === '❤️' ? 'heart' : emoji === '😂' ? 'laugh' : 'fire'}`}
               onClick={() => void onSendReaction(emoji)}
-              aria-label={`Reaction ${emoji}`}
+              aria-label={emoji}
               className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#FAF7F2] hover:bg-[#FFE8E2] active:scale-90 border border-[#EAE4DC] text-sm flex items-center justify-center transition-all cursor-pointer"
             >
               {emoji}
@@ -100,7 +107,7 @@ export function LiveChatPanel({
               type="button"
               data-testid="close-chat-drawer"
               onClick={onClose}
-              aria-label="Fermer le chat"
+              aria-label={t.chatCloseAria}
               className="ms-1 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#FAF7F2] hover:bg-[#F1ECE3] border border-[#EAE4DC] text-[#6B7280] flex items-center justify-center transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />
@@ -123,7 +130,10 @@ export function LiveChatPanel({
           </div>
         ) : (
           messages.map((msg) => {
-            const isMine = msg.sender === localRole;
+            const isMine =
+              typeof msg.senderSeat === 'number' && localSeat !== undefined
+                ? msg.senderSeat === localSeat
+                : msg.sender === localRole;
             if (msg.kind === 'reaction') {
               return (
                 <div
@@ -195,7 +205,7 @@ export function LiveChatPanel({
   if (variant === 'drawer') {
     return (
       <div
-        className="fixed inset-0 z-50 flex justify-end bg-[#1F242D]/30 backdrop-blur-[2px]"
+        className="fixed inset-0 z-50 flex justify-end bg-transparent"
         onClick={(e) => {
           if (e.target === e.currentTarget) onClose?.();
         }}

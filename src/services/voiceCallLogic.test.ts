@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  aggregateMeshVoiceStatus,
   applyAudioSenderTuning,
   attachAudioOrRecvOnly,
   AUDIO_MAX_BITRATE_BPS,
@@ -10,19 +11,23 @@ import {
   extractInboundAudioStats,
   fetchMeteredTurnServers,
   generateVoiceSessionId,
+  getVoicePairKey,
   ICE_CANDIDATE_POOL_SIZE,
   ICE_RESTART_COOLDOWN_MS,
   ICE_RESTART_MAX_ATTEMPTS,
   ICE_SERVERS,
   IceCandidateQueue,
   IceRestartLimiter,
+  isPairOfferer,
   NO_AUDIO_PACKETS_GRACE_MS,
   parseMeteredTurnServers,
   parseRoomVoiceField,
+  parseRoomVoicePairs,
   parseVoiceCandidate,
   resolveVoiceIceServers,
   serializeVoiceCandidate,
   tuneOpusSdp,
+  VALID_VOICE_PAIR_KEYS,
 } from './voiceCallLogic';
 
 test('ICE_SERVERS includes Google & Twilio STUN defaults, pool size is 4, and buildVoiceIceServers appends optional TURN credentials', () => {
@@ -522,3 +527,30 @@ test('attachAudioOrRecvOnly attaches live enabled local audio track OR falls bac
     { kind: 'audio', direction: 'recvonly' },
   ]);
 });
+
+test('4-player audio mesh helpers normalize pair keys, deterministic offerer roles, voicePairs map, and aggregated status', () => {
+  assert.equal(VALID_VOICE_PAIR_KEYS.length, 6);
+  assert.equal(getVoicePairKey(0, 3), '0_3');
+  assert.equal(getVoicePairKey(3, 0), '0_3');
+  assert.equal(getVoicePairKey(2, 1), '1_2');
+
+  assert.equal(isPairOfferer(0, 1), true);
+  assert.equal(isPairOfferer(1, 0), false);
+  assert.equal(isPairOfferer(1, 3), true);
+  assert.equal(isPairOfferer(3, 2), false);
+
+  const pairs = parseRoomVoicePairs({
+    '0_1': { sessionId: 'v-1', offer: null, answer: null, hostCandidates: [], guestCandidates: [] },
+    '1_3': { sessionId: 'v-2', offer: { type: 'offer', sdp: 'v=0' }, answer: null, hostCandidates: [], guestCandidates: [] },
+    invalid_pair: { sessionId: 'v-bad' },
+  });
+  assert.deepEqual(Object.keys(pairs).sort(), ['0_1', '1_3']);
+  assert.equal(pairs['1_3']?.offer?.type, 'offer');
+
+  assert.equal(aggregateMeshVoiceStatus([], false, false), 'idle');
+  assert.equal(aggregateMeshVoiceStatus([], true, false), 'waiting-partner');
+  assert.equal(aggregateMeshVoiceStatus(['voice-live', 'reconnecting'], true, true), 'voice-live');
+  assert.equal(aggregateMeshVoiceStatus(['voice-live-relay', 'connecting-ice'], true, true), 'voice-live-relay');
+  assert.equal(aggregateMeshVoiceStatus(['blocked-failed', 'blocked-failed'], true, true), 'blocked-failed');
+});
+

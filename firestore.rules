@@ -29,7 +29,7 @@ service cloud.firestore {
     }
 
     function isValidGameMode(val) {
-      return val is string && val in ['1v1', '4p'];
+      return val is string && val in ['1v1', '2p', '3p', '4p'];
     }
 
     function isValidSdp(sdpObj, expectedType) {
@@ -84,7 +84,7 @@ service cloud.firestore {
         gs.phase is string &&
         gs.phase in ['READY', 'WAIT_ROLL', 'WAIT_MOVE', 'GAME_OVER'] &&
         gs.mode is string &&
-        gs.mode in ['1v1', '4p'] &&
+        gs.mode in ['1v1', '2p', '3p', '4p'] &&
         gs.diceCount is int &&
         gs.diceCount in [1, 2] &&
         gs.diceCount == roomDiceCount &&
@@ -126,14 +126,16 @@ service cloud.firestore {
       );
     }
 
-    // Exact 27-key MonopolyState validation
+    // 27-28 key 2-4 player MonopolyState validation
     function isValidMonopolyState(ms) {
       return ms == null || (
         ms is map &&
-        ms.size() == 27 &&
+        ms.size() >= 27 &&
+        ms.size() <= 28 &&
         ms.keys().hasOnly([
           'matchId',
           'stateVersion',
+          'playerOrder',
           'turn',
           'phase',
           'dice',
@@ -166,8 +168,9 @@ service cloud.firestore {
         ms.stateVersion is int &&
         ms.stateVersion >= 0 &&
         ms.stateVersion <= 100000 &&
+        (!('playerOrder' in ms) || (ms.playerOrder is list && ms.playerOrder.size() >= 2 && ms.playerOrder.size() <= 4)) &&
         ms.turn is string &&
-        ms.turn in ['host', 'guest'] &&
+        ms.turn in ['host', 'guest', 'p2', 'p3'] &&
         ms.phase is string &&
         ms.phase in ['WAIT_ROLL', 'BUY_OR_AUCTION', 'AUCTION', 'MANAGE_TURN', 'RAISE_FUNDS', 'TRADE_PENDING', 'GAME_OVER'] &&
         (ms.dice == null || (ms.dice is list && ms.dice.size() == 2)) &&
@@ -180,7 +183,8 @@ service cloud.firestore {
         ms.hasRolledThisTurn is bool &&
         ms.extraRollPending is bool &&
         ms.players is map &&
-        ms.players.size() == 2 &&
+        ms.players.size() >= 2 &&
+        ms.players.size() <= 4 &&
         ms.ownership is map &&
         ms.ownership.size() <= 40 &&
         ms.houses is map &&
@@ -195,13 +199,13 @@ service cloud.firestore {
         (ms.auction == null || (ms.auction is map && ms.auction.size() <= 8)) &&
         (ms.trade == null || (ms.trade is map && ms.trade.size() <= 12)) &&
         (ms.debt == null || (ms.debt is map && ms.debt.size() <= 8)) &&
-        (ms.lastCard == null || (ms.lastCard is map && ms.lastCard.size() <= 8)) &&
+        (ms.lastCard == null || (ms.lastCard is map && ms.lastCard.size() <= 9)) &&
         (ms.lastMoveAnim == null || (ms.lastMoveAnim is map && ms.lastMoveAnim.size() <= 6)) &&
         ms.lastEventText is string &&
         ms.lastEventText.size() <= 200 &&
         ms.eventLog is list &&
         ms.eventLog.size() <= 24 &&
-        (ms.winner == null || (ms.winner is string && ms.winner in ['host', 'guest'])) &&
+        (ms.winner == null || (ms.winner is string && ms.winner in ['host', 'guest', 'p2', 'p3'])) &&
         (ms.winReason == null || (ms.winReason is string && ms.winReason.size() <= 200)) &&
         ms.turnCount is int &&
         ms.turnCount >= 0 &&
@@ -219,6 +223,13 @@ service cloud.firestore {
         !('stateVersion' in prev) ||
         next.matchId != prev.matchId ||
         next.stateVersion >= prev.stateVersion;
+    }
+
+    function isValidPlayersMap(p) {
+      return p is map &&
+        p.size() >= 1 &&
+        p.size() <= 4 &&
+        p.keys().hasOnly(['0', '1', '2', '3']);
     }
 
     function isValidRoomCore(data) {
@@ -241,6 +252,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'hostName',
           'guestName',
+          'players',
           'status',
           'activeGame',
           'scores',
@@ -249,6 +261,7 @@ service cloud.firestore {
           'gameState',
           'monopolyState',
           'voice',
+          'voicePairs',
           'offer',
           'answer',
           'webrtcGen',
@@ -264,6 +277,7 @@ service cloud.firestore {
         data.hostName.size() <= 32 &&
         data.guestName is string &&
         data.guestName.size() <= 32 &&
+        (!('players' in data) || isValidPlayersMap(data.players)) &&
         data.status is string &&
         data.status in ['waiting', 'connected', 'playing', 'closed'] &&
         isValidActiveGame(data.activeGame) &&
@@ -317,11 +331,26 @@ service cloud.firestore {
       );
     }
 
+    function isValidVoicePairs(vp) {
+      return vp == null || (
+        vp is map &&
+        vp.size() <= 6 &&
+        vp.keys().hasOnly(['0_1', '0_2', '0_3', '1_2', '1_3', '2_3']) &&
+        (!('0_1' in vp) || isValidVoiceField(vp['0_1'])) &&
+        (!('0_2' in vp) || isValidVoiceField(vp['0_2'])) &&
+        (!('0_3' in vp) || isValidVoiceField(vp['0_3'])) &&
+        (!('1_2' in vp) || isValidVoiceField(vp['1_2'])) &&
+        (!('1_3' in vp) || isValidVoiceField(vp['1_3'])) &&
+        (!('2_3' in vp) || isValidVoiceField(vp['2_3']))
+      );
+    }
+
     function isValidRoom(data) {
       return isValidRoomCore(data) &&
         (!('gameState' in data) || isValidGameState(data.gameState, data.diceCount)) &&
         (!('monopolyState' in data) || isValidMonopolyState(data.monopolyState)) &&
         (!('voice' in data) || isValidVoiceField(data.voice)) &&
+        (!('voicePairs' in data) || isValidVoicePairs(data.voicePairs)) &&
         (!('offer' in data) || isValidSdp(data.offer, 'offer')) &&
         (!('answer' in data) || isValidSdp(data.answer, 'answer'));
     }
@@ -337,6 +366,7 @@ service cloud.firestore {
         (!changed.hasAny(['gameState', 'diceCount']) || !('gameState' in next) || isValidGameState(next.gameState, next.diceCount)) &&
         (!changed.hasAny(['monopolyState']) || !('monopolyState' in next) || isValidMonopolyState(next.monopolyState)) &&
         (!changed.hasAny(['voice']) || !('voice' in next) || isValidVoiceField(next.voice)) &&
+        (!changed.hasAny(['voicePairs']) || !('voicePairs' in next) || isValidVoicePairs(next.voicePairs)) &&
         (!changed.hasAny(['offer']) || !('offer' in next) || isValidSdp(next.offer, 'offer')) &&
         (!changed.hasAny(['answer']) || !('answer' in next) || isValidSdp(next.answer, 'answer')) && (
           // Action 2C: Host commits authoritative Parcheesi gameState & scores while playing (diceCount & gameMode STRICTLY LOCKED)
@@ -367,12 +397,13 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
-          // Action 1: Guest joins the room into Room Menu (or rejoins active game) without mutating activeGame or settings
+          // Action 1: Guest joins the room (seats 1..3) into Room Menu (or rejoins active game) without mutating activeGame or settings
           (
             next.status == (prev.activeGame in ['parcheesi', 'monopoly'] ? 'playing' : 'connected') &&
             next.activeGame == prev.activeGame &&
-            next.guestName.size() >= 1 &&
+            (next.guestName.size() >= 1 || ('players' in next && next.players.size() >= 2)) &&
             changed.hasOnly([
+              'players',
               'guestName',
               'status',
               'guestHasAudio',
@@ -465,13 +496,14 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
-          // Action 3V: Isolated WebRTC audio signaling stored directly on rooms/{code}.voice (offer/answer/candidates)
+          // Action 3V: Isolated WebRTC audio signaling stored directly on rooms/{code}.voice or voicePairs
           (
             next.status in ['waiting', 'connected', 'playing'] &&
             next.guestName == prev.guestName &&
             next.activeGame == prev.activeGame &&
             changed.hasOnly([
               'voice',
+              'voicePairs',
               'hostHasAudio',
               'guestHasAudio',
               'hostMicMuted',
@@ -479,12 +511,13 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
-          // Action 5: Update microphone / audio availability indicators
+          // Action 5: Update microphone / audio availability / player slot diceSkin indicators
           (
             next.status == prev.status &&
             next.guestName == prev.guestName &&
             next.activeGame == prev.activeGame &&
             changed.hasOnly([
+              'players',
               'hostHasAudio',
               'guestHasAudio',
               'hostMicMuted',
@@ -512,9 +545,10 @@ service cloud.firestore {
     function isValidChatMessage(data) {
       return data is map &&
         data.keys().hasAll(['sender', 'senderName', 'text', 'kind', 'createdAt']) &&
-        data.keys().hasOnly(['sender', 'senderName', 'text', 'kind', 'createdAt']) &&
+        data.keys().hasOnly(['sender', 'senderSeat', 'senderName', 'text', 'kind', 'createdAt']) &&
         data.sender is string &&
         data.sender in ['host', 'guest'] &&
+        (!('senderSeat' in data) || (data.senderSeat is int && data.senderSeat >= 0 && data.senderSeat <= 3)) &&
         data.senderName is string &&
         data.senderName.size() >= 1 &&
         data.senderName.size() <= 32 &&
@@ -529,9 +563,10 @@ service cloud.firestore {
     function isValidMessage(data) {
       return data is map &&
         data.keys().hasAll(['sender', 'payload', 'createdAt']) &&
-        data.keys().hasOnly(['sender', 'payload', 'createdAt']) &&
+        data.keys().hasOnly(['sender', 'senderSeat', 'payload', 'createdAt']) &&
         data.sender is string &&
         data.sender in ['host', 'guest'] &&
+        (!('senderSeat' in data) || (data.senderSeat is int && data.senderSeat >= 0 && data.senderSeat <= 3)) &&
         data.payload is map &&
         data.payload.size() >= 1 &&
         data.payload.size() <= 32 &&
@@ -612,6 +647,7 @@ service cloud.firestore {
         (!('gameState' in incoming()) || incoming().gameState == null) &&
         (!('monopolyState' in incoming()) || incoming().monopolyState == null) &&
         (!('voice' in incoming()) || incoming().voice == null) &&
+        (!('voicePairs' in incoming()) || incoming().voicePairs == null) &&
         (!('offer' in incoming()) || incoming().offer == null) &&
         (!('answer' in incoming()) || incoming().answer == null);
 

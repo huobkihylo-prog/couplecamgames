@@ -13,6 +13,7 @@
   --color-ink-500: #6b7280;
   --color-coral-500: #ff6b57;
   --color-coral-600: #f25743;
+  --color-gold-500: #e8b931;
   --color-violet-500: #7c5cfc;
   --color-peach-100: #ffe8e2;
   --color-sage-500: #16a34a;
@@ -55,13 +56,162 @@
   }
 
   button:not(:disabled):active {
-    transform: scale(0.95);
+    transform: translateY(1.5px) scale(0.98);
   }
 
   :focus-visible {
     outline: 2px solid #ff6b57;
     outline-offset: 2px;
   }
+}
+
+/* --- Tactile 3D Game UI Surfaces --- */
+.tactile-card {
+  background: #ffffff;
+  border: 1px solid #eae4dc;
+  border-bottom-width: 4px;
+  border-bottom-color: #dfd6ca;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 10px 26px -10px rgba(31, 36, 45, 0.08);
+}
+
+.tactile-btn-coral {
+  color: #ffffff;
+  background: linear-gradient(180deg, #ff7e6c 0%, #ff6b57 52%, #f15642 100%);
+  border-bottom: 4px solid #c93d2b;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.35),
+    0 8px 20px -5px rgba(255, 107, 87, 0.42);
+  transition: transform 140ms var(--ease-fluid), filter 140ms ease, box-shadow 140ms ease;
+}
+.tactile-btn-coral:hover:not(:disabled) {
+  filter: brightness(1.03);
+  transform: translateY(-1px);
+}
+.tactile-btn-coral:active:not(:disabled) {
+  transform: translateY(2px) scale(0.985);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 3px 10px -3px rgba(255, 107, 87, 0.38);
+}
+
+.tactile-btn-sage {
+  color: #ffffff;
+  background: linear-gradient(180deg, #22c55e 0%, #16a34a 55%, #15803d 100%);
+  border-bottom: 4px solid #146331;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.3),
+    0 8px 20px -5px rgba(22, 163, 74, 0.36);
+  transition: transform 140ms var(--ease-fluid), filter 140ms ease;
+}
+.tactile-btn-sage:hover:not(:disabled) {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+}
+.tactile-btn-sage:active:not(:disabled) {
+  transform: translateY(2px) scale(0.985);
+}
+
+.tactile-btn-cream {
+  background: linear-gradient(180deg, #ffffff 0%, #fffdf9 70%, #f7f1e8 100%);
+  border: 1px solid #eae4dc;
+  border-bottom-width: 3px;
+  border-bottom-color: #d9cfc2;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 4px 12px -4px rgba(31, 36, 45, 0.08);
+  transition: transform 140ms var(--ease-fluid), border-color 140ms ease;
+}
+.tactile-btn-cream:hover:not(:disabled) {
+  border-color: #ff6b57;
+}
+.tactile-btn-cream:active:not(:disabled) {
+  transform: translateY(1.5px) scale(0.985);
+}
+
+.tactile-btn-dark {
+  color: #ffffff;
+  background: linear-gradient(180deg, #2b323f 0%, #1f242d 100%);
+  border-bottom: 4px solid #11151b;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.14),
+    0 8px 18px -6px rgba(31, 36, 45, 0.35);
+  transition: transform 140ms var(--ease-fluid), filter 140ms ease;
+}
+.tactile-btn-dark:active:not(:disabled) {
+  transform: translateY(2px) scale(0.985);
+}
+
+/* --- TitritGames 3D Moving Logo & Welcome Orbits --- */
+@keyframes titritLogoFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) rotateX(0deg) rotateY(-2deg);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) rotateX(4deg) rotateY(3deg);
+  }
+}
+
+@keyframes titritSheenSweep {
+  0%,
+  58% {
+    transform: translate3d(-140%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  68% {
+    opacity: 0.72;
+  }
+  84% {
+    transform: translate3d(240%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+@keyframes titritOrbitSlow {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) rotate(-6deg);
+  }
+  50% {
+    transform: translate3d(8px, -14px, 0) rotate(7deg);
+  }
+}
+
+@keyframes titritOrbitAlt {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) rotate(6deg);
+  }
+  50% {
+    transform: translate3d(-10px, -12px, 0) rotate(-8deg);
+  }
+}
+
+.titrit-logo-3d {
+  transform-style: preserve-3d;
+  animation: titritLogoFloat 4.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+.titrit-logo-sheen {
+  animation: titritSheenSweep 5.4s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+.titrit-orbit-a {
+  animation: titritOrbitSlow 7.5s ease-in-out infinite;
+  will-change: transform;
+}
+
+.titrit-orbit-b {
+  animation: titritOrbitAlt 8.8s ease-in-out infinite;
+  will-change: transform;
 }
 
 .glass-panel {
@@ -71,7 +221,7 @@
 }
 
 .glass-pill {
-  background: rgba(255, 255, 255, 0.9);
+  background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
   border: 1px solid #eae4dc;
@@ -106,120 +256,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-.mirror-video {
-  transform: scaleX(-1);
-}
-
-canvas[data-testid] {
-  touch-action: none;
-}
-
 .no-scrollbar {
   scrollbar-width: none;
   -ms-overflow-style: none;
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
-}
-
-@keyframes vinylSpinSlow {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes musicEqPulse {
-  0%,
-  100% {
-    transform: scaleY(0.24);
-  }
-  50% {
-    transform: scaleY(1);
-  }
-}
-
-@keyframes quizWrongShake {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  20% {
-    transform: translateX(-7px);
-  }
-  40% {
-    transform: translateX(7px);
-  }
-  60% {
-    transform: translateX(-5px);
-  }
-  80% {
-    transform: translateX(4px);
-  }
-}
-
-@keyframes freezeFlashFade {
-  0% {
-    opacity: 0.92;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-@keyframes hubReactionFloat {
-  0% {
-    opacity: 0;
-    transform: translateY(10px) scale(0.7);
-  }
-  20% {
-    opacity: 1;
-    transform: translateY(-6px) scale(1.15);
-  }
-  100% {
-    opacity: 0;
-    transform: translateY(-56px) scale(1);
-  }
-}
-
-.animate-vinyl-spin {
-  animation: vinylSpinSlow 6s linear infinite;
-}
-
-.animate-music-eq {
-  transform-origin: bottom;
-  animation: musicEqPulse 0.65s ease-in-out infinite;
-}
-
-.animate-quiz-shake {
-  animation: quizWrongShake 0.36s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
-}
-
-.animate-freeze-flash {
-  animation: freezeFlashFade 0.48s ease-out forwards;
-}
-
-.animate-reaction-float {
-  animation: hubReactionFloat 1.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-}
-
-@keyframes freezeCaughtFlash {
-  0% {
-    opacity: 0.72;
-  }
-  45% {
-    opacity: 0.38;
-  }
-  100% {
-    opacity: 0;
-  }
-}
-
-.animate-freeze-caught-flash {
-  animation: freezeCaughtFlash 0.65s cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  will-change: opacity;
 }
 
 /* --- Parcheesi 60fps GPU-Accelerated Animations (transform & opacity ONLY) --- */
@@ -240,7 +282,8 @@ canvas[data-testid] {
 }
 
 @keyframes parchisiPlayableFloat {
-  0%, 100% {
+  0%,
+  100% {
     transform: translate3d(0, -1.5px, 0) scale(1.08);
   }
   50% {
@@ -254,7 +297,8 @@ canvas[data-testid] {
 }
 
 @keyframes parchisiHaloPulse {
-  0%, 100% {
+  0%,
+  100% {
     transform: scale(0.92);
     opacity: 0.92;
   }
@@ -270,7 +314,8 @@ canvas[data-testid] {
 }
 
 @keyframes parchisiDestPulse {
-  0%, 100% {
+  0%,
+  100% {
     transform: scale(0.92);
     opacity: 0.96;
   }
@@ -285,39 +330,154 @@ canvas[data-testid] {
   will-change: transform, opacity;
 }
 
-/* True 6-Face 3D CSS Cube Dice (100% visible at every angle, zero edge-on collapse) */
-.parchisi-die-scene {
-  --die-size: 36px;
-  --die-half: 18px;
+/* --- StyledDie 3D Cube (Simple / Girly / Golden) --- */
+.styled-die-scene {
+  --die-size: 40px;
+  --die-half: 20px;
+  position: relative;
   width: var(--die-size);
   height: var(--die-size);
-  perspective: 340px;
-  -webkit-perspective: 340px;
+  perspective: 360px;
+  -webkit-perspective: 360px;
 }
 
-.parchisi-die-scene--compact {
+.styled-die-scene--sm {
   --die-size: 32px;
   --die-half: 16px;
 }
 
+.styled-die-scene--md {
+  --die-size: 38px;
+  --die-half: 19px;
+}
+
+.styled-die-scene--lg {
+  --die-size: 46px;
+  --die-half: 23px;
+}
+
 @media (min-width: 640px) {
-  .parchisi-die-scene {
+  .styled-die-scene--md {
     --die-size: 42px;
     --die-half: 21px;
   }
-
-  .parchisi-die-scene--compact {
-    --die-size: 38px;
-    --die-half: 19px;
+  .styled-die-scene--lg {
+    --die-size: 50px;
+    --die-half: 25px;
   }
 }
 
-.parchisi-die-lift {
+.styled-die-lift {
   width: 100%;
   height: 100%;
   transform-style: preserve-3d;
   -webkit-transform-style: preserve-3d;
   will-change: transform;
+}
+
+.styled-die-cube {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.styled-die-core {
+  position: absolute;
+  inset: 2px;
+  border-radius: 5px;
+}
+
+.styled-die-face {
+  position: absolute;
+  inset: 0;
+  border-radius: 8px;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+/* Skin 1: Simple Matte Ivory */
+.styled-die-face--simple {
+  background: linear-gradient(145deg, #ffffff 0%, #fffdf9 56%, #ebe1d2 100%);
+  border: 1.5px solid #cbbba5;
+  box-shadow:
+    inset 0 2px 3px rgba(255, 255, 255, 0.98),
+    inset 0 -2.5px 4px rgba(120, 96, 68, 0.22);
+}
+.styled-die-core--simple {
+  background: #e6dac7;
+}
+
+/* Skin 2: Girly Blush Pink + Pearl Rim */
+.styled-die-face--girly {
+  background: linear-gradient(145deg, #ffe4f0 0%, #ffb8d9 52%, #ff8ec4 100%);
+  border: 1.6px solid #fff5fa;
+  box-shadow:
+    inset 0 2px 4px rgba(255, 255, 255, 0.92),
+    inset 0 -3px 5px rgba(186, 46, 114, 0.28),
+    0 0 0 0.8px rgba(244, 114, 182, 0.55);
+}
+.styled-die-core--girly {
+  background: #f9a8d4;
+}
+
+/* Skin 3: Golden Brushed Metallic */
+.styled-die-face--golden {
+  background: linear-gradient(138deg, #fff3b0 0%, #f5d15b 32%, #e8b931 64%, #c48f14 100%);
+  border: 1.6px solid #fff6c9;
+  box-shadow:
+    inset 0 2px 4px rgba(255, 253, 232, 0.92),
+    inset 0 -3px 5px rgba(112, 74, 6, 0.38),
+    0 0 0 0.8px rgba(196, 143, 20, 0.65);
+}
+.styled-die-core--golden {
+  background: #d9a420;
+}
+
+/* Girly Landing Sparkles & Golden Landing Shimmer */
+@keyframes dieSparklePop {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  35% {
+    opacity: 1;
+    transform: scale(1.2) rotate(22deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.5) rotate(60deg) translate3d(0, -6px, 0);
+  }
+}
+
+.die-sparkle-pop {
+  animation: dieSparklePop 720ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes dieGoldenShimmer {
+  0% {
+    transform: translate3d(-135%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(165%, 0, 0) skewX(-24deg);
+    opacity: 0;
+  }
+}
+
+.die-golden-shimmer {
+  animation: dieGoldenShimmer 760ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
 }
 
 @keyframes parchisiDieArcA {
@@ -331,7 +491,7 @@ canvas[data-testid] {
     transform: translate3d(1px, -2px, 0) scale(1.04);
   }
   88% {
-    transform: translate3d(0, 1.5px, 0) scale(0.96);
+    transform: translate3d(0, 1.5px, 0) scale(0.95);
   }
   100% {
     transform: translate3d(0, 0, 0) scale(1);
@@ -349,7 +509,7 @@ canvas[data-testid] {
     transform: translate3d(-1px, -2px, 0) scale(1.04);
   }
   90% {
-    transform: translate3d(0, 1.5px, 0) scale(0.96);
+    transform: translate3d(0, 1.5px, 0) scale(0.95);
   }
   100% {
     transform: translate3d(0, 0, 0) scale(1);
@@ -364,39 +524,7 @@ canvas[data-testid] {
   animation: parchisiDieArcB 540ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
 
-.parchisi-die-cube {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  transform-style: preserve-3d;
-  -webkit-transform-style: preserve-3d;
-  will-change: transform;
-}
-
-.parchisi-die-face {
-  position: absolute;
-  inset: 0;
-  border-radius: 7px;
-  background: linear-gradient(145deg, #ffffff 0%, #f7f0e6 58%, #dfccb2 100%);
-  border: 1.5px solid #bfa078;
-  box-shadow:
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.92),
-    inset 0 -2px 3px rgba(132, 96, 54, 0.24);
-  backface-visibility: hidden;
-  -webkit-backface-visibility: hidden;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.parchisi-die-core {
-  position: absolute;
-  inset: 2px;
-  border-radius: 4px;
-  background: #e7d6be;
-}
-
-/* --- Monopoly True 3D Dice (preserve-3d stage + X/Y/Z tumble + dynamic ground shadow) --- */
+/* --- Monopoly True 3D Dice --- */
 .monopoly-die-scene {
   --die-size: 40px;
   --die-half: 20px;
@@ -456,7 +584,12 @@ canvas[data-testid] {
   height: 12px;
   transform: translateX(-50%);
   border-radius: 9999px;
-  background: radial-gradient(ellipse at center, rgba(31, 36, 45, 0.28) 0%, rgba(31, 36, 45, 0.08) 58%, transparent 78%);
+  background: radial-gradient(
+    ellipse at center,
+    rgba(31, 36, 45, 0.28) 0%,
+    rgba(31, 36, 45, 0.08) 58%,
+    transparent 78%
+  );
   pointer-events: none;
   will-change: transform, opacity;
 }
@@ -580,23 +713,18 @@ canvas[data-testid] {
 .monopoly-die-arc-a-0 {
   animation: monopolyDieArcA 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-
 .monopoly-die-arc-a-1 {
   animation: monopolyDieArcAAlt 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-
 .monopoly-die-arc-b-0 {
   animation: monopolyDieArcB 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-
 .monopoly-die-arc-b-1 {
   animation: monopolyDieArcBAlt 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-
 .monopoly-die-shadow-0 {
   animation: monopolyDieShadowBounce 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }
-
 .monopoly-die-shadow-1 {
   animation: monopolyDieShadowBounceAlt 1000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
 }

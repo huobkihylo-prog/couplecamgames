@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { Language } from '../types/duoplay';
-import { TRANSLATIONS, type TranslationDictionary } from './translations';
+import { TRANSLATIONS, type TranslationDictionary } from './i18n';
 
 interface LanguageContextValue {
   lang: Language;
@@ -9,7 +9,7 @@ interface LanguageContextValue {
   setLang: (lang: Language) => void;
 }
 
-const STORAGE_KEY = 'couplecam_lang';
+const STORAGE_KEY = 'titritgames_lang';
 
 function resolveInitialLanguage(): Language {
   if (typeof window === 'undefined') return 'fr';
@@ -52,6 +52,12 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     const dict = TRANSLATIONS[lang];
     document.documentElement.lang = lang;
     document.documentElement.dir = dict.dir;
+    document.title =
+      lang === 'en'
+        ? 'TitritGames — Parcheesi & Monopoly (2–4 Players)'
+        : lang === 'ar'
+          ? 'TitritGames — بارشيسي ومونوبولي (2 إلى 4 لاعبين)'
+          : 'TitritGames — Parcheesi & Monopoly (2 à 4 Joueurs)';
   }, [lang]);
 
   return (

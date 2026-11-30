@@ -15,6 +15,7 @@ import {
   canMortgageProperty,
   canSellHouse,
   createInitialMonopolyState,
+  createInitialMonopolyStateForPlayers,
   declareBankruptcy,
   declinePropertyToAuction,
   endTurn,
@@ -418,3 +419,77 @@ test('Smart AI completes full turn decisions and monotonic stateVersion guard re
   // Ensure all 8 color groups exist
   assert.equal(Object.keys(COLOR_GROUP_META).length, 8);
 });
+
+test('4-Player Monopoly supports unique tokens, 4P auction rotation, targeted trade to p2/p3, and non-terminal bankruptcy', () => {
+  let s = createInitialMonopolyStateForPlayers(
+    [
+      { id: 'host', name: 'Alex', token: 'hat' },
+      { id: 'guest', name: 'Sam', token: 'hat' },
+      { id: 'p2', name: 'Nora', token: 'dog' },
+      { id: 'p3', name: 'Leo', token: 'ship' },
+    ],
+    777,
+  );
+  assert.deepEqual(s.playerOrder, ['host', 'guest', 'p2', 'p3']);
+  assert.equal(new Set(Object.values(s.players).map((p) => p.token)).size, 4);
+
+  // 4-player auction: host declines space 3 -> guest bids -> p2 passes -> p3 bids -> host passes -> guest passes -> p3 wins
+  s = rollDiceAndResolve(s, 'host', [1, 2]);
+  s = declinePropertyToAuction(s, 'host');
+  assert.equal(s.phase, 'AUCTION');
+  assert.equal(s.auction?.activeBidder, 'guest');
+
+  s = placeAuctionBid(s, 'guest', 30);
+  assert.equal(s.auction?.activeBidder, 'p2');
+  s = passAuction(s, 'p2');
+  assert.equal(s.auction?.activeBidder, 'p3');
+  s = placeAuctionBid(s, 'p3', 45);
+  assert.equal(s.auction?.activeBidder, 'host');
+  s = passAuction(s, 'host');
+  assert.equal(s.auction?.activeBidder, 'guest');
+  s = passAuction(s, 'guest');
+
+  assert.equal(s.phase, 'MANAGE_TURN');
+  assert.equal(s.ownership['3'], 'p3');
+  assert.equal(s.players.p3.cash, 1455);
+
+  // Targeted 4-player trade: host proposes trade specifically to p3
+  s = proposeTrade(s, 'host', {
+    targetPlayerId: 'p3',
+    offerCash: 120,
+    requestCash: 0,
+    offerSpaces: [],
+    requestSpaces: [3],
+    offerJailCards: 0,
+    requestJailCards: 0,
+  });
+  assert.equal(s.phase, 'TRADE_PENDING');
+  assert.equal(s.trade?.from, 'host');
+  assert.equal(s.trade?.to, 'p3');
+  s = respondToTrade(s, 'p3', 'accept');
+  assert.equal(s.ownership['3'], 'host');
+  assert.equal(s.players.p3.cash, 1575);
+
+  // Non-terminal bankruptcy: p2 goes bankrupt -> match stays active with 3 remaining players and skips p2
+  s = endTurn(s, 'host');
+  assert.equal(s.turn, 'guest');
+  s = rollDiceAndResolve(s, 'guest', [4, 6]); // space 10 Just Visiting -> MANAGE_TURN
+  s = endTurn(s, 'guest');
+  assert.equal(s.turn, 'p2');
+  s.players.p2.cash = 10;
+  s.debt = {
+    debtor: 'p2',
+    creditor: 'host',
+    amount: 150,
+    reason: 'Rent',
+    nextPhaseAfterPaid: 'MANAGE_TURN',
+  };
+  s.phase = 'RAISE_FUNDS';
+  s = declareBankruptcy(s, 'p2');
+
+  assert.equal(s.players.p2.bankrupt, true);
+  assert.equal(s.phase, 'WAIT_ROLL');
+  assert.equal(s.winner, null);
+  assert.equal(s.turn, 'p3');
+});
+

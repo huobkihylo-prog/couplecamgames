@@ -1,4 +1,8 @@
-import type { RoomVoiceSignaling, VoiceConnectionStatus } from '../types/duoplay';
+import type {
+  RoomVoicePairs,
+  RoomVoiceSignaling,
+  VoiceConnectionStatus,
+} from '../types/duoplay';
 
 /**
  * Default public STUN servers (Google + Twilio) for direct P2P voice NAT traversal.
@@ -724,3 +728,71 @@ export function attachAudioOrRecvOnly(
   }
   return false;
 }
+
+export const VALID_VOICE_PAIR_KEYS = ['0_1', '0_2', '0_3', '1_2', '1_3', '2_3'] as const;
+export type ValidVoicePairKey = (typeof VALID_VOICE_PAIR_KEYS)[number];
+
+/**
+ * Returns the canonical sorted signaling pair key for any two distinct room seats (0..3),
+ * e.g. `(2, 0) -> "0_2"`. Lower seat is ALWAYS the WebRTC offerer, higher seat answers.
+ */
+export function getVoicePairKey(seatA: number, seatB: number): string {
+  const low = Math.min(seatA, seatB);
+  const high = Math.max(seatA, seatB);
+  return `${low}_${high}`;
+}
+
+/**
+ * Deterministic offer/answer role assignment for a 2–4 player P2P voice mesh:
+ * the lower seat index ALWAYS creates the SDP offer and the higher seat answers.
+ */
+export function isPairOfferer(localSeat: number, remoteSeat: number): boolean {
+  return localSeat < remoteSeat;
+}
+
+/**
+ * Parses and validates the `voicePairs` map stored on `rooms/{code}`, supporting
+ * up to 6 simultaneous pairwise handshakes for a 4-player mesh (`0_1` .. `2_3`).
+ */
+export function parseRoomVoicePairs(raw: unknown): RoomVoicePairs {
+  const result: RoomVoicePairs = {};
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+    return result;
+  }
+  const rec = raw as Record<string, unknown>;
+  for (const pairKey of VALID_VOICE_PAIR_KEYS) {
+    const parsed = parseRoomVoiceField(rec[pairKey]);
+    if (parsed) {
+      result[pairKey] = parsed;
+    }
+  }
+  return result;
+}
+
+/**
+ * Aggregates per-peer connection statuses across a 2–4 player voice mesh into a single
+ * clean badge status. For a single remote peer (2P), returns that peer's exact status.
+ */
+export function aggregateMeshVoiceStatus(
+  statuses: readonly VoiceConnectionStatus[],
+  inDuoRoom: boolean,
+  hasAnyRemotePeer: boolean,
+): VoiceConnectionStatus {
+  if (!inDuoRoom) return 'idle';
+  if (!hasAnyRemotePeer) return 'waiting-partner';
+  if (statuses.length === 0) return 'negotiating';
+  if (statuses.length === 1) return statuses[0];
+
+  const hasLiveDirect = statuses.includes('voice-live');
+  const hasLiveRelay = statuses.includes('voice-live-relay');
+  if (hasLiveDirect && !hasLiveRelay) return 'voice-live';
+  if (hasLiveRelay && !hasLiveDirect) return 'voice-live-relay';
+  if (hasLiveDirect && hasLiveRelay) return 'voice-live';
+
+  if (statuses.includes('reconnecting')) return 'reconnecting';
+  if (statuses.includes('connecting-ice')) return 'connecting-ice';
+  if (statuses.includes('negotiating')) return 'negotiating';
+  if (statuses.every((s) => s === 'blocked-failed')) return 'blocked-failed';
+  return statuses[0];
+}
+

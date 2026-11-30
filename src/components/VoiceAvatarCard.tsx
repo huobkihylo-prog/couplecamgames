@@ -122,7 +122,7 @@ export function VoiceAvatarCard({
       <div className="min-w-0 flex-1 space-y-1">
         <div className="flex items-center gap-1.5 min-w-0">
           <p className="text-sm sm:text-base font-extrabold text-[#1F242D] truncate">
-            {isWaiting ? t.roomMenuWaitingGuest : name}
+            {isWaiting ? t.roomMenuWaitingPlayers : name}
           </p>
           {isLocal && !isWaiting && (
             <span className="text-[11px] font-semibold text-[#6B7280] shrink-0">

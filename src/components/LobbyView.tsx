@@ -14,7 +14,8 @@ import {
 import type { ConnectionStatus, MicAccessStatus } from '../types/duoplay';
 import { normalizeRoomCode } from '../utils/roomCode';
 import { useI18n } from '../i18n/LanguageContext';
-import { CoupleCamLogo } from './CoupleCamLogo';
+import { getDefaultPlayerName } from '../i18n/i18n';
+import { TitritLogo3D, WelcomeFloatingBackdrop } from './TitritLogo3D';
 import { LanguageSwitcher } from './LanguageSwitcher';
 
 interface LobbyViewProps {
@@ -52,7 +53,7 @@ export function LobbyView({
   onJoinRoom,
   onStartSoloMode,
 }: LobbyViewProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const [joinCodeInput, setJoinCodeInput] = useState(() => normalizeRoomCode(initialJoinCode));
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -67,13 +68,11 @@ export function LobbyView({
     }
   }, [initialJoinCode]);
 
-  // Empty or whitespace-only name automatically defaults to "Player 1" (Host) in RoomContext
   const handleCreateSubmit = () => {
     setFormError(null);
     onCreateRoom();
   };
 
-  // Empty or whitespace-only name automatically defaults to "Player 2" (Guest) in RoomContext
   const handleJoinSubmit = (e: FormEvent) => {
     e.preventDefault();
     const cleanCode = normalizeRoomCode(joinCodeInput);
@@ -86,11 +85,12 @@ export function LobbyView({
   };
 
   const trimmedName = playerName.trim();
+  const defaultSeat0Name = getDefaultPlayerName(0, lang);
   const initials = (trimmedName ? trimmedName.slice(0, 2) : 'P1').toUpperCase();
 
   return (
     <main className="relative min-h-[100dvh] w-full overflow-x-hidden flex flex-col bg-[#FAF7F2] text-[#1F242D]">
-      {/* Subtle warm cream pastel ambiance */}
+      {/* Warm pastel ambiance + gently orbiting 3D SVG board pieces (Welcome Screen ONLY) */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 overflow-hidden"
@@ -99,11 +99,12 @@ export function LobbyView({
             'radial-gradient(640px 420px at 8% 0%, rgba(255, 232, 226, 0.72), transparent 68%), radial-gradient(560px 400px at 94% 12%, rgba(239, 233, 251, 0.78), transparent 68%), radial-gradient(620px 380px at 50% 100%, rgba(230, 246, 239, 0.55), transparent 68%)',
         }}
       />
+      <WelcomeFloatingBackdrop />
 
-      {/* 1. Clean Warm Header (Double Polaroid Logo + Audio Controls) */}
+      {/* 1. Clean Warm Header (3D TitritGames Logo + Pure Language Selector + Audio Controls) */}
       <header className="relative z-20 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/90 backdrop-blur-xl">
         <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
-          <CoupleCamLogo size="sm" />
+          <TitritLogo3D size="sm" />
 
           <div className="flex items-center gap-1.5 sm:gap-2">
             <LanguageSwitcher />
@@ -115,10 +116,10 @@ export function LobbyView({
               title={micMuted ? t.micMuted : t.micActive}
               aria-label={micMuted ? t.micMuted : t.micActive}
               aria-pressed={micMuted}
-              className={`w-10 h-10 inline-flex items-center justify-center rounded-full border transition-all shadow-xs cursor-pointer ${
+              className={`w-10 h-10 inline-flex items-center justify-center rounded-full border border-b-2 transition-all cursor-pointer ${
                 micMuted
                   ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5]'
-                  : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
+                  : 'bg-white text-[#1F242D] border-[#EAE4DC] border-b-[#DDD3C5] hover:bg-[#FFFDF9]'
               }`}
             >
               {micMuted ? <MicOff className="w-4 h-4 shrink-0" /> : <Mic className="w-4 h-4 shrink-0" />}
@@ -131,9 +132,13 @@ export function LobbyView({
               title={t.toolbarSfxLabel}
               aria-label={t.toolbarSfxLabel}
               aria-pressed={sfxMuted}
-              className="w-10 h-10 inline-flex items-center justify-center rounded-full bg-white text-[#1F242D] border border-[#EAE4DC] hover:bg-[#FFFDF9] transition-all shadow-xs cursor-pointer"
+              className="w-10 h-10 inline-flex items-center justify-center rounded-full bg-white text-[#1F242D] border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] hover:bg-[#FFFDF9] transition-all cursor-pointer"
             >
-              {sfxMuted ? <VolumeX className="w-4 h-4 text-[#6B7280]" /> : <Volume2 className="w-4 h-4 text-[#FF6B57]" />}
+              {sfxMuted ? (
+                <VolumeX className="w-4 h-4 text-[#6B7280]" />
+              ) : (
+                <Volume2 className="w-4 h-4 text-[#FF6B57]" />
+              )}
             </button>
           </div>
         </div>
@@ -146,16 +151,16 @@ export function LobbyView({
           <section className="lg:col-span-5 order-1">
             <div
               data-testid="lobby-welcome-card"
-              className="bg-white border border-[#EAE4DC] shadow-[0_4px_20px_rgba(31,36,45,0.06)] rounded-3xl p-5 sm:p-6 space-y-5"
+              className="tactile-card rounded-3xl p-5 sm:p-6 space-y-5"
             >
               {/* Warm Welcome Banner */}
               <div className="rounded-2xl bg-gradient-to-br from-[#FFE8E2] via-[#FFF8EC] to-[#EFE9FB] border border-[#EAE4DC] p-5 flex flex-col items-center text-center gap-3">
-                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/90 border border-[#EAE4DC] shadow-2xs">
+                <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/95 border border-[#EAE4DC] shadow-2xs">
                   <span aria-hidden="true" className="text-base leading-none">
                     👋
                   </span>
                   <span className="text-xs font-extrabold tracking-wide text-[#FF6B57]">
-                    BIENVENUE / WELCOME
+                    {t.welcomeBadge}
                   </span>
                 </div>
 
@@ -174,12 +179,18 @@ export function LobbyView({
 
                 <div className="space-y-1">
                   <p className="text-base font-extrabold text-[#1F242D]">
-                    {trimmedName || 'Player 1'}
+                    {trimmedName || defaultSeat0Name}
                   </p>
                   <div className="flex flex-wrap items-center justify-center gap-2 text-xs font-semibold text-[#6B7280]">
                     <span className="inline-flex items-center gap-1">
                       <Mic className="w-3.5 h-3.5 text-[#FF6B57]" />
-                      <span>{micMuted ? t.micMuted : micStatus === 'denied' ? t.voiceNoMic : t.micActive}</span>
+                      <span>
+                        {micMuted
+                          ? t.micMuted
+                          : micStatus === 'denied'
+                            ? t.voiceNoMic
+                            : t.micActive}
+                      </span>
                     </span>
                     <span aria-hidden="true">·</span>
                     <span className="inline-flex items-center gap-1">
@@ -190,16 +201,16 @@ export function LobbyView({
                 </div>
               </div>
 
-              {/* Welcome Name Input with Strict Default Helper */}
+              {/* Pure Single-Language Name Input */}
               <div className="space-y-2">
                 <label
-                  htmlFor="couplecam-player-name"
+                  htmlFor="titrit-player-name"
                   className="block text-sm font-extrabold text-[#1F242D]"
                 >
-                  Quel est ton nom ? / What&apos;s your name?
+                  {t.welcomeNameQuestion}
                 </label>
                 <input
-                  id="couplecam-player-name"
+                  id="titrit-player-name"
                   data-testid="lobby-player-name-input"
                   type="text"
                   maxLength={24}
@@ -208,14 +219,14 @@ export function LobbyView({
                     onPlayerNameChange(e.target.value);
                     if (formError) setFormError(null);
                   }}
-                  placeholder="Ex: Alex (vide = Player 1 / Player 2 par défaut)"
-                  className="w-full min-h-[52px] px-3.5 py-3 rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] text-[#1F242D] placeholder-[#6B7280] placeholder:text-[11.5px] text-sm font-semibold focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all"
+                  placeholder={t.welcomeNamePlaceholder}
+                  className="w-full min-h-[50px] px-3.5 py-2.5 rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] text-[#1F242D] placeholder-[#6B7280] text-sm font-semibold focus:bg-white focus:border-[#FF6B57] focus:ring-2 focus:ring-[#FF6B57]/20 focus:outline-none transition-all"
                 />
                 <p
                   data-testid="lobby-name-helper"
                   className="text-[11.5px] font-medium text-[#6B7280] leading-snug"
                 >
-                  Si vide, tu seras &apos;Player 1&apos; (Hôte) ou &apos;Player 2&apos; (Invité) par défaut
+                  {t.welcomeNameHelper}
                 </p>
               </div>
 
@@ -225,10 +236,11 @@ export function LobbyView({
             </div>
           </section>
 
-          {/* RIGHT COLUMN: Clean Warm Action Panel */}
+          {/* RIGHT COLUMN: 3D Brand Hero + Tactile 3D Action Panel */}
           <section className="lg:col-span-7 order-2 space-y-5">
-            <div className="space-y-2">
-              <h1 className="text-3xl sm:text-5xl font-extrabold leading-[1.08] tracking-tight text-[#1F242D] text-balance">
+            <div className="space-y-2.5">
+              <TitritLogo3D size="lg" />
+              <h1 className="text-2xl sm:text-4xl font-extrabold leading-[1.1] tracking-tight text-[#1F242D] text-balance">
                 {t.lobbyHeadline}
               </h1>
               <p className="text-sm sm:text-base text-[#6B7280] leading-relaxed">
@@ -238,14 +250,14 @@ export function LobbyView({
               </p>
             </div>
 
-            <div className="bg-white border border-[#EAE4DC] shadow-[0_4px_20px_rgba(31,36,45,0.06)] rounded-3xl p-4 sm:p-6 space-y-4">
-              {/* 1. Primary CTA: "Créer un salon" -> Enters Room Menu directly */}
+            <div className="tactile-card rounded-3xl p-4 sm:p-6 space-y-4">
+              {/* 1. Primary CTA: Create 2-4 Player Room */}
               <button
                 type="button"
                 data-testid="lobby-create-btn"
                 disabled={isBusy}
                 onClick={handleCreateSubmit}
-                className="btn-shine w-full min-h-[56px] inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl text-base sm:text-lg font-extrabold bg-[#FF6B57] hover:bg-[#F25743] disabled:opacity-65 text-white shadow-[0_8px_22px_-4px_rgba(255,107,87,0.4)] transition-all hover:-translate-y-0.5 whitespace-nowrap cursor-pointer"
+                className="btn-shine tactile-btn-coral w-full min-h-[56px] inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl text-base sm:text-lg font-extrabold disabled:opacity-65 whitespace-nowrap cursor-pointer"
               >
                 {isCreating ? (
                   <>
@@ -270,21 +282,23 @@ export function LobbyView({
                 <div className="h-px flex-1 bg-[#EAE4DC]" />
               </div>
 
-              {/* 2. "Rejoindre un salon" */}
+              {/* 2. Join a 2-4 Player Room */}
               <form
                 onSubmit={handleJoinSubmit}
                 className="rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] p-3.5 sm:p-4 space-y-2.5"
               >
                 <label
-                  htmlFor="couplecam-join-code"
+                  htmlFor="titrit-join-code"
                   className="block text-xs sm:text-sm font-bold text-[#1F242D]"
                 >
                   {t.tabJoin}{' '}
-                  <span className="hidden sm:inline font-medium text-[#6B7280]">— {t.joinCodeLabel}</span>
+                  <span className="hidden sm:inline font-medium text-[#6B7280]">
+                    — {t.joinCodeLabel}
+                  </span>
                 </label>
                 <div className="flex items-stretch gap-2.5">
                   <input
-                    id="couplecam-join-code"
+                    id="titrit-join-code"
                     type="text"
                     dir="ltr"
                     inputMode="text"
@@ -305,7 +319,7 @@ export function LobbyView({
                     type="submit"
                     data-testid="lobby-join-btn"
                     disabled={isBusy}
-                    className="min-h-[54px] px-5 sm:px-6 rounded-2xl text-sm sm:text-base font-extrabold bg-[#1F242D] text-white hover:bg-[#313846] disabled:opacity-60 inline-flex items-center justify-center gap-1.5 shadow-sm transition-all whitespace-nowrap shrink-0 cursor-pointer"
+                    className="tactile-btn-dark min-h-[54px] px-5 sm:px-6 rounded-2xl text-sm sm:text-base font-extrabold disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
                     {isJoining ? (
                       <>
@@ -364,7 +378,7 @@ export function LobbyView({
                         }}
                         className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-extrabold bg-[#FF6B57] text-white hover:bg-[#F25743] transition-all whitespace-nowrap cursor-pointer"
                       >
-                        🔄 Réessayer
+                        {t.retryBtn}
                       </button>
                       <button
                         type="button"
@@ -375,14 +389,14 @@ export function LobbyView({
                         }}
                         className="min-h-[40px] px-3.5 py-2 rounded-xl text-xs font-bold bg-white text-[#1F242D] border border-[#EAE4DC] hover:bg-[#FAF7F2] transition-all whitespace-nowrap cursor-pointer"
                       >
-                        ← Retour
+                        {t.backBtn}
                       </button>
                     </div>
                   )}
                 </div>
               )}
 
-              {/* 3. Mode "🤖 Jouer avec IA" preserved 100% */}
+              {/* 3. Solo AI Mode (1-3 AI opponents configurable inside Room Menu) */}
               <div className="pt-1">
                 <button
                   type="button"
@@ -393,7 +407,7 @@ export function LobbyView({
                     setFormError(null);
                     onStartSoloMode();
                   }}
-                  className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl text-sm sm:text-base font-bold bg-[#EFE9FB] hover:bg-[#E5DCFA] text-[#1F242D] border border-[#DDD4F7] transition-all whitespace-nowrap cursor-pointer"
+                  className="w-full min-h-[52px] inline-flex items-center justify-center gap-2 px-5 py-3 rounded-2xl text-sm sm:text-base font-bold bg-[#EFE9FB] hover:bg-[#E5DCFA] text-[#1F242D] border border-[#DDD4F7] border-b-4 border-b-[#C9BCEE] active:border-b-0 active:translate-y-0.5 transition-all whitespace-nowrap cursor-pointer"
                 >
                   <Sparkles className="w-4 h-4 text-[#7C5CFC] shrink-0" />
                   <span>🤖 {t.soloCta}</span>

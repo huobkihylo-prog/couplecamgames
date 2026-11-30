@@ -862,7 +862,13 @@ export function LuxuryCardBackArt({
 }
 
 /** Ornate tilted luxury-paper Community Chest card pile for the center of the board */
-export function CommunityChestDeckPile({ className = '' }: { className?: string }) {
+export function CommunityChestDeckPile({
+  className = '',
+  label = 'Caisse',
+}: {
+  className?: string;
+  label?: string;
+}) {
   return (
     <div
       data-testid="monopoly-deck-chest"
@@ -884,7 +890,7 @@ export function CommunityChestDeckPile({ className = '' }: { className?: string 
           />
           <CommunityChestSvg className="w-5 h-4 sm:w-8 sm:h-6 md:w-9 md:h-7" />
           <span className="font-deed-serif text-[6.5px] sm:text-[8.5px] md:text-[9.5px] font-bold uppercase tracking-[0.1em] text-[#1E40AF] leading-none mt-0.5">
-            Caisse
+            {label}
           </span>
         </div>
       </div>
@@ -893,7 +899,13 @@ export function CommunityChestDeckPile({ className = '' }: { className?: string 
 }
 
 /** Ornate tilted luxury-paper Chance card pile for the center of the board */
-export function ChanceDeckPile({ className = '' }: { className?: string }) {
+export function ChanceDeckPile({
+  className = '',
+  label = 'Chance',
+}: {
+  className?: string;
+  label?: string;
+}) {
   return (
     <div
       data-testid="monopoly-deck-chance"
@@ -915,7 +927,7 @@ export function ChanceDeckPile({ className = '' }: { className?: string }) {
           />
           <ChanceQuestionSvg className="w-4 h-4 sm:w-6 sm:h-6 md:w-7 md:h-7" accent="#EA580C" />
           <span className="font-deed-serif text-[6.5px] sm:text-[8.5px] md:text-[9.5px] font-bold uppercase tracking-[0.1em] text-[#9A3412] leading-none mt-0.5">
-            Chance
+            {label}
           </span>
         </div>
       </div>

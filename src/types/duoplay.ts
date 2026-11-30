@@ -1,6 +1,9 @@
-import type { MonopolyAction, MonopolyTokenId } from '../game/monopolyTypes';
+import type { MonopolyAction, MonopolyPlayerId, MonopolyTokenId } from '../game/monopolyTypes';
 
 export type Language = 'fr' | 'en' | 'ar';
+export type DiceSkin = 'simple' | 'girly' | 'golden';
+export type RoomSeatIndex = 0 | 1 | 2 | 3;
+export type AiOpponentCount = 1 | 2 | 3;
 export type ActiveGame = 'parcheesi' | 'monopoly' | null;
 export type ScreenView = 'lobby' | 'room-menu' | 'parcheesi' | 'monopoly';
 export type ConnectionMode = 'idle' | 'p2p-host' | 'p2p-guest' | 'solo';
@@ -18,6 +21,28 @@ export type VoiceConnectionStatus =
   | 'voice-live-relay'
   | 'blocked-failed';
 
+export type RoomSeatColor = 'coral' | 'sage' | 'sky' | 'gold';
+
+export const ROOM_SEAT_COLOR_ORDER: readonly RoomSeatColor[] = ['coral', 'sage', 'sky', 'gold'];
+
+export const ROOM_SEAT_HEX: Record<RoomSeatColor, { dot: string; bg: string; border: string; text: string }> = {
+  coral: { dot: '#FF6B57', bg: '#FFE8E2', border: '#FFC7BC', text: '#C8412F' },
+  sage: { dot: '#16A34A', bg: '#E6F6EF', border: '#B9E8CE', text: '#15803D' },
+  sky: { dot: '#2563EB', bg: '#E8F2FF', border: '#C2DBFE', text: '#1D4ED8' },
+  gold: { dot: '#D97706', bg: '#FEF6DC', border: '#F5DF98', text: '#B45309' },
+};
+
+export interface RoomPlayerSlot {
+  seat: RoomSeatIndex;
+  name: string;
+  color: RoomSeatColor;
+  diceSkin: DiceSkin;
+  hasAudio: boolean;
+  micMuted: boolean;
+  isHost?: boolean;
+  isAi?: boolean;
+}
+
 export interface RoomVoiceSdp {
   type: 'offer' | 'answer';
   sdp: string;
@@ -32,9 +57,12 @@ export interface RoomVoiceSignaling {
   guestCandidates: string[];
 }
 
+export type RoomVoicePairs = Record<string, RoomVoiceSignaling>;
+
 export interface RoomChatMessage {
   id: string;
   sender: RoomRole;
+  senderSeat?: RoomSeatIndex;
   senderName: string;
   text: string;
   kind: 'text' | 'reaction';
@@ -54,6 +82,7 @@ export type PeerMessage =
   | {
       type: 'PARCHISI_ACTION';
       action: 'ROLL' | 'MOVE_TOKEN' | 'EMOJI' | 'QUICK_CHAT';
+      senderSeat?: RoomSeatIndex;
       tokenId?: number;
       moveOptionId?: string;
       emoji?: string;
@@ -68,6 +97,8 @@ export type PeerMessage =
     }
   | {
       type: 'MONOPOLY_ACTION';
+      senderSeat?: RoomSeatIndex;
+      actorId?: MonopolyPlayerId;
       action: MonopolyAction;
     }
   | {
@@ -77,11 +108,13 @@ export type PeerMessage =
     }
   | {
       type: 'ICE_RESTART_REQ';
+      pairKey?: string;
+      senderSeat?: RoomSeatIndex;
     };
 
 export type ParchisiColor = 'red' | 'green' | 'yellow' | 'blue';
 export type ParchisiPlayer = ParchisiColor;
-export type ParchisiMode = '1v1' | '4p';
+export type ParchisiMode = '1v1' | '2p' | '3p' | '4p';
 export type ParchisiDiceCount = 1 | 2;
 export type ParchisiPhase = 'READY' | 'WAIT_ROLL' | 'WAIT_MOVE' | 'GAME_OVER';
 export type ParchisiBonusAmount = 20 | 10;

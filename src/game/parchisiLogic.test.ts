@@ -14,7 +14,10 @@ import {
   applyParchisiMove,
   chooseAiParchisiMove,
   createInitialParchisiState,
+  getActiveColorsForMode,
   getLegalParchisiMoves,
+  getParchisiModeForPlayerCount,
+  getSeatParchisiColor,
   passParchisiTurnOrBonus,
   rollParchisiDice,
   shouldAcceptIncomingParchisiState,
@@ -426,5 +429,33 @@ test('2-Dice single playable die discards unplayable remaining die cleanly, and 
   assert.equal(bonusSt.turn, 'yellow');
   assert.equal(bonusSt.phase, 'WAIT_ROLL');
 });
+
+test('3-Player mode uses red/green/yellow, keeps blue empty, and cycles cleanly back to red', () => {
+  assert.equal(getParchisiModeForPlayerCount(2), '1v1');
+  assert.equal(getParchisiModeForPlayerCount(3), '3p');
+  assert.equal(getParchisiModeForPlayerCount(4), '4p');
+  assert.deepEqual(getActiveColorsForMode('3p'), ['red', 'green', 'yellow']);
+  assert.equal(getSeatParchisiColor(0, '3p'), 'red');
+  assert.equal(getSeatParchisiColor(1, '3p'), 'green');
+  assert.equal(getSeatParchisiColor(2, '3p'), 'yellow');
+
+  let st = startParchisiMatch('3p', 1000, 2, 'match-3p');
+  assert.deepEqual(st.activeColors, ['red', 'green', 'yellow']);
+  assert.equal(st.tokens.red.length, 4);
+  assert.equal(st.tokens.green.length, 4);
+  assert.equal(st.tokens.yellow.length, 4);
+  assert.equal(st.tokens.blue.length, 0);
+
+  st = rollParchisiDice(st, [1, 2]);
+  st = passParchisiTurnOrBonus(st);
+  assert.equal(st.turn, 'green');
+  st = rollParchisiDice(st, [1, 3]);
+  st = passParchisiTurnOrBonus(st);
+  assert.equal(st.turn, 'yellow');
+  st = rollParchisiDice(st, [2, 4]);
+  st = passParchisiTurnOrBonus(st);
+  assert.equal(st.turn, 'red');
+});
+
 
 

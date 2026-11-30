@@ -581,6 +581,7 @@ export function ParchisiBoardSvg({
 
   return (
     <div
+      dir="ltr"
       data-testid="parchisi-board-wrapper"
       style={{ WebkitTapHighlightColor: 'transparent' }}
       className="relative aspect-square w-full h-full max-w-full max-h-full overflow-hidden rounded-[3.6%] select-none touch-manipulation flex items-center justify-center"
@@ -657,40 +658,61 @@ export function ParchisiBoardSvg({
           const isActiveColor = state.activeColors.includes(color);
 
           return (
-            <g key={`base-${color}`} data-testid={`parchisi-base-${color}`}>
+            <g
+              key={`base-${color}`}
+              data-testid={`parchisi-base-${color}`}
+              data-active-yard={isActiveColor ? 'true' : 'false'}
+            >
               <rect
                 x={base.x}
                 y={base.y}
                 width={base.size}
                 height={base.size}
-                fill={pal.fill}
+                fill={isActiveColor ? pal.fill : '#ECE6DC'}
                 stroke="#6E4422"
                 strokeWidth="1.5"
-                opacity={isActiveColor ? 1 : 0.92}
+                opacity={isActiveColor ? 1 : 0.85}
               />
-              <rect
-                x={base.x + 12}
-                y={base.y + 12}
-                width={base.size - 24}
-                height={base.size - 24}
-                rx="18"
-                fill="rgba(255,255,255,0.12)"
-                stroke={isTurn ? '#FEF08A' : 'rgba(255,255,255,0.45)'}
-                strokeWidth={isTurn ? '4' : '2'}
-              />
-              {base.slots.map((slot, idx) => (
-                <g key={`slot-${color}-${idx}`}>
-                  <circle
-                    cx={slot.x}
-                    cy={slot.y}
-                    r="27"
-                    fill={pal.slot}
-                    stroke="rgba(255,255,255,0.52)"
-                    strokeWidth="2"
+              {isActiveColor ? (
+                <>
+                  <rect
+                    x={base.x + 12}
+                    y={base.y + 12}
+                    width={base.size - 24}
+                    height={base.size - 24}
+                    rx="18"
+                    fill="rgba(255,255,255,0.12)"
+                    stroke={isTurn ? '#FEF08A' : 'rgba(255,255,255,0.45)'}
+                    strokeWidth={isTurn ? '4' : '2'}
                   />
-                  <circle cx={slot.x} cy={slot.y} r="25" fill="url(#slot-recess)" />
-                </g>
-              ))}
+                  {base.slots.map((slot, idx) => (
+                    <g key={`slot-${color}-${idx}`}>
+                      <circle
+                        cx={slot.x}
+                        cy={slot.y}
+                        r="27"
+                        fill={pal.slot}
+                        stroke="rgba(255,255,255,0.52)"
+                        strokeWidth="2"
+                      />
+                      <circle cx={slot.x} cy={slot.y} r="25" fill="url(#slot-recess)" />
+                    </g>
+                  ))}
+                </>
+              ) : (
+                <rect
+                  x={base.x + 14}
+                  y={base.y + 14}
+                  width={base.size - 28}
+                  height={base.size - 28}
+                  rx="18"
+                  fill={pal.fill}
+                  opacity="0.16"
+                  stroke="rgba(110,68,34,0.22)"
+                  strokeWidth="1.5"
+                  strokeDasharray="6 6"
+                />
+              )}
             </g>
           );
         })}

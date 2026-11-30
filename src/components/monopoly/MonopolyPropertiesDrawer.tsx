@@ -11,6 +11,8 @@ import {
   ownsFullColorGroup,
 } from '../../game/monopolyLogic';
 import type { MonopolyColorGroup, MonopolyPlayerId, MonopolyState } from '../../game/monopolyTypes';
+import { getLocalizedMonopolyGroupName } from '../../i18n/i18n';
+import { useI18n } from '../../i18n/LanguageContext';
 import { formatMonopolyCash } from './monopolyArtMeta';
 import {
   BanknoteBadge,
@@ -52,10 +54,13 @@ export function MonopolyPropertiesDrawer({
   onUnmortgage,
   onClose,
 }: MonopolyPropertiesDrawerProps) {
+  const { lang, t } = useI18n();
   if (!open) return null;
 
   const owned = getOwnedSpaces(state, localPlayerId);
   const player = state.players[localPlayerId];
+  if (!player) return null;
+
   const canActNow =
     (state.turn === localPlayerId &&
       state.phase !== 'AUCTION' &&
@@ -70,7 +75,7 @@ export function MonopolyPropertiesDrawer({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Mes Propriétés"
+      aria-label={t.monoMyPropertiesTitle}
       data-testid="monopoly-properties-drawer"
       className="fixed inset-0 z-50 flex justify-end bg-[#1F242D]/42"
       onClick={onClose}
@@ -79,7 +84,6 @@ export function MonopolyPropertiesDrawer({
         className="w-full max-w-md h-full bg-[#FAF7F2] border-s border-[#EAE4DC] shadow-[0_0_40px_rgba(31,36,45,0.2)] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="px-4 py-3.5 bg-[#FFFDF9] border-b border-[#EAE4DC] flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-9 h-9 rounded-2xl bg-[#FEF6DC] border border-[#F3E3BE] text-[#B45309] flex items-center justify-center shrink-0">
@@ -87,14 +91,14 @@ export function MonopolyPropertiesDrawer({
             </span>
             <div className="min-w-0">
               <h2 className="font-deed-serif text-base font-extrabold text-[#1F242D] truncate">
-                Mes Propriétés ({owned.length})
+                {t.monoMyPropertiesTitle} ({owned.length})
               </h2>
               <div className="flex items-center gap-2 mt-0.5">
                 <BanknoteBadge amount={player.cash} className="text-[11px]" />
                 {player.getOutOfJailCards > 0 && (
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#92400E]">
                     <JailFreeKeySvg className="w-3.5 h-3.5" />
-                    <span>{player.getOutOfJailCards} Libéré</span>
+                    <span>{player.getOutOfJailCards}</span>
                   </span>
                 )}
               </div>
@@ -104,35 +108,28 @@ export function MonopolyPropertiesDrawer({
             type="button"
             data-testid="monopoly-properties-close"
             onClick={onClose}
-            aria-label="Fermer mes propriétés"
+            aria-label={t.closeBtn}
             className="w-9 h-9 rounded-full bg-[#FAF7F2] hover:bg-[#EFE9FB] border border-[#EAE4DC] flex items-center justify-center cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Debt reminder if raising funds */}
         {state.phase === 'RAISE_FUNDS' && state.debt?.debtor === localPlayerId && (
           <div className="px-4 py-2.5 bg-[#FEF2F2] border-b border-[#FECACA] text-xs font-bold text-[#B91C1C]">
-            Dette à régler : <strong>{formatMonopolyCash(state.debt.amount)}</strong> — vends des
-            maisons (50%) ou hypothèque tes titres pour couvrir le montant.
+            {t.monoDebtBannerTitle}: <strong>{formatMonopolyCash(state.debt.amount)}</strong> —{' '}
+            {t.monoDebtBannerHint}
           </div>
         )}
 
-        {/* Content: Luxury Compact Title Deed Cards */}
         <div className="flex-1 min-h-0 overflow-y-auto p-4 space-y-4">
           {owned.length === 0 ? (
             <div className="rounded-3xl bg-[#FFFDF9] border border-[#EAE4DC] p-6 text-center space-y-2">
               <Building2 className="w-8 h-8 text-[#9CA3AF] mx-auto" />
-              <p className="text-sm font-extrabold text-[#1F242D]">Aucune propriété pour le moment</p>
-              <p className="text-xs text-[#6B7280]">
-                Achète des rues libres, remporte des enchères ou propose un échange pour bâtir ton
-                empire !
-              </p>
+              <p className="text-sm font-extrabold text-[#1F242D]">{t.monoNoPropertiesYet}</p>
             </div>
           ) : (
             <>
-              {/* Streets grouped by color */}
               {COLOR_ORDER.map((group) => {
                 const meta = COLOR_GROUP_META[group];
                 const groupOwned = meta.spaces.filter(
@@ -150,12 +147,13 @@ export function MonopolyPropertiesDrawer({
                           className="w-3 h-3 rounded-full border border-black/15 shrink-0"
                         />
                         <span className="text-xs font-extrabold text-[#1F242D]">
-                          {meta.name} · {groupOwned.length}/{meta.spaces.length}
+                          {getLocalizedMonopolyGroupName(group, lang)} · {groupOwned.length}/
+                          {meta.spaces.length}
                         </span>
                       </div>
                       {fullSet && (
                         <span className="text-[10.5px] font-extrabold uppercase tracking-wider text-[#15803D]">
-                          Monopole Complet
+                          ×2
                         </span>
                       )}
                     </div>
@@ -190,7 +188,8 @@ export function MonopolyPropertiesDrawer({
                                       data-testid={`monopoly-sell-house-${idx}`}
                                       disabled={!canSell}
                                       onClick={() => onSellHouse(idx)}
-                                      title="Vendre une maison (50%, vente équilibrée)"
+                                      title={t.monoSellHouseBtn}
+                                      aria-label={t.monoSellHouseBtn}
                                       className={`h-8 px-2.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1 border transition-colors ${
                                         canSell
                                           ? 'bg-[#FEF2F2] text-[#DC2626] border-[#FECACA] hover:bg-[#FEE2E2] cursor-pointer'
@@ -205,7 +204,8 @@ export function MonopolyPropertiesDrawer({
                                       data-testid={`monopoly-build-house-${idx}`}
                                       disabled={!canBuild}
                                       onClick={() => onBuildHouse(idx)}
-                                      title={`Construire ${houses === 4 ? 'un Hôtel' : 'une Maison'} ($${space.houseCost})`}
+                                      title={houses === 4 ? t.monoBuildHotelBtn : t.monoBuildHouseBtn}
+                                      aria-label={houses === 4 ? t.monoBuildHotelBtn : t.monoBuildHouseBtn}
                                       className={`h-8 px-2.5 rounded-xl text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors ${
                                         canBuild
                                           ? 'bg-[#16A34A] hover:bg-[#15803D] text-white cursor-pointer'
@@ -234,7 +234,7 @@ export function MonopolyPropertiesDrawer({
                                         : 'bg-[#F5F2EC] text-[#9CA3AF] border border-[#EAE4DC] cursor-not-allowed'
                                     }`}
                                   >
-                                    Lever -{formatMonopolyCash(unmortCost)}
+                                    {t.monoUnmortgageBtn} -{formatMonopolyCash(unmortCost)}
                                   </button>
                                 ) : (
                                   <button
@@ -242,14 +242,13 @@ export function MonopolyPropertiesDrawer({
                                     data-testid={`monopoly-mortgage-${idx}`}
                                     disabled={!canMort}
                                     onClick={() => onMortgage(idx)}
-                                    title="Hypothéquer pour 50% en espèces (sans maison sur le groupe)"
                                     className={`h-8 px-3 rounded-xl text-[11px] font-extrabold tabular-nums border transition-colors ${
                                       canMort
                                         ? 'bg-[#FEF6DC] hover:bg-[#FDEFC3] text-[#B45309] border-[#F3E3BE] cursor-pointer'
                                         : 'bg-[#F5F2EC] text-[#9CA3AF] border-[#EAE4DC] cursor-not-allowed'
                                     }`}
                                   >
-                                    Hypoth. +{formatMonopolyCash(space.mortgageValue ?? 0)}
+                                    {t.monoMortgageBtn} +{formatMonopolyCash(space.mortgageValue ?? 0)}
                                   </button>
                                 )}
                               </>
@@ -262,12 +261,8 @@ export function MonopolyPropertiesDrawer({
                 );
               })}
 
-              {/* Railroads & Utilities */}
               {(ownedRailroads.length > 0 || ownedUtilities.length > 0) && (
                 <div className="space-y-2">
-                  <p className="px-1 text-xs font-extrabold text-[#1F242D]">
-                    Gares &amp; Compagnies ({ownedRailroads.length + ownedUtilities.length})
-                  </p>
                   <div className="space-y-2.5">
                     {[...ownedRailroads, ...ownedUtilities].map((idx) => {
                       const space = getSpace(idx);
@@ -296,7 +291,7 @@ export function MonopolyPropertiesDrawer({
                                     : 'bg-[#F5F2EC] text-[#9CA3AF] border border-[#EAE4DC] cursor-not-allowed'
                                 }`}
                               >
-                                Lever -{formatMonopolyCash(unmortCost)}
+                                {t.monoUnmortgageBtn} -{formatMonopolyCash(unmortCost)}
                               </button>
                             ) : (
                               <button
@@ -310,7 +305,7 @@ export function MonopolyPropertiesDrawer({
                                     : 'bg-[#F5F2EC] text-[#9CA3AF] border-[#EAE4DC] cursor-not-allowed'
                                 }`}
                               >
-                                Hypoth. +{formatMonopolyCash(space.mortgageValue ?? 0)}
+                                {t.monoMortgageBtn} +{formatMonopolyCash(space.mortgageValue ?? 0)}
                               </button>
                             )
                           }

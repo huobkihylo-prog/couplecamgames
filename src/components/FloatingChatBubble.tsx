@@ -1,12 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { X } from 'lucide-react';
-import type { QuickReactionEmoji, RoomChatMessage, RoomRole } from '../types/duoplay';
+import type {
+  QuickReactionEmoji,
+  RoomChatMessage,
+  RoomRole,
+  RoomSeatIndex,
+} from '../types/duoplay';
+import { useI18n } from '../i18n/LanguageContext';
 import { LiveChatPanel } from './LiveChatPanel';
 
 interface FloatingChatBubbleProps {
   messages: RoomChatMessage[];
   localRole: RoomRole;
+  localSeat?: RoomSeatIndex;
   unreadCount: number;
   chatOpen: boolean;
   onToggleChat: () => void;
@@ -24,6 +31,7 @@ interface PreviewToast {
 export function FloatingChatBubble({
   messages,
   localRole,
+  localSeat,
   unreadCount,
   chatOpen,
   onToggleChat,
@@ -31,6 +39,7 @@ export function FloatingChatBubble({
   onSendMessage,
   onSendReaction,
 }: FloatingChatBubbleProps) {
+  const { t } = useI18n();
   const [preview, setPreview] = useState<PreviewToast | null>(null);
   const lastSeenIdRef = useRef<string>(messages.length > 0 ? messages[messages.length - 1].id : '');
   const timerRef = useRef<number | null>(null);
@@ -49,14 +58,19 @@ export function FloatingChatBubble({
     }
   }, [chatOpen, messages]);
 
-  // Show discreet 3-second toast preview next to the bubble when a new message arrives while closed
+  // Show single non-blocking 2.8s cream-glass preview pill next to the bubble when closed
   useEffect(() => {
     if (messages.length === 0) return;
     const latest = messages[messages.length - 1];
     if (latest.id === lastSeenIdRef.current) return;
     lastSeenIdRef.current = latest.id;
 
-    if (chatOpen || latest.sender === localRole) return;
+    const isMine =
+      typeof latest.senderSeat === 'number' && localSeat !== undefined
+        ? latest.senderSeat === localSeat
+        : latest.sender === localRole;
+
+    if (chatOpen || isMine) return;
 
     setPreview({
       id: latest.id,
@@ -70,8 +84,8 @@ export function FloatingChatBubble({
     timerRef.current = window.setTimeout(() => {
       setPreview(null);
       timerRef.current = null;
-    }, 3000);
-  }, [messages, chatOpen, localRole]);
+    }, 2800);
+  }, [messages, chatOpen, localRole, localSeat]);
 
   useEffect(() => {
     return () => {
@@ -81,22 +95,35 @@ export function FloatingChatBubble({
     };
   }, []);
 
+  const previewInitial = preview ? preview.senderName.trim().slice(0, 1).toUpperCase() || '?' : '';
+
   return (
     <>
-      {/* Compact Translucent Floating Chat Drawer (never hides the game board!) */}
+      {/* Transparent 1-tap click-away layer — NO screen darkening */}
+      {chatOpen && (
+        <div
+          data-testid="floating-chat-backdrop"
+          aria-hidden="true"
+          onClick={onCloseChat}
+          className="fixed inset-0 z-[54] bg-transparent"
+        />
+      )}
+
+      {/* Compact Translucent Floating Chat Drawer */}
       <AnimatePresence>
         {chatOpen && (
           <motion.div
             key="floating-chat-panel"
-            initial={{ opacity: 0, y: 18, scale: 0.94 }}
+            initial={{ opacity: 0, y: 16, scale: 0.94 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 14, scale: 0.94 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed bottom-22 right-4 sm:right-6 z-50"
+            exit={{ opacity: 0, y: 12, scale: 0.94 }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+            className="fixed bottom-20 right-4 sm:right-5 z-[55]"
           >
             <LiveChatPanel
               messages={messages}
               localRole={localRole}
+              localSeat={localSeat}
               onSendMessage={onSendMessage}
               onSendReaction={onSendReaction}
               variant="floating"
@@ -106,47 +133,44 @@ export function FloatingChatBubble({
         )}
       </AnimatePresence>
 
-      {/* Discreet 3-second Incoming Message Preview Bubble next to the Floating Button */}
-      <AnimatePresence>
+      {/* Non-disturbing pointer-events-none 2.8s cream-glass preview pill (never blocks board taps!) */}
+      <AnimatePresence mode="wait">
         {preview && !chatOpen && (
-          <motion.button
+          <motion.div
             key={preview.id}
-            type="button"
             data-testid="floating-chat-preview"
-            onClick={() => {
-              setPreview(null);
-              onToggleChat();
-            }}
-            initial={{ opacity: 0, x: 14, scale: 0.94 }}
+            initial={{ opacity: 0, x: 12, scale: 0.95 }}
             animate={{ opacity: 1, x: 0, scale: 1 }}
-            exit={{ opacity: 0, x: 10, scale: 0.94 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-            className="fixed bottom-8 right-22 z-40 max-w-[min(64vw,240px)] px-3.5 py-2 rounded-2xl rounded-br-sm bg-white/95 backdrop-blur-md border border-[#EAE4DC] shadow-[0_10px_28px_rgba(31,36,45,0.16)] text-left cursor-pointer"
+            exit={{ opacity: 0, x: 8, scale: 0.95 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            className="pointer-events-none fixed bottom-7 right-21 z-[54] max-w-[220px] px-3 py-1.5 rounded-full bg-white/92 backdrop-blur-md border border-[#EAE4DC] shadow-[0_6px_18px_rgba(31,36,45,0.12)] flex items-center gap-1.5"
           >
-            <p className="text-xs font-bold text-[#1F242D] truncate">
+            <span className="w-5 h-5 rounded-full bg-[#FFE8E2] text-[#FF6B57] text-[10px] font-black flex items-center justify-center shrink-0">
+              {previewInitial}
+            </span>
+            <p className="text-[11px] font-semibold text-[#1F242D] truncate">
               <span className="text-[#FF6B57] font-extrabold">{preview.senderName}:</span>{' '}
-              <span>{preview.text}</span>{' '}
-              <span aria-hidden="true">💬</span>
+              <span>{preview.text}</span>
             </p>
-          </motion.button>
+          </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Fluid Circular Floating Chat Bubble (Fixed bottom-right) */}
+      {/* Tactile 3D Circular Floating Chat Bubble (Fixed bottom-5 right-5) */}
       <button
         type="button"
         data-testid="floating-chat-bubble"
         onClick={onToggleChat}
-        aria-label={chatOpen ? 'Fermer le chat' : 'Ouvrir le chat'}
+        aria-label={chatOpen ? t.chatCloseAria : t.chatOpenAria}
         aria-expanded={chatOpen}
-        className="w-14 h-14 rounded-full bg-[#FF6B57] hover:bg-[#F25743] text-white shadow-lg flex items-center justify-center fixed bottom-6 right-6 z-40 transition-all duration-300 hover:scale-105 active:scale-95 cursor-pointer"
+        className="w-13 h-13 sm:w-14 sm:h-14 rounded-full bg-[#FF6B57] hover:bg-[#F25743] text-white border-b-4 border-[#CC4432] shadow-[0_10px_24px_rgba(255,107,87,0.38)] flex items-center justify-center fixed bottom-5 right-5 z-[56] transition-all duration-200 hover:scale-105 active:scale-95 active:border-b-0 active:translate-y-0.5 cursor-pointer"
       >
         {chatOpen ? (
-          <X className="w-6 h-6 shrink-0" />
+          <X className="w-5 h-5 sm:w-6 sm:h-6 shrink-0" />
         ) : (
           <svg
             viewBox="0 0 28 28"
-            className="w-7 h-7 shrink-0"
+            className="w-6 h-6 sm:w-7 sm:h-7 shrink-0"
             fill="none"
             aria-hidden="true"
           >
@@ -181,9 +205,9 @@ export function FloatingChatBubble({
         {unreadCount > 0 && !chatOpen && (
           <span
             data-testid="floating-chat-unread"
-            className="absolute -top-1 -right-1 min-w-[24px] h-[22px] px-1.5 rounded-full bg-[#DC2626] text-white text-[10px] font-black flex items-center justify-center border-2 border-[#FAF7F2] shadow-sm tabular-nums whitespace-nowrap"
+            className="absolute -top-1 -right-1 min-w-[22px] h-[20px] px-1.5 rounded-full bg-[#DC2626] text-white text-[10px] font-black flex items-center justify-center border-2 border-[#FAF7F2] shadow-sm tabular-nums whitespace-nowrap animate-bounce"
           >
-            • {unreadCount > 9 ? '9+' : unreadCount}
+            {unreadCount > 9 ? '9+' : unreadCount}
           </span>
         )}
       </button>

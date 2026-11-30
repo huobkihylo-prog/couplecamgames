@@ -13,17 +13,62 @@ import {
   RAILROAD_SPACES,
   UTILITY_SPACES,
 } from './monopolyData';
-import type {
-  MonopolyAction,
-  MonopolyCard,
-  MonopolyColorGroup,
-  MonopolyPlayerId,
-  MonopolySpace,
-  MonopolyState,
-  MonopolyTokenId,
+import {
+  MONOPOLY_SEAT_IDS,
+  MONOPOLY_TOKEN_ORDER,
+  type MonopolyAction,
+  type MonopolyCard,
+  type MonopolyColorGroup,
+  type MonopolyPlayerId,
+  type MonopolyPlayerState,
+  type MonopolySpace,
+  type MonopolyState,
+  type MonopolyTokenId,
 } from './monopolyTypes';
 
-export function getOpponent(playerId: MonopolyPlayerId): MonopolyPlayerId {
+export function getPlayerOrder(state: MonopolyState): MonopolyPlayerId[] {
+  if (Array.isArray(state.playerOrder) && state.playerOrder.length >= 2) {
+    return state.playerOrder;
+  }
+  return Object.keys(state.players) as MonopolyPlayerId[];
+}
+
+export function getActiveMonopolyPlayers(state: MonopolyState): MonopolyPlayerId[] {
+  return getPlayerOrder(state).filter((id) => Boolean(state.players[id] && !state.players[id].bankrupt));
+}
+
+export function getActiveOpponents(
+  state: MonopolyState,
+  playerId: MonopolyPlayerId,
+): MonopolyPlayerId[] {
+  return getActiveMonopolyPlayers(state).filter((id) => id !== playerId);
+}
+
+export function getNextActivePlayer(
+  state: MonopolyState,
+  currentId: MonopolyPlayerId,
+): MonopolyPlayerId {
+  const order = getPlayerOrder(state);
+  const startIdx = order.indexOf(currentId);
+  if (startIdx === -1) {
+    return getActiveMonopolyPlayers(state)[0] ?? order[0] ?? 'host';
+  }
+  for (let offset = 1; offset <= order.length; offset += 1) {
+    const candidate = order[(startIdx + offset) % order.length];
+    if (state.players[candidate] && !state.players[candidate].bankrupt) {
+      return candidate;
+    }
+  }
+  return currentId;
+}
+
+export function getOpponent(
+  playerId: MonopolyPlayerId,
+  state?: MonopolyState,
+): MonopolyPlayerId {
+  if (state) {
+    return getNextActivePlayer(state, playerId);
+  }
   return playerId === 'host' ? 'guest' : 'host';
 }
 
@@ -40,20 +85,55 @@ function seededShuffle<T>(items: T[], seed: number): T[] {
   return arr;
 }
 
-export function createInitialMonopolyState(
-  hostName: string,
-  guestName: string,
-  hostToken: MonopolyTokenId = 'hat',
-  guestToken: MonopolyTokenId = 'car',
+export interface MonopolyParticipantInit {
+  id?: MonopolyPlayerId;
+  name: string;
+  token?: MonopolyTokenId;
+}
+
+/**
+ * Creates a classic Monopoly match for 2, 3, or 4 players.
+ * Every player begins on GO (index 0) with $1,500 and a unique 3D token.
+ */
+export function createInitialMonopolyStateForPlayers(
+  participants: MonopolyParticipantInit[],
   seed: number = Date.now(),
 ): MonopolyState {
-  const safeHostToken: MonopolyTokenId = hostToken;
-  const safeGuestToken: MonopolyTokenId =
-    guestToken === safeHostToken
-      ? safeHostToken === 'hat'
-        ? 'car'
-        : 'hat'
-      : guestToken;
+  const clamped = participants.slice(0, 4);
+  const safeList: MonopolyParticipantInit[] =
+    clamped.length >= 2
+      ? clamped
+      : [
+          clamped[0] ?? { id: 'host', name: 'Player 1', token: 'hat' },
+          { id: 'guest', name: 'Player 2', token: 'car' },
+        ];
+
+  const usedTokens = new Set<MonopolyTokenId>();
+  const playerOrder: MonopolyPlayerId[] = [];
+  const players: Record<string, MonopolyPlayerState> = {};
+
+  safeList.forEach((p, idx) => {
+    const id: MonopolyPlayerId = p.id ?? MONOPOLY_SEAT_IDS[idx] ?? 'host';
+    let token: MonopolyTokenId = p.token ?? MONOPOLY_TOKEN_ORDER[idx % MONOPOLY_TOKEN_ORDER.length];
+    if (usedTokens.has(token)) {
+      token = MONOPOLY_TOKEN_ORDER.find((t) => !usedTokens.has(t)) ?? token;
+    }
+    usedTokens.add(token);
+
+    const cleanName = p.name.trim().slice(0, 24) || `Player ${idx + 1}`;
+    playerOrder.push(id);
+    players[id] = {
+      id,
+      name: cleanName,
+      token,
+      cash: MONOPOLY_STARTING_CASH,
+      position: 0,
+      inJail: false,
+      jailTurns: 0,
+      getOutOfJailCards: 0,
+      bankrupt: false,
+    };
+  });
 
   const chanceDeck = seededShuffle(
     CHANCE_CARDS.map((c) => c.id),
@@ -64,43 +144,21 @@ export function createInitialMonopolyState(
     seed ^ 0x85ebca6b,
   );
 
-  const cleanHost = hostName.trim().slice(0, 24) || 'Host';
-  const cleanGuest = guestName.trim().slice(0, 24) || 'Guest';
+  const firstId = playerOrder[0];
+  const namesSummary = playerOrder.map((id) => players[id].name).join(' · ');
 
   return {
     matchId: `mono-${seed}-${Math.random().toString(36).slice(2, 7)}`,
     stateVersion: 1,
-    turn: 'host',
+    playerOrder,
+    turn: firstId,
     phase: 'WAIT_ROLL',
     dice: null,
     diceRollSeq: 0,
     doublesCount: 0,
     hasRolledThisTurn: false,
     extraRollPending: false,
-    players: {
-      host: {
-        id: 'host',
-        name: cleanHost,
-        token: safeHostToken,
-        cash: MONOPOLY_STARTING_CASH,
-        position: 0,
-        inJail: false,
-        jailTurns: 0,
-        getOutOfJailCards: 0,
-        bankrupt: false,
-      },
-      guest: {
-        id: 'guest',
-        name: cleanGuest,
-        token: safeGuestToken,
-        cash: MONOPOLY_STARTING_CASH,
-        position: 0,
-        inJail: false,
-        jailTurns: 0,
-        getOutOfJailCards: 0,
-        bankrupt: false,
-      },
-    },
+    players,
     ownership: {},
     houses: {},
     mortgaged: {},
@@ -112,13 +170,29 @@ export function createInitialMonopolyState(
     debt: null,
     lastCard: null,
     lastMoveAnim: null,
-    lastEventText: `${cleanHost} starts on GO with $1,500. Roll the dice!`,
-    eventLog: [`Game started! ${cleanHost} vs ${cleanGuest} ($1,500 each).`],
+    lastEventText: `${players[firstId].name} — GO ($1,500)`,
+    eventLog: [`${namesSummary} ($1,500)`],
     winner: null,
     winReason: null,
     turnCount: 1,
     updatedAt: Date.now(),
   };
+}
+
+export function createInitialMonopolyState(
+  hostName: string,
+  guestName: string,
+  hostToken: MonopolyTokenId = 'hat',
+  guestToken: MonopolyTokenId = 'car',
+  seed: number = Date.now(),
+): MonopolyState {
+  return createInitialMonopolyStateForPlayers(
+    [
+      { id: 'host', name: hostName.trim().slice(0, 24) || 'Host', token: hostToken },
+      { id: 'guest', name: guestName.trim().slice(0, 24) || 'Guest', token: guestToken },
+    ],
+    seed,
+  );
 }
 
 export function shouldAcceptIncomingMonopolyState(
@@ -216,6 +290,8 @@ export function canBuildHouse(
   spaceIndex: number,
 ): boolean {
   if (state.phase === 'GAME_OVER') return false;
+  const player = state.players[playerId];
+  if (!player || player.bankrupt) return false;
   const space = getSpace(spaceIndex);
   if (space.type !== 'street' || !space.colorGroup || !space.houseCost) return false;
   const key = String(spaceIndex);
@@ -226,12 +302,11 @@ export function canBuildHouse(
   const currentHouses = state.houses[key] ?? 0;
   if (currentHouses >= 5) return false;
 
-  // Classic strict even-building rule: must build on the lowest-built tile(s) in the group
   const groupSpaces = COLOR_GROUP_META[space.colorGroup].spaces;
   const minHouses = Math.min(...groupSpaces.map((idx) => state.houses[String(idx)] ?? 0));
   if (currentHouses > minHouses) return false;
 
-  return state.players[playerId].cash >= space.houseCost;
+  return player.cash >= space.houseCost;
 }
 
 export function canSellHouse(
@@ -240,6 +315,8 @@ export function canSellHouse(
   spaceIndex: number,
 ): boolean {
   if (state.phase === 'GAME_OVER') return false;
+  const player = state.players[playerId];
+  if (!player || player.bankrupt) return false;
   const space = getSpace(spaceIndex);
   if (space.type !== 'street' || !space.colorGroup || !space.houseCost) return false;
   const key = String(spaceIndex);
@@ -248,7 +325,6 @@ export function canSellHouse(
   const currentHouses = state.houses[key] ?? 0;
   if (currentHouses <= 0) return false;
 
-  // Classic strict even-selling rule: must sell from the highest-built tile(s) in the group
   const groupSpaces = COLOR_GROUP_META[space.colorGroup].spaces;
   const maxHouses = Math.max(...groupSpaces.map((idx) => state.houses[String(idx)] ?? 0));
   return currentHouses === maxHouses;
@@ -260,6 +336,8 @@ export function canMortgageProperty(
   spaceIndex: number,
 ): boolean {
   if (state.phase === 'GAME_OVER') return false;
+  const player = state.players[playerId];
+  if (!player || player.bankrupt) return false;
   const space = getSpace(spaceIndex);
   if (!isOwnableSpace(space)) return false;
   const key = String(spaceIndex);
@@ -277,12 +355,14 @@ export function canUnmortgageProperty(
   spaceIndex: number,
 ): boolean {
   if (state.phase === 'GAME_OVER') return false;
+  const player = state.players[playerId];
+  if (!player || player.bankrupt) return false;
   const space = getSpace(spaceIndex);
   if (!isOwnableSpace(space)) return false;
   const key = String(spaceIndex);
   if (state.ownership[key] !== playerId) return false;
   if (!state.mortgaged[key]) return false;
-  return state.players[playerId].cash >= getUnmortgageCost(space);
+  return player.cash >= getUnmortgageCost(space);
 }
 
 export function isPropertyTradeable(
@@ -290,6 +370,8 @@ export function isPropertyTradeable(
   ownerId: MonopolyPlayerId,
   spaceIndex: number,
 ): boolean {
+  const player = state.players[ownerId];
+  if (!player || player.bankrupt) return false;
   const space = getSpace(spaceIndex);
   if (!isOwnableSpace(space)) return false;
   if (state.ownership[String(spaceIndex)] !== ownerId) return false;
@@ -301,6 +383,7 @@ export function isPropertyTradeable(
 
 export function calculatePlayerNetWorth(state: MonopolyState, playerId: MonopolyPlayerId): number {
   const player = state.players[playerId];
+  if (!player) return 0;
   let total = player.cash;
   for (const idx of getOwnedSpaces(state, playerId)) {
     const space = getSpace(idx);
@@ -322,7 +405,9 @@ export function calculateMaxLiquidationCash(
   state: MonopolyState,
   playerId: MonopolyPlayerId,
 ): number {
-  let cash = state.players[playerId].cash;
+  const player = state.players[playerId];
+  if (!player) return 0;
+  let cash = player.cash;
   for (const idx of getOwnedSpaces(state, playerId)) {
     const space = getSpace(idx);
     const key = String(idx);
@@ -338,12 +423,14 @@ export function calculateMaxLiquidationCash(
 }
 
 function cloneState(state: MonopolyState): MonopolyState {
+  const clonedPlayers: Record<string, MonopolyPlayerState> = {};
+  for (const [k, p] of Object.entries(state.players)) {
+    clonedPlayers[k] = { ...p };
+  }
   return {
     ...state,
-    players: {
-      host: { ...state.players.host },
-      guest: { ...state.players.guest },
-    },
+    playerOrder: [...getPlayerOrder(state)],
+    players: clonedPlayers,
     ownership: { ...state.ownership },
     houses: { ...state.houses },
     mortgaged: { ...state.mortgaged },
@@ -387,7 +474,7 @@ function bumpVersion(state: MonopolyState): MonopolyState {
 }
 
 function getNextPhaseAfterAction(state: MonopolyState): 'WAIT_ROLL' | 'MANAGE_TURN' {
-  return state.extraRollPending && !state.players[state.turn].inJail ? 'WAIT_ROLL' : 'MANAGE_TURN';
+  return state.extraRollPending && !state.players[state.turn]?.inJail ? 'WAIT_ROLL' : 'MANAGE_TURN';
 }
 
 function buildForwardSteps(from: number, to: number): { steps: number[]; passedGo: boolean } {
@@ -479,7 +566,7 @@ function chargePlayer(
   const debtor = state.players[debtorId];
   if (debtor.cash >= amount) {
     debtor.cash -= amount;
-    if (creditor !== 'bank') {
+    if (creditor !== 'bank' && state.players[creditor]) {
       state.players[creditor].cash += amount;
     }
     state.debt = null;
@@ -494,10 +581,7 @@ function chargePlayer(
       nextPhaseAfterPaid,
     };
     state.phase = 'RAISE_FUNDS';
-    appendLog(
-      state,
-      `${debtor.name} owes $${amount} (${reason}) — raise funds or declare bankruptcy.`,
-    );
+    appendLog(state, `${debtor.name} (-$${amount})`);
   }
 }
 
@@ -509,7 +593,6 @@ function drawCard(state: MonopolyState, deck: 'chance' | 'community_chest'): Mon
   }
   const cardId = list.shift()!;
   const card = ALL_CARDS_BY_ID[cardId] ?? (deck === 'chance' ? CHANCE_CARDS[0] : COMMUNITY_CHEST_CARDS[0]);
-  // Get Out of Jail Free stays with player until used; other cards go to bottom of deck
   if (card.effect !== 'get_out_of_jail_free') {
     list.push(card.id);
   }
@@ -528,30 +611,30 @@ function resolveLandedSpace(
 
   if (space.type === 'go') {
     state.phase = nextPhase;
-    appendLog(state, `${player.name} landed on GO! (+$${MONOPOLY_GO_SALARY})`);
+    appendLog(state, `${player.name} → GO (+$${MONOPOLY_GO_SALARY})`);
     return;
   }
 
   if (space.type === 'jail') {
     state.phase = nextPhase;
-    appendLog(state, `${player.name} is Just Visiting Jail.`);
+    appendLog(state, `${player.name} → ${space.name}`);
     return;
   }
 
   if (space.type === 'free_parking') {
     state.phase = nextPhase;
-    appendLog(state, `${player.name} rests safely at Free Parking.`);
+    appendLog(state, `${player.name} → ${space.name}`);
     return;
   }
 
   if (space.type === 'go_to_jail') {
-    sendPlayerToJail(state, playerId, `${player.name} landed on Go To Jail! Straight to Jail.`, true);
+    sendPlayerToJail(state, playerId, `${player.name} → Jail!`, true);
     return;
   }
 
   if (space.type === 'tax') {
     const tax = space.taxAmount ?? 100;
-    chargePlayer(state, playerId, 'bank', tax, `${player.name} paid $${tax} for ${space.name}.`, nextPhase);
+    chargePlayer(state, playerId, 'bank', tax, `${player.name} -$${tax} (${space.name})`, nextPhase);
     return;
   }
 
@@ -559,6 +642,7 @@ function resolveLandedSpace(
     const card = drawCard(state, space.type);
     state.lastCard = {
       id: (state.lastCard?.id ?? 0) + 1,
+      cardId: card.id,
       deck: card.deck,
       title: card.title,
       description: card.description,
@@ -568,40 +652,36 @@ function resolveLandedSpace(
     return;
   }
 
-  // Ownable space: street, railroad, or utility
   const key = String(space.index);
   const owner = state.ownership[key];
 
   if (!owner) {
     state.pendingSpaceIndex = space.index;
     state.phase = 'BUY_OR_AUCTION';
-    appendLog(
-      state,
-      `${player.name} landed on ${space.name} ($${space.price}). Buy or send to Auction!`,
-    );
+    appendLog(state, `${player.name} → ${space.name} ($${space.price})`);
     return;
   }
 
   if (owner === playerId) {
     state.phase = nextPhase;
-    appendLog(state, `${player.name} visited own property: ${space.name}.`);
+    appendLog(state, `${player.name} → ${space.name}`);
     return;
   }
 
   if (state.mortgaged[key]) {
     state.phase = nextPhase;
-    appendLog(state, `${space.name} is mortgaged — $0 rent due!`);
+    appendLog(state, `${space.name} ($0)`);
     return;
   }
 
   const rent = calculateRent(state, space.index, diceTotal, options);
-  const ownerName = state.players[owner].name;
+  const ownerName = state.players[owner]?.name ?? owner;
   chargePlayer(
     state,
     playerId,
     owner,
     rent,
-    `${player.name} paid $${rent} rent to ${ownerName} for ${space.name}.`,
+    `${player.name} -$${rent} → ${ownerName} (${space.name})`,
     nextPhase,
   );
 }
@@ -613,68 +693,60 @@ function applyDrawnCard(
   diceTotal: number,
 ): void {
   const player = state.players[playerId];
-  const oppId = getOpponent(playerId);
-  const opp = state.players[oppId];
+  const opponents = getActiveOpponents(state, playerId);
   const nextPhase = getNextPhaseAfterAction(state);
-  const deckLabel = card.deck === 'chance' ? 'Chance' : 'Community Chest';
 
   switch (card.effect) {
     case 'collect': {
       const amt = card.amount ?? 50;
       player.cash += amt;
       state.phase = nextPhase;
-      appendLog(state, `${deckLabel}: ${card.title} — ${player.name} collects $${amt}!`);
+      appendLog(state, `${player.name} +$${amt}`);
       return;
     }
     case 'pay': {
       const amt = card.amount ?? 50;
-      chargePlayer(
-        state,
-        playerId,
-        'bank',
-        amt,
-        `${deckLabel}: ${card.title} ($${amt})`,
-        nextPhase,
-      );
+      chargePlayer(state, playerId, 'bank', amt, `${player.name} -$${amt}`, nextPhase);
       return;
     }
     case 'pay_opponent': {
-      const amt = card.amount ?? 50;
-      chargePlayer(
-        state,
-        playerId,
-        oppId,
-        amt,
-        `${deckLabel}: ${card.title} — ${player.name} pays ${opp.name} $${amt}.`,
-        nextPhase,
-      );
+      const amtPerOpp = card.amount ?? 50;
+      const total = amtPerOpp * Math.max(1, opponents.length);
+      if (player.cash >= total) {
+        player.cash -= total;
+        for (const oppId of opponents) {
+          state.players[oppId].cash += amtPerOpp;
+        }
+        state.phase = nextPhase;
+        appendLog(state, `${player.name} -$${total}`);
+      } else {
+        const primaryCreditor = opponents.length === 1 ? opponents[0] : 'bank';
+        chargePlayer(state, playerId, primaryCreditor, total, `${player.name} -$${total}`, nextPhase);
+      }
       return;
     }
     case 'collect_from_opponent': {
       const amt = card.amount ?? 10;
-      if (opp.cash >= amt) {
-        opp.cash -= amt;
-        player.cash += amt;
-        state.phase = nextPhase;
-        appendLog(state, `${deckLabel}: ${card.title} — ${player.name} collects $${amt} from ${opp.name}.`);
-      } else {
-        // Opponent pays whatever they can without interrupting active player's turn loop
-        const paid = Math.max(0, opp.cash);
+      let totalCollected = 0;
+      for (const oppId of opponents) {
+        const opp = state.players[oppId];
+        const paid = Math.min(amt, Math.max(0, opp.cash));
         opp.cash -= paid;
         player.cash += paid;
-        state.phase = nextPhase;
-        appendLog(state, `${deckLabel}: ${card.title} — ${player.name} collects $${paid} from ${opp.name}.`);
+        totalCollected += paid;
       }
+      state.phase = nextPhase;
+      appendLog(state, `${player.name} +$${totalCollected}`);
       return;
     }
     case 'get_out_of_jail_free': {
       player.getOutOfJailCards += 1;
       state.phase = nextPhase;
-      appendLog(state, `${deckLabel}: ${player.name} received a Get Out of Jail Free card!`);
+      appendLog(state, `${player.name} +1 Jail Card`);
       return;
     }
     case 'go_to_jail': {
-      sendPlayerToJail(state, playerId, `${deckLabel}: ${player.name} goes directly to Jail!`, true);
+      sendPlayerToJail(state, playerId, `${player.name} → Jail!`, true);
       return;
     }
     case 'repairs': {
@@ -689,16 +761,9 @@ function applyDrawnCard(
         housesCount * (card.houseRepairCost ?? 25) + hotelsCount * (card.hotelRepairCost ?? 100);
       if (total === 0) {
         state.phase = nextPhase;
-        appendLog(state, `${deckLabel}: ${card.title} — $0 owed (no buildings).`);
+        appendLog(state, `${player.name} $0`);
       } else {
-        chargePlayer(
-          state,
-          playerId,
-          'bank',
-          total,
-          `${deckLabel}: Repairs ($${total} for ${housesCount} houses, ${hotelsCount} hotels).`,
-          nextPhase,
-        );
+        chargePlayer(state, playerId, 'bank', total, `${player.name} -$${total}`, nextPhase);
       }
       return;
     }
@@ -769,6 +834,7 @@ export function rollDiceAndResolve(
   forcedDice?: [number, number],
 ): MonopolyState {
   if (prevState.phase !== 'WAIT_ROLL' || prevState.turn !== actorId) return prevState;
+  if (!prevState.players[actorId] || prevState.players[actorId].bankrupt) return prevState;
 
   const state = cloneState(prevState);
   const player = state.players[actorId];
@@ -784,13 +850,11 @@ export function rollDiceAndResolve(
   state.lastCard = null;
   state.pendingSpaceIndex = null;
 
-  // JAIL TURN RESOLUTION
   if (player.inJail) {
     if (isDoubles) {
       player.inJail = false;
       player.jailTurns = 0;
       state.doublesCount = 0;
-      // Classic rule: rolling doubles out of Jail does NOT grant an extra roll
       state.extraRollPending = false;
       const steps: number[] = [];
       let cur = player.position;
@@ -804,7 +868,7 @@ export function rollDiceAndResolve(
         playerId: actorId,
         steps,
       };
-      appendLog(state, `${player.name} rolled doubles (${dice[0]}+${dice[1]}) and escaped Jail!`);
+      appendLog(state, `${player.name} (${dice[0]}+${dice[1]})`);
       resolveLandedSpace(state, actorId, total);
       return bumpVersion(state);
     }
@@ -813,14 +877,10 @@ export function rollDiceAndResolve(
       player.jailTurns += 1;
       state.extraRollPending = false;
       state.phase = 'MANAGE_TURN';
-      appendLog(
-        state,
-        `${player.name} rolled ${dice[0]}+${dice[1]} (no doubles). Stays in Jail (${player.jailTurns}/3).`,
-      );
+      appendLog(state, `${player.name} (${dice[0]}+${dice[1]}) • ${player.jailTurns}/3`);
       return bumpVersion(state);
     }
 
-    // 3rd failed roll: must pay $50 fine and move using this dice roll
     player.inJail = false;
     player.jailTurns = 0;
     state.extraRollPending = false;
@@ -839,10 +899,7 @@ export function rollDiceAndResolve(
 
     if (player.cash >= MONOPOLY_JAIL_FINE) {
       player.cash -= MONOPOLY_JAIL_FINE;
-      appendLog(
-        state,
-        `${player.name} paid $${MONOPOLY_JAIL_FINE} mandatory Jail fine on 3rd turn and moved ${total}.`,
-      );
+      appendLog(state, `${player.name} -$${MONOPOLY_JAIL_FINE}`);
       resolveLandedSpace(state, actorId, total);
     } else {
       chargePlayer(
@@ -850,22 +907,17 @@ export function rollDiceAndResolve(
         actorId,
         'bank',
         MONOPOLY_JAIL_FINE,
-        `Mandatory $${MONOPOLY_JAIL_FINE} Jail fine (3rd turn)`,
+        `-$${MONOPOLY_JAIL_FINE}`,
         'MANAGE_TURN',
       );
     }
     return bumpVersion(state);
   }
 
-  // NORMAL TURN: check 3 consecutive doubles -> Go To Jail!
   if (isDoubles) {
     state.doublesCount += 1;
     if (state.doublesCount >= 3) {
-      sendPlayerToJail(
-        state,
-        actorId,
-        `${player.name} rolled 3 consecutive doubles (${dice[0]}+${dice[1]}) — Go directly to Jail!`,
-      );
+      sendPlayerToJail(state, actorId, `${player.name} ×3 (${dice[0]}+${dice[1]}) → Jail!`);
       return bumpVersion(state);
     }
     state.extraRollPending = true;
@@ -874,7 +926,6 @@ export function rollDiceAndResolve(
     state.extraRollPending = false;
   }
 
-  // Advance tile-by-tile and pay $200 if passing GO
   const steps: number[] = [];
   let cur = player.position;
   let passedGo = false;
@@ -896,7 +947,7 @@ export function rollDiceAndResolve(
   };
 
   if (passedGo && cur !== 0) {
-    appendLog(state, `${player.name} passed GO (+$${MONOPOLY_GO_SALARY}) and moved ${total}.`);
+    appendLog(state, `${player.name} +$${MONOPOLY_GO_SALARY} (GO)`);
   }
 
   resolveLandedSpace(state, actorId, total);
@@ -917,7 +968,7 @@ export function buyCurrentProperty(
 
   const space = getSpace(prevState.pendingSpaceIndex);
   const price = space.price ?? 0;
-  if (prevState.players[actorId].cash < price) return prevState;
+  if (!prevState.players[actorId] || prevState.players[actorId].cash < price) return prevState;
 
   const state = cloneState(prevState);
   const player = state.players[actorId];
@@ -925,8 +976,29 @@ export function buyCurrentProperty(
   state.ownership[String(space.index)] = actorId;
   state.pendingSpaceIndex = null;
   state.phase = getNextPhaseAfterAction(state);
-  appendLog(state, `${player.name} bought ${space.name} for $${price}!`);
+  appendLog(state, `${player.name} → ${space.name} (-$${price})`);
   return bumpVersion(state);
+}
+
+function getNextAuctionBidder(
+  state: MonopolyState,
+  currentBidder: MonopolyPlayerId,
+  passed: MonopolyPlayerId[],
+): MonopolyPlayerId | null {
+  const order = getPlayerOrder(state);
+  const startIdx = order.indexOf(currentBidder);
+  const baseIdx = startIdx === -1 ? 0 : startIdx;
+  for (let offset = 1; offset <= order.length; offset += 1) {
+    const candidate = order[(baseIdx + offset) % order.length];
+    if (
+      state.players[candidate] &&
+      !state.players[candidate].bankrupt &&
+      !passed.includes(candidate)
+    ) {
+      return candidate;
+    }
+  }
+  return null;
 }
 
 export function declinePropertyToAuction(
@@ -943,17 +1015,17 @@ export function declinePropertyToAuction(
 
   const state = cloneState(prevState);
   const space = getSpace(prevState.pendingSpaceIndex);
-  const opponent = getOpponent(actorId);
+  const firstBidder = getNextActivePlayer(state, actorId);
   state.phase = 'AUCTION';
   state.auction = {
     spaceIndex: space.index,
     currentBid: 0,
     highestBidder: null,
-    activeBidder: opponent,
+    activeBidder: firstBidder,
     passed: [],
     minIncrement: 10,
   };
-  appendLog(state, `Auction started for ${space.name}! Bidding opens at $10.`);
+  appendLog(state, `${space.name} — $10+`);
   return bumpVersion(state);
 }
 
@@ -966,6 +1038,7 @@ export function placeAuctionBid(
   const auction = prevState.auction;
   if (auction.activeBidder !== actorId) return prevState;
   if (auction.passed.includes(actorId)) return prevState;
+  if (!prevState.players[actorId] || prevState.players[actorId].bankrupt) return prevState;
 
   const minAllowed = auction.highestBidder ? auction.currentBid + auction.minIncrement : 10;
   const bid = Math.floor(amount);
@@ -973,23 +1046,27 @@ export function placeAuctionBid(
   if (prevState.players[actorId].cash < bid) return prevState;
 
   const state = cloneState(prevState);
-  const opp = getOpponent(actorId);
   const space = getSpace(auction.spaceIndex);
 
   state.auction!.currentBid = bid;
   state.auction!.highestBidder = actorId;
 
-  // If the opponent has already passed, the bidder wins immediately!
-  if (state.auction!.passed.includes(opp)) {
+  const remainingActive = getActiveMonopolyPlayers(state).filter(
+    (id) => !state.auction!.passed.includes(id),
+  );
+
+  // If no other eligible bidders remain, actorId wins immediately!
+  if (remainingActive.length <= 1) {
     state.players[actorId].cash -= bid;
     state.ownership[String(space.index)] = actorId;
     state.auction = null;
     state.pendingSpaceIndex = null;
     state.phase = getNextPhaseAfterAction(state);
-    appendLog(state, `${state.players[actorId].name} won ${space.name} at auction for $${bid}!`);
+    appendLog(state, `${state.players[actorId].name} → ${space.name} ($${bid})`);
   } else {
-    state.auction!.activeBidder = opp;
-    appendLog(state, `${state.players[actorId].name} bid $${bid} for ${space.name}.`);
+    const nextBidder = getNextAuctionBidder(state, actorId, state.auction!.passed);
+    state.auction!.activeBidder = nextBidder ?? actorId;
+    appendLog(state, `${state.players[actorId].name} $${bid} (${space.name})`);
   }
 
   return bumpVersion(state);
@@ -1004,15 +1081,22 @@ export function passAuction(
   if (auction.activeBidder !== actorId) return prevState;
 
   const state = cloneState(prevState);
-  const opp = getOpponent(actorId);
   const space = getSpace(auction.spaceIndex);
 
   if (!state.auction!.passed.includes(actorId)) {
     state.auction!.passed.push(actorId);
   }
 
-  // If there is already a highest bidder (the opponent), opponent wins immediately
-  if (state.auction!.highestBidder) {
+  const remainingActive = getActiveMonopolyPlayers(state).filter(
+    (id) => !state.auction!.passed.includes(id),
+  );
+
+  // If only the current highest bidder remains -> they win immediately!
+  if (
+    state.auction!.highestBidder &&
+    remainingActive.length <= 1 &&
+    (remainingActive.length === 0 || remainingActive[0] === state.auction!.highestBidder)
+  ) {
     const winnerId = state.auction!.highestBidder;
     const winningBid = state.auction!.currentBid;
     state.players[winnerId].cash -= winningBid;
@@ -1020,25 +1104,23 @@ export function passAuction(
     state.auction = null;
     state.pendingSpaceIndex = null;
     state.phase = getNextPhaseAfterAction(state);
-    appendLog(
-      state,
-      `${state.players[winnerId].name} won ${space.name} at auction for $${winningBid}!`,
-    );
+    appendLog(state, `${state.players[winnerId].name} → ${space.name} ($${winningBid})`);
     return bumpVersion(state);
   }
 
-  // No bids yet: if both players passed, property remains unowned
-  if (state.auction!.passed.includes(opp)) {
+  // Nobody bid and everyone passed -> property stays with Bank
+  if (remainingActive.length === 0) {
     state.auction = null;
     state.pendingSpaceIndex = null;
     state.phase = getNextPhaseAfterAction(state);
-    appendLog(state, `No bids for ${space.name} — remains with the Bank.`);
+    appendLog(state, `${space.name} — Bank`);
     return bumpVersion(state);
   }
 
-  // Otherwise give opponent a chance to bid at $10
-  state.auction!.activeBidder = opp;
-  appendLog(state, `${state.players[actorId].name} passed on ${space.name}.`);
+  // Advance to the next non-passed active bidder
+  const nextBidder = getNextAuctionBidder(state, actorId, state.auction!.passed);
+  state.auction!.activeBidder = nextBidder ?? remainingActive[0];
+  appendLog(state, `${state.players[actorId].name} — pass`);
   return bumpVersion(state);
 }
 
@@ -1048,7 +1130,6 @@ export function buildHouse(
   spaceIndex: number,
 ): MonopolyState {
   if (!canBuildHouse(prevState, actorId, spaceIndex)) return prevState;
-  // Building allowed on own turn (or while not in auction/trade)
   if (prevState.turn !== actorId && prevState.phase !== 'RAISE_FUNDS') return prevState;
   if (prevState.phase === 'AUCTION' || prevState.phase === 'TRADE_PENDING') return prevState;
 
@@ -1060,12 +1141,7 @@ export function buildHouse(
 
   state.players[actorId].cash -= cost;
   state.houses[key] = nextCount;
-  appendLog(
-    state,
-    nextCount === 5
-      ? `${state.players[actorId].name} built a Hotel on ${space.name} (-$${cost})!`
-      : `${state.players[actorId].name} built House #${nextCount} on ${space.name} (-$${cost}).`,
-  );
+  appendLog(state, `${state.players[actorId].name} +${nextCount === 5 ? 'H' : nextCount} (${space.name})`);
   return bumpVersion(state);
 }
 
@@ -1094,12 +1170,7 @@ export function sellHouse(
   } else {
     state.houses[key] = prevCount - 1;
   }
-  appendLog(
-    state,
-    prevCount === 5
-      ? `${state.players[actorId].name} sold Hotel on ${space.name} (+$${refund}).`
-      : `${state.players[actorId].name} sold a house on ${space.name} (+$${refund}).`,
-  );
+  appendLog(state, `${state.players[actorId].name} +$${refund} (${space.name})`);
   return bumpVersion(state);
 }
 
@@ -1123,7 +1194,7 @@ export function mortgageProperty(
 
   state.mortgaged[key] = true;
   state.players[actorId].cash += payout;
-  appendLog(state, `${state.players[actorId].name} mortgaged ${space.name} (+$${payout}).`);
+  appendLog(state, `${state.players[actorId].name} +$${payout} (${space.name})`);
   return bumpVersion(state);
 }
 
@@ -1143,7 +1214,7 @@ export function unmortgageProperty(
 
   delete state.mortgaged[key];
   state.players[actorId].cash -= cost;
-  appendLog(state, `${state.players[actorId].name} unmortgaged ${space.name} (-$${cost}).`);
+  appendLog(state, `${state.players[actorId].name} -$${cost} (${space.name})`);
   return bumpVersion(state);
 }
 
@@ -1153,16 +1224,13 @@ export function payJailFine(
 ): MonopolyState {
   if (prevState.phase !== 'WAIT_ROLL' || prevState.turn !== actorId) return prevState;
   const player = prevState.players[actorId];
-  if (!player.inJail || player.cash < MONOPOLY_JAIL_FINE) return prevState;
+  if (!player || !player.inJail || player.cash < MONOPOLY_JAIL_FINE) return prevState;
 
   const state = cloneState(prevState);
   state.players[actorId].cash -= MONOPOLY_JAIL_FINE;
   state.players[actorId].inJail = false;
   state.players[actorId].jailTurns = 0;
-  appendLog(
-    state,
-    `${state.players[actorId].name} paid $${MONOPOLY_JAIL_FINE} fine to leave Jail. Roll the dice!`,
-  );
+  appendLog(state, `${state.players[actorId].name} -$${MONOPOLY_JAIL_FINE}`);
   return bumpVersion(state);
 }
 
@@ -1172,18 +1240,14 @@ export function useJailFreeCard(
 ): MonopolyState {
   if (prevState.phase !== 'WAIT_ROLL' || prevState.turn !== actorId) return prevState;
   const player = prevState.players[actorId];
-  if (!player.inJail || player.getOutOfJailCards <= 0) return prevState;
+  if (!player || !player.inJail || player.getOutOfJailCards <= 0) return prevState;
 
   const state = cloneState(prevState);
   state.players[actorId].getOutOfJailCards -= 1;
   state.players[actorId].inJail = false;
   state.players[actorId].jailTurns = 0;
-  // Return card to bottom of Chance deck
   state.chanceDeck.push('ch_gojf');
-  appendLog(
-    state,
-    `${state.players[actorId].name} used a Get Out of Jail Free card! Roll the dice!`,
-  );
+  appendLog(state, `${state.players[actorId].name} — Jail Card`);
   return bumpVersion(state);
 }
 
@@ -1198,8 +1262,10 @@ function validateTradeAssets(
   offerJailCards: number,
   requestJailCards: number,
 ): boolean {
+  if (fromId === toId) return false;
   const from = state.players[fromId];
   const to = state.players[toId];
+  if (!from || !to || from.bankrupt || to.bankrupt) return false;
   if (offerCash < 0 || requestCash < 0) return false;
   if (offerCash > from.cash || requestCash > to.cash) return false;
   if (offerJailCards < 0 || requestJailCards < 0) return false;
@@ -1228,6 +1294,7 @@ export function proposeTrade(
   prevState: MonopolyState,
   actorId: MonopolyPlayerId,
   payload: {
+    targetPlayerId?: MonopolyPlayerId;
     offerCash: number;
     requestCash: number;
     offerSpaces: number[];
@@ -1245,7 +1312,16 @@ export function proposeTrade(
   }
   if (prevState.turn !== actorId && prevState.debt?.debtor !== actorId) return prevState;
 
-  const oppId = getOpponent(actorId);
+  const oppId =
+    payload.targetPlayerId &&
+    payload.targetPlayerId !== actorId &&
+    prevState.players[payload.targetPlayerId] &&
+    !prevState.players[payload.targetPlayerId].bankrupt
+      ? payload.targetPlayerId
+      : getNextActivePlayer(prevState, actorId);
+
+  if (oppId === actorId) return prevState;
+
   const offerCash = Math.max(0, Math.floor(payload.offerCash));
   const requestCash = Math.max(0, Math.floor(payload.requestCash));
   const offerSpaces = Array.from(new Set(payload.offerSpaces));
@@ -1283,10 +1359,7 @@ export function proposeTrade(
     returnPhase: prevState.phase,
   };
   state.phase = 'TRADE_PENDING';
-  appendLog(
-    state,
-    `${state.players[actorId].name} proposed a trade to ${state.players[oppId].name}.`,
-  );
+  appendLog(state, `${state.players[actorId].name} ⇄ ${state.players[oppId].name}`);
   return bumpVersion(state);
 }
 
@@ -1312,12 +1385,12 @@ export function respondToTrade(
     const returnPhase = trade.returnPhase;
     state.trade = null;
     state.phase = returnPhase;
-    appendLog(state, `${state.players[actorId].name} declined the trade offer.`);
+    appendLog(state, `${state.players[actorId].name} ✕`);
     return bumpVersion(state);
   }
 
   if (decision === 'counter' && counterPayload) {
-    const oppId = getOpponent(actorId);
+    const oppId = trade.from;
     const offerCash = Math.max(0, Math.floor(counterPayload.offerCash));
     const requestCash = Math.max(0, Math.floor(counterPayload.requestCash));
     const offerSpaces = Array.from(new Set(counterPayload.offerSpaces));
@@ -1354,14 +1427,10 @@ export function respondToTrade(
       requestJailCards,
       returnPhase: trade.returnPhase,
     };
-    appendLog(
-      state,
-      `${state.players[actorId].name} sent a counter-offer to ${state.players[oppId].name}.`,
-    );
+    appendLog(state, `${state.players[actorId].name} ⇄ ${state.players[oppId].name}`);
     return bumpVersion(state);
   }
 
-  // ACCEPT TRADE
   if (
     !validateTradeAssets(
       prevState,
@@ -1403,7 +1472,7 @@ export function respondToTrade(
   const returnPhase = trade.returnPhase;
   state.trade = null;
   state.phase = returnPhase;
-  appendLog(state, `Trade accepted between ${fromPlayer.name} and ${toPlayer.name}!`);
+  appendLog(state, `${fromPlayer.name} ⇄ ${toPlayer.name} ✓`);
   return bumpVersion(state);
 }
 
@@ -1414,19 +1483,16 @@ export function resolveDebtIfPaid(
   if (prevState.phase !== 'RAISE_FUNDS' || !prevState.debt) return prevState;
   const debt = prevState.debt;
   if (debt.debtor !== actorId) return prevState;
-  if (prevState.players[actorId].cash < debt.amount) return prevState;
+  if (!prevState.players[actorId] || prevState.players[actorId].cash < debt.amount) return prevState;
 
   const state = cloneState(prevState);
   state.players[actorId].cash -= debt.amount;
-  if (debt.creditor !== 'bank') {
+  if (debt.creditor !== 'bank' && state.players[debt.creditor]) {
     state.players[debt.creditor].cash += debt.amount;
   }
   state.debt = null;
   state.phase = debt.nextPhaseAfterPaid;
-  appendLog(
-    state,
-    `${state.players[actorId].name} paid off $${debt.amount} debt!`,
-  );
+  appendLog(state, `${state.players[actorId].name} -$${debt.amount} ✓`);
   return bumpVersion(state);
 }
 
@@ -1436,29 +1502,27 @@ export function declareBankruptcy(
 ): MonopolyState {
   if (prevState.phase === 'GAME_OVER') return prevState;
   if (prevState.phase === 'RAISE_FUNDS' && prevState.debt?.debtor !== actorId) return prevState;
+  if (!prevState.players[actorId] || prevState.players[actorId].bankrupt) return prevState;
 
   const state = cloneState(prevState);
   const loser = state.players[actorId];
-  const winnerId = getOpponent(actorId);
-  const winner = state.players[winnerId];
-  const creditor = state.debt?.creditor ?? winnerId;
+  const creditor = state.debt?.creditor ?? 'bank';
 
-  // Transfer remaining assets
-  if (creditor !== 'bank') {
-    winner.cash += Math.max(0, loser.cash);
-    winner.getOutOfJailCards += loser.getOutOfJailCards;
+  if (creditor !== 'bank' && state.players[creditor] && !state.players[creditor].bankrupt) {
+    const recipient = state.players[creditor];
+    recipient.cash += Math.max(0, loser.cash);
+    recipient.getOutOfJailCards += loser.getOutOfJailCards;
     for (const idx of getOwnedSpaces(state, actorId)) {
       const key = String(idx);
       const h = state.houses[key] ?? 0;
       const space = getSpace(idx);
       if (h > 0 && space.houseCost) {
-        winner.cash += h * Math.floor(space.houseCost / 2);
+        recipient.cash += h * Math.floor(space.houseCost / 2);
         delete state.houses[key];
       }
-      state.ownership[key] = winnerId;
+      state.ownership[key] = creditor;
     }
   } else {
-    // Bank takes all properties back unmortgaged
     for (const idx of getOwnedSpaces(state, actorId)) {
       const key = String(idx);
       delete state.ownership[key];
@@ -1474,10 +1538,29 @@ export function declareBankruptcy(
   state.auction = null;
   state.trade = null;
   state.pendingSpaceIndex = null;
-  state.phase = 'GAME_OVER';
-  state.winner = winnerId;
-  state.winReason = `${loser.name} declared bankruptcy! ${winner.name} wins Monopoly!`;
-  appendLog(state, state.winReason);
+
+  const remaining = getActiveMonopolyPlayers(state);
+  if (remaining.length <= 1) {
+    const winnerId = remaining[0] ?? getNextActivePlayer(state, actorId);
+    state.phase = 'GAME_OVER';
+    state.winner = winnerId;
+    state.winReason = `${state.players[winnerId]?.name ?? winnerId}`;
+    appendLog(state, `${loser.name} ✕ → ${state.winReason} 🏆`);
+    return bumpVersion(state);
+  }
+
+  // 3–4 Player Game continues cleanly with bankrupt player removed from turn rotation!
+  if (state.turn === actorId) {
+    state.turn = getNextActivePlayer(state, actorId);
+    state.phase = 'WAIT_ROLL';
+    state.doublesCount = 0;
+    state.hasRolledThisTurn = false;
+    state.extraRollPending = false;
+    state.turnCount += 1;
+  } else {
+    state.phase = 'MANAGE_TURN';
+  }
+  appendLog(state, `${loser.name} ✕`);
   return bumpVersion(state);
 }
 
@@ -1488,7 +1571,7 @@ export function endTurn(
   if (prevState.phase !== 'MANAGE_TURN' || prevState.turn !== actorId) return prevState;
 
   const state = cloneState(prevState);
-  const nextPlayer = getOpponent(actorId);
+  const nextPlayer = getNextActivePlayer(state, actorId);
   state.turn = nextPlayer;
   state.phase = 'WAIT_ROLL';
   state.doublesCount = 0;
@@ -1496,7 +1579,7 @@ export function endTurn(
   state.extraRollPending = false;
   state.pendingSpaceIndex = null;
   state.turnCount += 1;
-  appendLog(state, `${state.players[nextPlayer].name}'s turn — roll the dice!`);
+  appendLog(state, `${state.players[nextPlayer].name}`);
   return bumpVersion(state);
 }
 

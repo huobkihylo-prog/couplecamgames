@@ -18,18 +18,29 @@ import {
 import {
   applyMonopolyAction,
   calculatePlayerNetWorth,
-  createInitialMonopolyState,
+  createInitialMonopolyStateForPlayers,
   getOwnedSpaces,
+  getPlayerOrder,
   shouldAcceptIncomingMonopolyState,
 } from '../../game/monopolyLogic';
 import { decideNextAIAction } from '../../game/monopolyAI';
-import type {
-  MonopolyAction,
-  MonopolyLastCard,
-  MonopolyPlayerId,
-  MonopolyState,
+import {
+  MONOPOLY_SEAT_IDS,
+  MONOPOLY_TOKEN_ORDER,
+  type MonopolyAction,
+  type MonopolyLastCard,
+  type MonopolyPlayerId,
+  type MonopolyState,
 } from '../../game/monopolyTypes';
-import type { ConnectionMode, PeerMessage } from '../../types/duoplay';
+import type {
+  ConnectionMode,
+  DiceSkin,
+  PeerMessage,
+  RoomPlayerSlot,
+  RoomSeatIndex,
+} from '../../types/duoplay';
+import { getDefaultAiName, getDefaultPlayerName } from '../../i18n/i18n';
+import { useI18n } from '../../i18n/LanguageContext';
 import { soundFx } from '../../utils/soundFx';
 import { formatMonopolyCash } from './monopolyArtMeta';
 import {
@@ -38,7 +49,7 @@ import {
   JailFreeKeySvg,
   MonopolyTokenSvg,
 } from './MonopolyBoardArtwork';
-import { MonopolyBoard } from './MonopolyBoard';
+import { MONOPOLY_PLAYER_ACCENTS, MonopolyBoard } from './MonopolyBoard';
 import { MonopolyCardRevealModal } from './MonopolyCardRevealModal';
 import { MonopolyRulesModal } from './MonopolyRulesModal';
 import { MonopolyDeedModal } from './MonopolyDeedModal';
@@ -50,6 +61,11 @@ interface MonopolyGameViewProps {
   localName: string;
   partnerName: string;
   connectionMode: ConnectionMode;
+  localSeat: RoomSeatIndex;
+  roomPlayers: RoomPlayerSlot[];
+  localDiceSkin: DiceSkin;
+  localSpeaking: boolean;
+  remoteSpeakingBySeat: Record<number, boolean>;
   roomMonopolyState: MonopolyState | null;
   onCommitMonopolyState: (state: MonopolyState, scores?: Record<string, number>) => Promise<void>;
   onRecordVictory: () => void;
@@ -69,10 +85,31 @@ interface FloatingCashDelta {
   amount: number;
 }
 
+function extractPositions(st: MonopolyState): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const id of getPlayerOrder(st)) {
+    out[id] = st.players[id]?.position ?? 0;
+  }
+  return out;
+}
+
+function extractCash(st: MonopolyState): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const id of getPlayerOrder(st)) {
+    out[id] = st.players[id]?.cash ?? 0;
+  }
+  return out;
+}
+
 export function MonopolyGameView({
   localName,
   partnerName,
   connectionMode,
+  localSeat,
+  roomPlayers,
+  localDiceSkin,
+  localSpeaking,
+  remoteSpeakingBySeat,
   roomMonopolyState,
   onCommitMonopolyState,
   onRecordVictory,
@@ -85,17 +122,42 @@ export function MonopolyGameView({
   onCloseTrade,
   onCanOpenTradeChange,
 }: MonopolyGameViewProps) {
+  const { lang, t } = useI18n();
   const isAIMode = connectionMode === 'solo';
   const isHost = connectionMode === 'p2p-host' || isAIMode;
-  const localPlayerId: MonopolyPlayerId = connectionMode === 'p2p-guest' ? 'guest' : 'host';
+  const localPlayerId: MonopolyPlayerId = isAIMode
+    ? 'host'
+    : (MONOPOLY_SEAT_IDS[localSeat] ?? 'host');
 
   const [state, setState] = useState<MonopolyState>(() => {
     if (roomMonopolyState) return roomMonopolyState;
-    return createInitialMonopolyState(
-      isHost ? localName || 'Host' : partnerName || 'Host',
-      isAIMode ? 'Camille IA' : isHost ? partnerName || 'Guest' : localName || 'Guest',
-      'hat',
-      'car',
+    if (roomPlayers.length >= 2) {
+      return createInitialMonopolyStateForPlayers(
+        roomPlayers.slice(0, 4).map((slot, idx) => ({
+          id: MONOPOLY_SEAT_IDS[idx] ?? 'host',
+          name: slot.name,
+          token: MONOPOLY_TOKEN_ORDER[idx % MONOPOLY_TOKEN_ORDER.length],
+        })),
+        Date.now(),
+      );
+    }
+    return createInitialMonopolyStateForPlayers(
+      [
+        {
+          id: 'host',
+          name: isHost ? localName || getDefaultPlayerName(0, lang) : partnerName || getDefaultPlayerName(0, lang),
+          token: 'hat',
+        },
+        {
+          id: 'guest',
+          name: isAIMode
+            ? getDefaultAiName(0, lang)
+            : isHost
+              ? partnerName || getDefaultPlayerName(1, lang)
+              : localName || getDefaultPlayerName(1, lang),
+          token: 'car',
+        },
+      ],
       Date.now(),
     );
   });
@@ -103,15 +165,20 @@ export function MonopolyGameView({
   const stateRef = useRef<MonopolyState>(state);
   stateRef.current = state;
 
-  // Visual synchronized animation states
-  const [displayPositions, setDisplayPositions] = useState<Record<MonopolyPlayerId, number>>({
-    host: state.players.host.position,
-    guest: state.players.guest.position,
-  });
-  const [displayCash, setDisplayCash] = useState<Record<MonopolyPlayerId, number>>({
-    host: state.players.host.cash,
-    guest: state.players.guest.cash,
-  });
+  const playerOrder = useMemo(() => getPlayerOrder(state), [state]);
+
+  // Show the active roller's selected 3D dice skin so everyone sees their chosen cube!
+  const activeRollerDiceSkin: DiceSkin = useMemo(() => {
+    if (state.turn === localPlayerId) return localDiceSkin;
+    const seatIdx = MONOPOLY_SEAT_IDS.indexOf(state.turn);
+    const slot = roomPlayers.find((p) => p.seat === seatIdx);
+    return slot?.diceSkin ?? 'simple';
+  }, [state.turn, localPlayerId, localDiceSkin, roomPlayers]);
+
+  const [displayPositions, setDisplayPositions] = useState<Record<string, number>>(() =>
+    extractPositions(state),
+  );
+  const [displayCash, setDisplayCash] = useState<Record<string, number>>(() => extractCash(state));
   const displayCashRef = useRef(displayCash);
   displayCashRef.current = displayCash;
 
@@ -130,7 +197,6 @@ export function MonopolyGameView({
   const [cardFlipSeq, setCardFlipSeq] = useState<number>(0);
   const lastPoppedCardIdRef = useRef<number>(state.lastCard?.id ?? 0);
 
-  // Modals & Drawers
   const [internalRulesOpen, setInternalRulesOpen] = useState(false);
   const [propertiesOpen, setPropertiesOpen] = useState(false);
   const [internalTradeOpen, setInternalTradeOpen] = useState(false);
@@ -156,7 +222,7 @@ export function MonopolyGameView({
 
   const scheduleTimeout = useCallback((fn: () => void, ms: number): number => {
     const id = window.setTimeout(() => {
-      timersRef.current = timersRef.current.filter((t) => t !== id);
+      timersRef.current = timersRef.current.filter((tId) => tId !== id);
       fn();
     }, ms);
     timersRef.current.push(id);
@@ -170,7 +236,6 @@ export function MonopolyGameView({
     timersRef.current = [];
   }, []);
 
-  // Clean up all timers strictly on unmount
   useEffect(() => {
     return () => {
       clearScheduledTimers();
@@ -180,21 +245,31 @@ export function MonopolyGameView({
   const spawnCashDelta = useCallback((playerId: MonopolyPlayerId, amount: number) => {
     if (amount === 0) return;
     const id = cashDeltaIdRef.current++;
-    setCashDeltas((prev) => [...prev.slice(-4), { id, playerId, amount }]);
+    setCashDeltas((prev) => [...prev.slice(-6), { id, playerId, amount }]);
     window.setTimeout(() => {
       setCashDeltas((prev) => prev.filter((item) => item.id !== id));
     }, 1500);
   }, []);
 
   const syncDisplayCashWithDeltas = useCallback(
-    (targetHostCash: number, targetGuestCash: number) => {
+    (targetCashMap: Record<string, number>) => {
       const prev = displayCashRef.current;
-      const hostDiff = targetHostCash - prev.host;
-      const guestDiff = targetGuestCash - prev.guest;
-      if (hostDiff !== 0) spawnCashDelta('host', hostDiff);
-      if (guestDiff !== 0) spawnCashDelta('guest', guestDiff);
-      if (hostDiff !== 0 || guestDiff !== 0) {
-        const next = { host: targetHostCash, guest: targetGuestCash };
+      let changed = false;
+      const next: Record<string, number> = { ...prev };
+      for (const pid of Object.keys(targetCashMap)) {
+        const target = targetCashMap[pid];
+        const prevVal = prev[pid] ?? target;
+        const diff = target - prevVal;
+        if (diff !== 0) {
+          changed = true;
+          spawnCashDelta(pid as MonopolyPlayerId, diff);
+        }
+        if (next[pid] !== target) {
+          changed = true;
+          next[pid] = target;
+        }
+      }
+      if (changed) {
         displayCashRef.current = next;
         setDisplayCash(next);
       }
@@ -202,12 +277,10 @@ export function MonopolyGameView({
     [spawnCashDelta],
   );
 
-  // Mirror playing / gameover to document.body.dataset.state for testability
   useEffect(() => {
     document.body.dataset.state = state.phase === 'GAME_OVER' ? 'gameover' : 'playing';
   }, [state.phase]);
 
-  // Record victory once per matchId
   useEffect(() => {
     if (
       state.phase === 'GAME_OVER' &&
@@ -222,7 +295,7 @@ export function MonopolyGameView({
     }
   }, [state.phase, state.winner, state.matchId, localPlayerId, onRecordVictory]);
 
-  // Accept incoming authoritative Firestore state updates (strictly monotonic stateVersion)
+  // Accept incoming authoritative Firestore state updates
   useEffect(() => {
     if (!roomMonopolyState) return;
     if (shouldAcceptIncomingMonopolyState(stateRef.current, roomMonopolyState)) {
@@ -238,14 +311,8 @@ export function MonopolyGameView({
         setIsPostLandingPause(false);
         setMovingPlayerId(null);
         setActiveCardModal(null);
-        setDisplayPositions({
-          host: roomMonopolyState.players.host.position,
-          guest: roomMonopolyState.players.guest.position,
-        });
-        const freshCash = {
-          host: roomMonopolyState.players.host.cash,
-          guest: roomMonopolyState.players.guest.cash,
-        };
+        setDisplayPositions(extractPositions(roomMonopolyState));
+        const freshCash = extractCash(roomMonopolyState);
         displayCashRef.current = freshCash;
         setDisplayCash(freshCash);
         setRevealedEventText(roomMonopolyState.lastEventText);
@@ -255,20 +322,17 @@ export function MonopolyGameView({
     }
   }, [roomMonopolyState, clearScheduledTimers]);
 
-  // Gentle auto-dismiss for AI-drawn Chance / Community Chest 3D flip cards so AI mode never stalls
+  // Auto-dismiss AI-drawn Chance / Community Chest 3D flip cards in Solo AI mode
   useEffect(() => {
     if (!activeCardModal) return;
-    if (!isAIMode || activeCardModal.playerId !== 'guest') return;
+    if (!isAIMode || activeCardModal.playerId === 'host') return;
     const timer = window.setTimeout(() => {
       setActiveCardModal((cur) => (cur?.id === activeCardModal.id ? null : cur));
-    }, 3200);
+    }, 3000);
     return () => window.clearTimeout(timer);
   }, [activeCardModal, isAIMode]);
 
-  // Calm, synchronized 3-stage animation pipeline:
-  // 1) 1000ms decelerating 3D dice roll + 350ms settle pause
-  // 2) 300ms/tile stepping with vertical bounce, priority z-index, and live +$200 GO trigger
-  // 3) 300ms landing pause before revealing 3D-Flip Chance/Chest card, Buy modal, and rent/tax cash deltas
+  // Synchronized 3-stage animation pipeline for 2-4 players
   useEffect(() => {
     const hasNewRoll = state.diceRollSeq > lastRollSeqRef.current;
     const anim = state.lastMoveAnim;
@@ -296,10 +360,8 @@ export function MonopolyGameView({
       const timeline = buildMonopolyMoveTimeline(activeAnim, hasNewRoll);
       const targetEventText = state.lastEventText;
       const targetCard = state.lastCard;
-      const targetHostCash = state.players.host.cash;
-      const targetGuestCash = state.players.guest.cash;
-      const targetHostPos = state.players.host.position;
-      const targetGuestPos = state.players.guest.position;
+      const targetCashMap = extractCash(state);
+      const targetPosMap = extractPositions(state);
 
       setIsAnimatingMove(timeline.steps.length > 0);
       setIsPostLandingPause(true);
@@ -309,7 +371,6 @@ export function MonopolyGameView({
           setMovingPlayerId(activeAnim.playerId);
         }, timeline.moveStartMs);
 
-        // Show compact center card reminder right before secondary leg starts
         if (timeline.secondaryLegStartMs !== null && targetCard) {
           scheduleTimeout(() => {
             setRevealedCard(targetCard);
@@ -324,12 +385,12 @@ export function MonopolyGameView({
               [activeAnim.playerId]: step.spaceIndex,
             }));
             if (step.isHop) {
-              setStepHopTick((t) => t + 1);
+              setStepHopTick((tick) => tick + 1);
               soundFx.click();
             }
             if (step.passedGo) {
               const cur = displayCashRef.current;
-              const nextVal = cur[activeAnim.playerId] + MONOPOLY_GO_SALARY;
+              const nextVal = (cur[activeAnim.playerId] ?? 0) + MONOPOLY_GO_SALARY;
               const updated = { ...cur, [activeAnim.playerId]: nextVal };
               displayCashRef.current = updated;
               setDisplayCash(updated);
@@ -342,20 +403,12 @@ export function MonopolyGameView({
           setIsAnimatingMove(false);
           setMovingPlayerId(null);
           setIsTeleportStep(false);
-          setDisplayPositions({
-            host: targetHostPos,
-            guest: targetGuestPos,
-          });
+          setDisplayPositions(targetPosMap);
         }, timeline.arrivalMs);
       } else {
-        setDisplayPositions({
-          host: targetHostPos,
-          guest: targetGuestPos,
-        });
+        setDisplayPositions(targetPosMap);
       }
 
-      // After the natural 300ms landing pause, trigger 3D Flip Card Modal (if a new card was drawn)
-      // and reveal Buy/Event modals + remaining rent/tax/card cash deltas
       scheduleTimeout(() => {
         isSequenceRunningRef.current = false;
         setIsRolling(false);
@@ -369,39 +422,26 @@ export function MonopolyGameView({
           setCardFlipSeq((n) => n + 1);
           setActiveCardModal(targetCard);
         }
-        syncDisplayCashWithDeltas(targetHostCash, targetGuestCash);
+        syncDisplayCashWithDeltas(targetCashMap);
       }, timeline.revealModalMs);
 
       return;
     }
 
-    // Non-roll state transitions (buy property, auction win, houses, mortgage, trade, jail fine, end turn)
     if (!isSequenceRunningRef.current) {
-      setDisplayPositions({
-        host: state.players.host.position,
-        guest: state.players.guest.position,
-      });
+      setDisplayPositions(extractPositions(state));
       setRevealedEventText(state.lastEventText);
       setRevealedCard(state.lastCard);
-      syncDisplayCashWithDeltas(state.players.host.cash, state.players.guest.cash);
+      syncDisplayCashWithDeltas(extractCash(state));
     }
   }, [
-    state.diceRollSeq,
-    state.lastMoveAnim,
-    state.stateVersion,
-    state.lastEventText,
-    state.lastCard,
-    state.players.host.cash,
-    state.players.guest.cash,
-    state.players.host.position,
-    state.players.guest.position,
+    state,
     clearScheduledTimers,
     scheduleTimeout,
     spawnCashDelta,
     syncDisplayCashWithDeltas,
   ]);
 
-  // Authoritative state dispatch: Host applies directly & commits to Firestore; Guest sends MONOPOLY_ACTION
   const dispatchAction = useCallback(
     (action: MonopolyAction, explicitActor?: MonopolyPlayerId) => {
       const actor = explicitActor ?? localPlayerId;
@@ -417,14 +457,16 @@ export function MonopolyGameView({
       } else {
         onSendPeerMessage({
           type: 'MONOPOLY_ACTION',
+          senderSeat: localSeat,
+          actorId: localPlayerId,
           action,
         });
       }
     },
-    [isHost, isAIMode, localPlayerId, onCommitMonopolyState, onSendPeerMessage],
+    [isHost, isAIMode, localPlayerId, localSeat, onCommitMonopolyState, onSendPeerMessage],
   );
 
-  // Register Guest -> Host peer action handler
+  // Register Guest (seats 1..3) -> Host peer action handler
   useEffect(() => {
     if (!isHost || isAIMode) {
       registerPeerHandler(null);
@@ -432,7 +474,11 @@ export function MonopolyGameView({
     }
     const handler = (msg: PeerMessage) => {
       if (msg.type === 'MONOPOLY_ACTION' && msg.action) {
-        dispatchAction(msg.action, 'guest');
+        const actor: MonopolyPlayerId =
+          msg.actorId ??
+          (msg.senderSeat !== undefined ? MONOPOLY_SEAT_IDS[msg.senderSeat] : undefined) ??
+          'guest';
+        dispatchAction(msg.action, actor);
       }
     };
     registerPeerHandler(handler);
@@ -441,26 +487,39 @@ export function MonopolyGameView({
 
   const isBusy = isRolling || isAnimatingMove || isPostLandingPause;
 
-  // Smart AI loop in Solo AI mode (pauses during calm animations and active 3D card flip modal)
+  // Multi-AI loop in Solo AI mode: drives ALL non-host active seats (guest, p2, p3)
   useEffect(() => {
     if (!isAIMode) return;
     if (state.phase === 'GAME_OVER') return;
     if (isBusy || activeCardModal) return;
 
-    const aiAction = decideNextAIAction(state, 'guest');
-    if (!aiAction) return;
+    const aiIds = playerOrder.filter((id) => id !== 'host' && !state.players[id]?.bankrupt);
+    let chosenAiId: MonopolyPlayerId | null = null;
+    let chosenAction: MonopolyAction | null = null;
 
-    const delayMs = aiAction.type === 'ROLL_DICE' ? 760 : 620;
+    for (const aiId of aiIds) {
+      const candidate = decideNextAIAction(state, aiId);
+      if (candidate) {
+        chosenAiId = aiId;
+        chosenAction = candidate;
+        break;
+      }
+    }
+
+    if (!chosenAiId || !chosenAction) return;
+
+    const actorToRun = chosenAiId;
+    const delayMs = chosenAction.type === 'ROLL_DICE' ? 740 : 600;
     const timer = window.setTimeout(() => {
       const latest = stateRef.current;
-      const verified = decideNextAIAction(latest, 'guest');
+      const verified = decideNextAIAction(latest, actorToRun);
       if (verified) {
-        dispatchAction(verified, 'guest');
+        dispatchAction(verified, actorToRun);
       }
     }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [isAIMode, state, isBusy, activeCardModal, dispatchAction]);
+  }, [isAIMode, state, playerOrder, isBusy, activeCardModal, dispatchAction]);
 
   const handlePlayAgain = useCallback(() => {
     if (!isHost) return;
@@ -468,11 +527,13 @@ export function MonopolyGameView({
     clearScheduledTimers();
     isSequenceRunningRef.current = false;
     const cur = stateRef.current;
-    const fresh = createInitialMonopolyState(
-      cur.players.host.name,
-      cur.players.guest.name,
-      cur.players.host.token,
-      cur.players.guest.token,
+    const order = getPlayerOrder(cur);
+    const fresh = createInitialMonopolyStateForPlayers(
+      order.map((id) => ({
+        id,
+        name: cur.players[id]?.name ?? id,
+        token: cur.players[id]?.token,
+      })),
       Date.now(),
     );
     lastAnimIdRef.current = 0;
@@ -486,8 +547,8 @@ export function MonopolyGameView({
     setMovingPlayerId(null);
     setActiveCardModal(null);
     setState(fresh);
-    setDisplayPositions({ host: 0, guest: 0 });
-    const freshCash = { host: fresh.players.host.cash, guest: fresh.players.guest.cash };
+    setDisplayPositions(extractPositions(fresh));
+    const freshCash = extractCash(fresh);
     displayCashRef.current = freshCash;
     setDisplayCash(freshCash);
     setRevealedEventText(fresh.lastEventText);
@@ -497,9 +558,10 @@ export function MonopolyGameView({
     }
   }, [isHost, isAIMode, clearScheduledTimers, onCommitMonopolyState]);
 
-  const hostOwnedCount = useMemo(() => getOwnedSpaces(state, 'host').length, [state]);
-  const guestOwnedCount = useMemo(() => getOwnedSpaces(state, 'guest').length, [state]);
-  const localOwnedCount = localPlayerId === 'host' ? hostOwnedCount : guestOwnedCount;
+  const localOwnedCount = useMemo(
+    () => getOwnedSpaces(state, localPlayerId).length,
+    [state, localPlayerId],
+  );
 
   const canOpenTrade =
     !isBusy &&
@@ -507,6 +569,7 @@ export function MonopolyGameView({
     state.phase !== 'GAME_OVER' &&
     state.phase !== 'AUCTION' &&
     state.phase !== 'BUY_OR_AUCTION' &&
+    !state.players[localPlayerId]?.bankrupt &&
     (state.turn === localPlayerId ||
       (state.phase === 'RAISE_FUNDS' && state.debt?.debtor === localPlayerId));
 
@@ -520,7 +583,6 @@ export function MonopolyGameView({
   const myDebt =
     state.phase === 'RAISE_FUNDS' && state.debt?.debtor === localPlayerId ? state.debt : null;
 
-  // Wait for full dice roll + stepping + 300ms landing pause + card modal dismiss before Buy/Auction
   const showBuyModal =
     state.phase === 'BUY_OR_AUCTION' &&
     state.pendingSpaceIndex !== null &&
@@ -529,74 +591,93 @@ export function MonopolyGameView({
 
   const showAuctionModal = state.phase === 'AUCTION' && !isBusy && !activeCardModal;
 
+  const hudGridClass =
+    playerOrder.length === 4
+      ? 'grid-cols-2 sm:grid-cols-4'
+      : playerOrder.length === 3
+        ? 'grid-cols-3'
+        : 'grid-cols-2';
+
   return (
     <main
       data-testid="monopoly-game-view"
+      data-player-count={playerOrder.length}
       className="flex-1 min-h-0 w-full flex flex-col bg-[#FAF7F2] text-[#1F242D] overflow-hidden"
     >
-      {/* Minimalist 2-Player Strip right below the Top Bar: [Avatar] Nom • $1,500 */}
-      <div className="shrink-0 w-full max-w-3xl mx-auto px-2 sm:px-4 pt-1 pb-0.5">
-        <div className="grid grid-cols-2 gap-1.5 sm:gap-2">
-          {(['host', 'guest'] as MonopolyPlayerId[]).map((pid) => {
+      {/* Slim 2-4 Player Strip */}
+      <div
+        className={`shrink-0 w-full mx-auto px-2 sm:px-4 pt-1 pb-0.5 ${
+          playerOrder.length >= 3 ? 'max-w-5xl' : 'max-w-3xl'
+        }`}
+      >
+        <div className={`grid gap-1.5 sm:gap-2 ${hudGridClass}`}>
+          {playerOrder.map((pid, idx) => {
             const p = state.players[pid];
+            if (!p) return null;
             const isTurn = state.turn === pid && state.phase !== 'GAME_OVER';
-            const count = pid === 'host' ? hostOwnedCount : guestOwnedCount;
+            const count = getOwnedSpaces(state, pid).length;
             const playerDeltas = cashDeltas.filter((d) => d.playerId === pid);
-            const accentHex = pid === 'host' ? '#FF6B57' : '#7C5CFC';
-            const accentBorder =
-              pid === 'host'
-                ? isTurn
-                  ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/20 bg-white'
-                  : 'border-[#EAE4DC] bg-[#FFFDF9]/90'
-                : isTurn
-                  ? 'border-[#7C5CFC] ring-2 ring-[#7C5CFC]/20 bg-white'
-                  : 'border-[#EAE4DC] bg-[#FFFDF9]/90';
+            const accentHex = MONOPOLY_PLAYER_ACCENTS[pid] ?? '#FF6B57';
+            const isSpeakingNow =
+              pid === localPlayerId ? localSpeaking : Boolean(remoteSpeakingBySeat[idx]);
 
             return (
               <div
                 key={pid}
                 data-testid={`monopoly-hud-${pid}`}
-                className={`relative min-w-0 rounded-full border px-2 sm:px-3 py-1 shadow-2xs flex items-center justify-between gap-1.5 transition-all ${accentBorder}`}
+                style={{
+                  borderColor: isTurn ? accentHex : undefined,
+                }}
+                className={`relative min-w-0 rounded-2xl border border-b-2 px-2 sm:px-2.5 py-1 flex items-center justify-between gap-1.5 transition-all ${
+                  p.bankrupt
+                    ? 'opacity-50 bg-[#F3EFE8] border-[#E5DDD0]'
+                    : isTurn
+                      ? 'bg-white ring-2 ring-[#FF6B57]/18 shadow-xs'
+                      : 'border-[#EAE4DC] bg-[#FFFDF9]/92'
+                }`}
               >
                 <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#FAF7F2] border border-[#EAE4DC] flex items-center justify-center p-0.5 shrink-0">
+                  <span
+                    className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-[#FAF7F2] border flex items-center justify-center p-0.5 shrink-0 transition-transform ${
+                      isSpeakingNow
+                        ? 'border-[#16A34A] ring-2 ring-[#16A34A]/30 scale-105'
+                        : 'border-[#EAE4DC]'
+                    }`}
+                  >
                     <MonopolyTokenSvg token={p.token} accentColor={accentHex} />
                   </span>
                   <span className="text-[11px] sm:text-xs font-extrabold text-[#1F242D] truncate">
                     {p.name}
                   </span>
-                  {p.inJail && (
-                    <span className="px-1 rounded-xs bg-[#FEF2F2] text-[#DC2626] text-[8.5px] font-black shrink-0">
-                      PRISON
+                  {p.bankrupt ? (
+                    <span className="px-1 rounded-xs bg-[#FEE2E2] text-[#DC2626] text-[8.5px] font-black shrink-0">
+                      {t.monoBankruptBadge}
                     </span>
-                  )}
+                  ) : p.inJail ? (
+                    <span className="px-1 rounded-xs bg-[#FEF2F2] text-[#DC2626] text-[8.5px] font-black shrink-0">
+                      {t.monoInJailBadge}
+                    </span>
+                  ) : null}
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0 leading-none">
-                  <span className="text-[#D6CBBB] text-[10px]" aria-hidden="true">
-                    •
-                  </span>
                   <BanknoteBadge
-                    amount={displayCash[pid]}
+                    amount={displayCash[pid] ?? p.cash}
                     testId={`monopoly-cash-${pid}`}
-                    className="text-[10.5px] sm:text-xs"
+                    className="text-[10px] sm:text-xs"
                   />
-                  <span className="hidden sm:inline-flex items-center gap-0.5 text-[10px] font-bold text-[#6B7280] tabular-nums">
+                  <span className="hidden md:inline-flex items-center gap-0.5 text-[10px] font-bold text-[#6B7280] tabular-nums">
                     <IsometricHouseSvg className="w-3.5 h-3.5 shrink-0" />
                     <span>{count}</span>
                   </span>
                   {p.getOutOfJailCards > 0 && (
-                    <span
-                      className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#B45309] tabular-nums"
-                      title="Carte Libéré de Prison"
-                    >
+                    <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#B45309] tabular-nums">
                       <JailFreeKeySvg className="w-3 h-3 shrink-0" />
                       <span>{p.getOutOfJailCards}</span>
                     </span>
                   )}
                 </div>
 
-                {/* Floating Animated Pastel Banknote Money Deltas (+$200 / -$150) */}
                 {playerDeltas.map((delta) => (
                   <BanknoteBadge
                     key={delta.id}
@@ -604,7 +685,7 @@ export function MonopolyGameView({
                     signed
                     tone={delta.amount > 0 ? 'gain' : 'loss'}
                     testId={`monopoly-cash-delta-${pid}`}
-                    className="pointer-events-none absolute -top-2.5 right-2 z-30 text-[10px] sm:text-xs shadow-md monopoly-cash-float"
+                    className="pointer-events-none absolute -top-2.5 end-2 z-30 text-[10px] sm:text-xs shadow-md monopoly-cash-float"
                   />
                 ))}
               </div>
@@ -613,7 +694,7 @@ export function MonopolyGameView({
         </div>
       </div>
 
-      {/* Main Maximized Responsive Square Board Container (~70%+ of mobile viewport!) */}
+      {/* Main Maximized Responsive Square Board */}
       <div className="flex-1 min-h-0 w-full flex items-center justify-center px-1 sm:px-2 py-0.5 sm:py-1 overflow-hidden [container-type:size]">
         <div className="w-[min(100cqw,100cqh)] h-[min(100cqw,100cqh)] flex items-center justify-center">
           <MonopolyBoard
@@ -623,6 +704,7 @@ export function MonopolyGameView({
             stepHopTick={stepHopTick}
             isTeleportStep={isTeleportStep}
             localPlayerId={localPlayerId}
+            diceSkin={activeRollerDiceSkin}
             isRolling={isRolling}
             isBusy={isBusy}
             showDiceTotal={!isRolling}
@@ -647,20 +729,19 @@ export function MonopolyGameView({
         </div>
       </div>
 
-      {/* Optional Debt Warning / Jail Quick Options directly above the Bottom Action Dock */}
+      {/* Debt / Jail Quick Pill Bar */}
       {myDebt && !isBusy && (
         <div className="shrink-0 px-3 pt-0.5 flex items-center justify-center">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[11px] font-extrabold text-[#B91C1C]">
             <Flag className="w-3.5 h-3.5 shrink-0" />
             <span>
-              Dette {formatMonopolyCash(myDebt.amount)} — hypothèque dans Propriétés ou déclare
-              faillite.
+              {t.monoDebtBannerTitle}: {formatMonopolyCash(myDebt.amount)} — {t.monoDebtBannerHint}
             </span>
           </div>
         </div>
       )}
 
-      {isMyTurn && state.phase === 'WAIT_ROLL' && localPlayer.inJail && !myDebt && (
+      {isMyTurn && state.phase === 'WAIT_ROLL' && localPlayer?.inJail && !myDebt && (
         <div className="shrink-0 px-3 pt-0.5 flex items-center justify-center gap-1.5">
           <button
             type="button"
@@ -673,7 +754,7 @@ export function MonopolyGameView({
                 : 'bg-[#EAE4DC] text-[#9CA3AF] border-[#EAE4DC] cursor-not-allowed'
             }`}
           >
-            Payer ${MONOPOLY_JAIL_FINE}
+            {t.monoPayFineBtn}
           </button>
           {localPlayer.getOutOfJailCards > 0 && (
             <button
@@ -684,52 +765,52 @@ export function MonopolyGameView({
               className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-extrabold bg-[#E6F6EF] hover:bg-[#D1F2E4] text-[#15803D] border border-[#BBF7D0] cursor-pointer"
             >
               <JailFreeKeySvg className="w-3.5 h-3.5" />
-              <span>Carte Prison</span>
+              <span>{t.monoUseJailCardBtn}</span>
             </button>
           )}
         </div>
       )}
 
-      {/* Ergonomic Bottom Action Zone: Left [💼 Propriétés] · Center [🎲 LANCER LES DÉS] · Right [Clear Chat Spacer] */}
+      {/* Ergonomic Bottom Action Bar */}
       <div
         data-testid="monopoly-bottom-bar"
-        className="shrink-0 w-full max-w-3xl mx-auto px-2.5 sm:px-4 pt-1 pb-5 sm:pb-4 flex items-center gap-2"
+        className="shrink-0 w-full max-w-3xl mx-auto px-2.5 sm:px-4 pt-1 pb-4 flex items-center gap-2"
       >
-        {/* Left: Discreet "💼 Propriétés" button */}
         <button
           type="button"
           data-testid="monopoly-open-properties"
           onClick={() => setPropertiesOpen(true)}
-          className="min-h-[48px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-2xl bg-white hover:bg-[#FEF6DC] border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] shadow-xs transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+          className="tactile-btn-cream min-h-[46px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-2xl text-xs font-extrabold text-[#1F242D] whitespace-nowrap shrink-0 cursor-pointer"
         >
           <Briefcase className="w-4 h-4 text-[#D97706] shrink-0" />
-          <span className="hidden sm:inline">Propriétés</span>
+          <span className="hidden sm:inline">{t.monoPropertiesBtn}</span>
           <span className="px-1.5 py-0.5 rounded-full bg-[#FAF7F2] border border-[#EAE4DC] text-[10px] font-black tabular-nums">
             {localOwnedCount}
           </span>
         </button>
 
-        {/* Center: Primary Ergonomic Coral Roll / End Turn / Debt Button */}
         <div className="flex-1 min-w-0 flex items-center justify-center">
-          {myDebt ? (
+          {myDebt && localPlayer ? (
             localPlayer.cash >= myDebt.amount ? (
               <button
                 type="button"
                 data-testid="monopoly-pay-debt-btn"
                 onClick={() => dispatchAction({ type: 'PAY_DEBT' })}
-                className="w-full max-w-[280px] min-h-[48px] px-4 py-2 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-extrabold shadow-md inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full max-w-[280px] min-h-[46px] px-4 py-2 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-extrabold shadow-md inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
-                <span>Payer ${myDebt.amount}</span>
+                <span>
+                  {t.monoPayDebtBtn} ({formatMonopolyCash(myDebt.amount)})
+                </span>
               </button>
             ) : (
               <button
                 type="button"
                 data-testid="monopoly-bankrupt-btn"
                 onClick={() => dispatchAction({ type: 'DECLARE_BANKRUPTCY' })}
-                className="w-full max-w-[280px] min-h-[48px] px-4 py-2 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-extrabold shadow-md inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                className="w-full max-w-[280px] min-h-[46px] px-4 py-2 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-extrabold shadow-md inline-flex items-center justify-center gap-1.5 cursor-pointer"
               >
                 <Flag className="w-4 h-4 shrink-0" />
-                <span>Déclarer faillite</span>
+                <span>{t.monoBankruptBtn}</span>
               </button>
             )
           ) : isMyTurn && state.phase === 'WAIT_ROLL' ? (
@@ -738,24 +819,14 @@ export function MonopolyGameView({
               data-testid="monopoly-roll-btn"
               disabled={isBusy}
               onClick={() => dispatchAction({ type: 'ROLL_DICE' })}
-              className={`w-full max-w-[290px] min-h-[48px] px-3 sm:px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold uppercase tracking-wide inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-all whitespace-nowrap ${
+              className={`w-full max-w-[290px] min-h-[46px] px-3 sm:px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold tracking-wide inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-all whitespace-nowrap ${
                 isBusy
                   ? 'bg-[#EAE4DC] text-[#6B7280] cursor-wait'
-                  : 'btn-shine bg-[#FF6B57] hover:bg-[#F25743] text-white shadow-[0_8px_22px_rgba(255,107,87,0.38)] hover:-translate-y-0.5 active:scale-98 cursor-pointer'
+                  : 'tactile-btn-coral btn-shine cursor-pointer'
               }`}
             >
               <Dices className="w-4 h-4 shrink-0" />
-              <span>
-                {isRolling
-                  ? 'Lancer en cours…'
-                  : isBusy
-                    ? 'Déplacement…'
-                    : localPlayer.inJail
-                      ? `Double (${localPlayer.jailTurns + 1}/3)`
-                      : state.extraRollPending
-                        ? 'Rejouer (Double !)'
-                        : 'Lancer les dés'}
-              </span>
+              <span>{isRolling ? t.monoRollingBtn : t.monoRollBtn}</span>
             </button>
           ) : isMyTurn && state.phase === 'MANAGE_TURN' && !isBusy ? (
             <button
@@ -763,61 +834,61 @@ export function MonopolyGameView({
               data-testid="monopoly-end-turn-btn"
               disabled={isBusy}
               onClick={() => dispatchAction({ type: 'END_TURN' })}
-              className="w-full max-w-[290px] min-h-[48px] px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold uppercase tracking-wide bg-[#1F242D] hover:bg-[#313846] text-white shadow-md inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
+              className="w-full max-w-[290px] min-h-[46px] px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold tracking-wide bg-[#1F242D] hover:bg-[#313846] text-white border-b-4 border-[#0E1117] shadow-md inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
             >
               <Check className="w-4 h-4 shrink-0" />
-              <span>Fin du tour</span>
+              <span>{t.monoEndTurnBtn}</span>
             </button>
           ) : (
             <div
               data-testid="monopoly-turn-status"
-              className="w-full max-w-[290px] min-h-[46px] px-3.5 py-2 rounded-2xl bg-white/90 border border-[#EAE4DC] text-xs font-extrabold text-[#5B21B6] shadow-2xs inline-flex items-center justify-center gap-1.5 truncate"
+              className="w-full max-w-[290px] min-h-[44px] px-3.5 py-2 rounded-2xl bg-white/90 border border-[#EAE4DC] text-xs font-extrabold text-[#5B21B6] shadow-2xs inline-flex items-center justify-center gap-1.5 truncate"
             >
               {state.phase === 'GAME_OVER' ? (
                 <>
                   <Trophy className="w-4 h-4 text-[#D97706] shrink-0" />
-                  <span className="truncate">Partie terminée !</span>
+                  <span className="truncate">{t.monoWinnerTitle}</span>
                 </>
               ) : isBusy ? (
                 <>
                   <Dices className="w-4 h-4 text-[#FF6B57] shrink-0" />
-                  <span className="truncate">
-                    {isRolling ? 'Lancer des dés…' : 'Déplacement…'}
-                  </span>
+                  <span className="truncate">{t.monoRollingBtn}</span>
                 </>
-              ) : isAIMode && state.turn === 'guest' ? (
+              ) : isAIMode && state.turn !== 'host' ? (
                 <>
                   <Bot className="w-4 h-4 text-[#7C5CFC] shrink-0" />
-                  <span className="truncate">{activePlayer.name} joue…</span>
+                  <span className="truncate">
+                    {t.monoWaitingFor} {activePlayer?.name}
+                  </span>
                 </>
               ) : (
                 <>
                   <Clock className="w-4 h-4 text-[#7C5CFC] shrink-0" />
-                  <span className="truncate">Tour de {activePlayer.name}…</span>
+                  <span className="truncate">
+                    {t.monoWaitingFor} {activePlayer?.name}
+                  </span>
                 </>
               )}
             </div>
           )}
         </div>
 
-        {/* Right: Dedicated Clear Spacer for Floating Chat Bubble (zero overlap!) */}
-        <div className="w-[74px] sm:w-16 shrink-0" aria-hidden="true" />
+        {/* Dedicated clear spacer for Floating Chat Bubble */}
+        <div className="w-[62px] sm:w-16 shrink-0" aria-hidden="true" />
       </div>
 
-      {/* MODALS & DRAWERS */}
+      {/* Modals & Drawers */}
       <MonopolyRulesModal open={rulesOpen} onClose={closeRules} />
 
-      {/* Animated 3D-Flip Chance / Community Chest Card Reveal Modal */}
       {activeCardModal && (
         <MonopolyCardRevealModal
           card={activeCardModal}
-          drawerName={state.players[activeCardModal.playerId].name}
+          drawerName={state.players[activeCardModal.playerId]?.name ?? ''}
           flipKey={cardFlipSeq}
           onContinue={() => setActiveCardModal(null)}
         />
       )}
 
-      {/* Buy / Auction Decision Modal (opens cleanly after 300ms pause & card modal dismiss) */}
       {showBuyModal && (
         <MonopolyDeedModal
           state={state}
@@ -829,7 +900,6 @@ export function MonopolyGameView({
         />
       )}
 
-      {/* Tap-to-Inspect Title Deed Modal */}
       {inspectedSpace !== null && !showBuyModal && !activeCardModal && (
         <MonopolyDeedModal
           state={state}
@@ -840,7 +910,6 @@ export function MonopolyGameView({
         />
       )}
 
-      {/* Quick Auction Modal */}
       {showAuctionModal && (
         <MonopolyAuctionModal
           state={state}
@@ -850,7 +919,6 @@ export function MonopolyGameView({
         />
       )}
 
-      {/* My Properties Slide-Over Drawer */}
       <MonopolyPropertiesDrawer
         open={propertiesOpen}
         state={state}
@@ -862,7 +930,6 @@ export function MonopolyGameView({
         onClose={() => setPropertiesOpen(false)}
       />
 
-      {/* Trade Modal (Proposal, Incoming Offer, Counter-Offer) */}
       <MonopolyTradeModal
         open={tradeOpen}
         state={state}
@@ -874,31 +941,31 @@ export function MonopolyGameView({
         onClose={closeTrade}
       />
 
-      {/* VICTORY MODAL */}
-      {state.phase === 'GAME_OVER' && state.winner && !isBusy && (
+      {/* Victory Modal */}
+      {state.phase === 'GAME_OVER' && state.winner && !isBusy && state.players[state.winner] && (
         <div
           role="dialog"
           aria-modal="true"
           data-testid="monopoly-victory-modal"
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F242D]/50 p-4"
         >
-          <div className="w-full max-w-sm rounded-3xl bg-[#FFFDF9] border-2 border-[#D6CBBB] shadow-[0_24px_64px_rgba(31,36,45,0.28)] p-6 text-center space-y-4">
+          <div className="tactile-card w-full max-w-sm rounded-3xl bg-[#FFFDF9] p-6 text-center space-y-4">
             <div className="w-16 h-16 mx-auto rounded-3xl bg-[#FEF6DC] border border-[#F3E3BE] flex items-center justify-center text-[#D97706] shadow-xs">
               <Trophy className="w-8 h-8" />
             </div>
             <div className="space-y-1.5">
               <p className="text-xs font-extrabold uppercase tracking-widest text-[#FF6B57]">
-                Champion Monopoly
+                {t.monoWinnerTitle}
               </p>
               <div className="flex items-center justify-center gap-2">
                 <span className="w-9 h-9 shrink-0">
                   <MonopolyTokenSvg
                     token={state.players[state.winner].token}
-                    accentColor={state.winner === 'host' ? '#FF6B57' : '#7C5CFC'}
+                    accentColor={MONOPOLY_PLAYER_ACCENTS[state.winner] ?? '#FF6B57'}
                   />
                 </span>
                 <h2 className="font-deed-serif text-2xl font-extrabold text-[#1F242D]">
-                  {state.players[state.winner].name} gagne !
+                  {state.players[state.winner].name}
                 </h2>
               </div>
               {state.winReason && (
@@ -908,14 +975,14 @@ export function MonopolyGameView({
 
             <div className="rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] p-3.5 grid grid-cols-2 gap-2 text-xs tabular-nums">
               <div className="flex flex-col items-center gap-1">
-                <p className="text-[#6B7280] font-semibold">Patrimoine final</p>
+                <p className="text-[#6B7280] font-semibold">{t.monoNetWorthLabel}</p>
                 <BanknoteBadge
                   amount={calculatePlayerNetWorth(state, state.winner)}
                   className="text-sm"
                 />
               </div>
               <div className="flex flex-col items-center justify-center gap-1">
-                <p className="text-[#6B7280] font-semibold">Propriétés</p>
+                <p className="text-[#6B7280] font-semibold">{t.monoPropertiesBtn}</p>
                 <p className="text-base font-extrabold text-[#1F242D]">
                   {getOwnedSpaces(state, state.winner).length}
                 </p>
@@ -928,25 +995,25 @@ export function MonopolyGameView({
                   type="button"
                   data-testid="monopoly-play-again-btn"
                   onClick={handlePlayAgain}
-                  className="min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#FF6B57] hover:bg-[#F25743] text-white text-sm font-extrabold shadow-sm cursor-pointer"
+                  className="tactile-btn-coral min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-2xl text-sm font-extrabold cursor-pointer"
                 >
                   <RotateCcw className="w-4 h-4" />
-                  <span>Rejouer</span>
+                  <span>{t.monoPlayAgain}</span>
                 </button>
                 <button
                   type="button"
                   data-testid="monopoly-victory-menu-btn"
                   onClick={onReturnToRoomMenu}
-                  className="min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#FAF7F2] hover:bg-[#EFE9FB] text-[#1F242D] border border-[#EAE4DC] text-sm font-extrabold cursor-pointer"
+                  className="tactile-btn-cream min-h-[46px] inline-flex items-center justify-center gap-1.5 rounded-2xl text-sm font-extrabold text-[#1F242D] cursor-pointer"
                 >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>Menu</span>
+                  <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+                  <span>{t.lobbyShort}</span>
                 </button>
               </div>
             ) : (
               <p className="rounded-2xl bg-[#EFE9FB] border border-[#DDD4F7] px-3.5 py-2.5 inline-flex items-center justify-center gap-1.5 text-xs font-extrabold text-[#5B21B6]">
                 <Clock className="w-3.5 h-3.5 shrink-0" />
-                <span>En attente que l&apos;hôte relance une partie ou revienne au Menu…</span>
+                <span>{t.roomMenuGuestWaitingBadge}</span>
               </p>
             )}
           </div>

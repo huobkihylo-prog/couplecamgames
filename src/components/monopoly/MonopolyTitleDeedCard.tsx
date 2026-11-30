@@ -2,10 +2,9 @@ import type { ReactNode } from 'react';
 import { COLOR_GROUP_META } from '../../game/monopolyData';
 import { getUnmortgageCost } from '../../game/monopolyLogic';
 import type { MonopolySpace } from '../../game/monopolyTypes';
-import {
-  formatMonopolyCash,
-  getDeedHeaderTextColor,
-} from './monopolyArtMeta';
+import { useI18n } from '../../i18n/LanguageContext';
+import { getLocalizedSpaceName } from '../../i18n/monopolyI18n';
+import { formatMonopolyCash, getDeedHeaderTextColor } from './monopolyArtMeta';
 import {
   IsometricHotelSvg,
   IsometricHouseSvg,
@@ -27,14 +26,13 @@ interface MonopolyTitleDeedCardProps {
   footerActions?: ReactNode;
 }
 
-/** Diagonal rubber stamp rendered across mortgaged Title Deeds */
-function MortgagedStamp({ compact = false }: { compact?: boolean }) {
+function MortgagedStamp({ label, compact = false }: { label: string; compact?: boolean }) {
   return (
     <div
       data-testid="monopoly-mortgaged-stamp"
-      aria-label="Hypothéqué"
+      aria-label={label}
       className={`pointer-events-none absolute inset-0 z-20 flex overflow-hidden ${
-        compact ? 'items-start justify-end pt-3 pr-3' : 'items-center justify-center'
+        compact ? 'items-start justify-end pt-3 pe-3' : 'items-center justify-center'
       }`}
     >
       <div
@@ -43,11 +41,11 @@ function MortgagedStamp({ compact = false }: { compact?: boolean }) {
         }`}
       >
         <span
-          className={`font-deed-serif font-extrabold uppercase tracking-[0.18em] text-[#D92D20] leading-none ${
+          className={`font-deed-serif font-extrabold uppercase tracking-[0.14em] text-[#D92D20] leading-none ${
             compact ? 'text-[9px]' : 'text-sm sm:text-base'
           }`}
         >
-          HYPOTHÉQUÉ
+          {label}
         </span>
       </div>
     </div>
@@ -56,7 +54,7 @@ function MortgagedStamp({ compact = false }: { compact?: boolean }) {
 
 /**
  * Authentic luxury printed Monopoly Title Deed card.
- * Supports full modal presentation, compact drawer cards, and mini trade-selector cards.
+ * Fully localized in pure FR, EN, and AR with zero mixed languages.
  */
 export function MonopolyTitleDeedCard({
   space,
@@ -69,12 +67,11 @@ export function MonopolyTitleDeedCard({
   onClick,
   footerActions,
 }: MonopolyTitleDeedCardProps) {
+  const { lang, t } = useI18n();
   const groupMeta = space.colorGroup ? COLOR_GROUP_META[space.colorGroup] : null;
   const headerFg = space.colorGroup ? getDeedHeaderTextColor(space.colorGroup) : '#1F242D';
+  const loc = getLocalizedSpaceName(space.index, lang);
 
-  /* ----------------------------------------------------------------------
-   * MINI VARIANT (Trade Modal selectable mini-deed cards)
-   * -------------------------------------------------------------------- */
   if (variant === 'mini') {
     const Wrapper = onClick ? 'button' : 'div';
     return (
@@ -82,7 +79,7 @@ export function MonopolyTitleDeedCard({
         type={onClick ? 'button' : undefined}
         onClick={onClick}
         data-testid={`monopoly-mini-deed-${space.index}`}
-        className={`relative w-[108px] rounded-xl p-[4px] text-left transition-all select-none overflow-hidden ${
+        className={`relative w-[108px] rounded-xl p-[4px] text-start transition-all select-none overflow-hidden ${
           isMortgaged ? 'monopoly-deed-mortgaged-bg' : 'monopoly-deed-paper'
         } ${
           selected
@@ -90,18 +87,14 @@ export function MonopolyTitleDeedCard({
             : 'border border-[#D9CFC0] shadow-[0_2px_6px_rgba(31,36,45,0.08)] hover:border-[#FF6B57]/70'
         } ${onClick ? 'cursor-pointer' : ''}`}
       >
-        {/* Double inner hairline frame */}
         <div className="rounded-[8px] border border-[#D8CEC0]/90 overflow-hidden bg-transparent">
           {groupMeta ? (
             <div
               style={{ backgroundColor: groupMeta.hex, color: headerFg }}
               className="px-1.5 py-1 text-center border-b border-black/10"
             >
-              <p className="text-[7px] font-extrabold uppercase tracking-[0.14em] opacity-85 leading-none">
-                Titre
-              </p>
-              <p className="font-deed-serif text-[10px] font-bold uppercase leading-tight truncate mt-0.5">
-                {space.shortName}
+              <p className="font-deed-serif text-[10px] font-bold uppercase leading-tight truncate">
+                {loc.shortName}
               </p>
             </div>
           ) : (
@@ -114,27 +107,21 @@ export function MonopolyTitleDeedCard({
                 <WaterFaucetSvg className="w-6 h-6" />
               )}
               <p className="font-deed-serif text-[9.5px] font-bold uppercase text-[#1F242D] leading-tight truncate max-w-full mt-0.5">
-                {space.shortName}
+                {loc.shortName}
               </p>
             </div>
           )}
 
-          <div className="px-1.5 py-1.5 flex items-center justify-between text-[9.5px] font-bold text-[#4B5563] tabular-nums">
-            <span>Prix</span>
-            <span className="font-extrabold text-[#1F242D]">
-              {space.price ? formatMonopolyCash(space.price) : '—'}
-            </span>
+          <div className="px-1.5 py-1.5 flex items-center justify-center text-[10px] font-extrabold text-[#1F242D] tabular-nums">
+            {space.price ? formatMonopolyCash(space.price) : '—'}
           </div>
         </div>
 
-        {isMortgaged && <MortgagedStamp compact />}
+        {isMortgaged && <MortgagedStamp label={t.monoMortgagedStamp} compact />}
       </Wrapper>
     );
   }
 
-  /* ----------------------------------------------------------------------
-   * COMPACT VARIANT (My Properties Drawer printed deed cards)
-   * -------------------------------------------------------------------- */
   if (variant === 'compact') {
     const activeRent =
       space.type === 'street' && space.rents
@@ -152,9 +139,7 @@ export function MonopolyTitleDeedCard({
           isMortgaged ? 'monopoly-deed-mortgaged-bg' : 'monopoly-deed-paper'
         }`}
       >
-        {/* Double inner border frame */}
         <div className="rounded-[12px] border border-[#DDD3C5] overflow-hidden">
-          {/* Header */}
           {groupMeta ? (
             <div
               style={{ backgroundColor: groupMeta.hex, color: headerFg }}
@@ -163,11 +148,11 @@ export function MonopolyTitleDeedCard({
               }`}
             >
               <div className="min-w-0">
-                <p className="text-[8px] font-extrabold uppercase tracking-[0.18em] opacity-85 leading-none">
-                  Titre de propriété
+                <p className="text-[8px] font-extrabold uppercase tracking-[0.16em] opacity-85 leading-none">
+                  {t.monoDeedTitle}
                 </p>
                 <p className="font-deed-serif text-sm font-extrabold uppercase tracking-wide truncate mt-0.5 leading-tight">
-                  {space.name}
+                  {loc.name}
                 </p>
               </div>
               {space.price && (
@@ -193,11 +178,11 @@ export function MonopolyTitleDeedCard({
                   )}
                 </span>
                 <div className="min-w-0">
-                  <p className="text-[8px] font-extrabold uppercase tracking-[0.16em] text-[#6B7280] leading-none">
-                    {space.type === 'railroad' ? 'Titre de Gare' : 'Compagnie'}
+                  <p className="text-[8px] font-extrabold uppercase tracking-[0.14em] text-[#6B7280] leading-none">
+                    {t.monoDeedTitle}
                   </p>
                   <p className="font-deed-serif text-sm font-extrabold uppercase text-[#1F242D] truncate mt-0.5 leading-tight">
-                    {space.name}
+                    {loc.name}
                   </p>
                 </div>
               </div>
@@ -209,18 +194,17 @@ export function MonopolyTitleDeedCard({
             </div>
           )}
 
-          {/* Body summary + houses */}
           <div className="px-3 py-2.5 space-y-2">
             <div className="flex items-center justify-between gap-2 text-xs tabular-nums">
               <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
                 {isMortgaged ? (
                   <span className="font-bold text-[#B91C1C]">
-                    Hypothèque · Lever : {formatMonopolyCash(getUnmortgageCost(space))}
+                    {t.monoUnmortgageCostLabel}: {formatMonopolyCash(getUnmortgageCost(space))}
                   </span>
                 ) : space.type === 'street' ? (
                   <>
                     <span className="font-bold text-[#4B5563]">
-                      Loyer :{' '}
+                      {t.monoRentBase}:{' '}
                       <strong className="text-[#1F242D]">
                         {formatMonopolyCash(activeRent ?? 0)}
                       </strong>
@@ -228,7 +212,6 @@ export function MonopolyTitleDeedCard({
                     {houseCount === 5 ? (
                       <span className="inline-flex items-center gap-0.5 text-[#DC2626] font-extrabold">
                         <IsometricHotelSvg className="w-4 h-4" />
-                        <span>Hôtel</span>
                       </span>
                     ) : houseCount > 0 ? (
                       <span className="inline-flex items-center gap-0.5">
@@ -237,25 +220,19 @@ export function MonopolyTitleDeedCard({
                         ))}
                       </span>
                     ) : hasMonopoly ? (
-                      <span className="text-[10px] font-extrabold text-[#15803D]">
-                        Groupe complet (2×)
-                      </span>
+                      <span className="text-[10px] font-extrabold text-[#15803D]">×2</span>
                     ) : null}
                   </>
                 ) : space.type === 'railroad' ? (
-                  <span className="font-semibold text-[#4B5563]">
-                    $25 · $50 · $100 · $200 selon les gares
-                  </span>
+                  <span className="font-semibold text-[#4B5563]">$25 · $50 · $100 · $200</span>
                 ) : (
-                  <span className="font-semibold text-[#4B5563]">
-                    4× ou 10× le résultat des dés
-                  </span>
+                  <span className="font-semibold text-[#4B5563]">4× / 10×</span>
                 )}
               </div>
 
               {space.houseCost && !isMortgaged && (
                 <span className="text-[10.5px] font-bold text-[#6B7280] shrink-0">
-                  Maison {formatMonopolyCash(space.houseCost)}
+                  {formatMonopolyCash(space.houseCost)}
                 </span>
               )}
             </div>
@@ -268,14 +245,18 @@ export function MonopolyTitleDeedCard({
           </div>
         </div>
 
-        {isMortgaged && <MortgagedStamp compact />}
+        {isMortgaged && <MortgagedStamp label={t.monoMortgagedStamp} compact />}
       </div>
     );
   }
 
-  /* ----------------------------------------------------------------------
-   * FULL VARIANT (Luxury Printed Title Deed for Buy & Tap-to-Inspect Modals)
-   * -------------------------------------------------------------------- */
+  const houseLabels = [
+    t.monoRentHouse1,
+    t.monoRentHouse2,
+    t.monoRentHouse3,
+    t.monoRentHouse4,
+  ];
+
   return (
     <div
       data-testid="monopoly-title-deed-card"
@@ -284,9 +265,7 @@ export function MonopolyTitleDeedCard({
         isMortgaged ? 'monopoly-deed-mortgaged-bg' : 'monopoly-deed-paper'
       }`}
     >
-      {/* Authentic double inner printed hairline border */}
       <div className="rounded-[15px] border border-[#C9BCAA] p-3 sm:p-4 space-y-3">
-        {/* STREET HEADER */}
         {space.type === 'street' && groupMeta && (
           <div
             style={{ backgroundColor: groupMeta.hex, color: headerFg }}
@@ -294,35 +273,33 @@ export function MonopolyTitleDeedCard({
               isMortgaged ? 'opacity-65 saturate-50' : ''
             }`}
           >
-            <p className="text-[9.5px] font-extrabold uppercase tracking-[0.26em] opacity-90 leading-none">
-              TITRE DE PROPRIÉTÉ
+            <p className="text-[9.5px] font-extrabold uppercase tracking-[0.22em] opacity-90 leading-none">
+              {t.monoDeedTitle}
             </p>
             <h3 className="font-deed-serif mt-1.5 text-lg sm:text-xl font-extrabold uppercase tracking-wider leading-tight">
-              {space.name}
+              {loc.name}
             </h3>
           </div>
         )}
 
-        {/* RAILROAD HEADER */}
         {space.type === 'railroad' && (
           <div className="text-center pb-2 border-b border-[#DCD2C4]">
-            <p className="text-[9.5px] font-extrabold uppercase tracking-[0.26em] text-[#6B7280]">
-              TITRE DE PROPRIÉTÉ · GARE
+            <p className="text-[9.5px] font-extrabold uppercase tracking-[0.22em] text-[#6B7280]">
+              {t.monoDeedTitle}
             </p>
             <div className="my-2 mx-auto w-24 h-14 flex items-center justify-center">
               <LocomotiveSvg className="w-full h-full" />
             </div>
             <h3 className="font-deed-serif text-lg sm:text-xl font-extrabold uppercase tracking-wider text-[#1F242D]">
-              {space.name}
+              {loc.name}
             </h3>
           </div>
         )}
 
-        {/* UTILITY HEADER */}
         {space.type === 'utility' && (
           <div className="text-center pb-2 border-b border-[#DCD2C4]">
-            <p className="text-[9.5px] font-extrabold uppercase tracking-[0.26em] text-[#6B7280]">
-              TITRE DE PROPRIÉTÉ · COMPAGNIE
+            <p className="text-[9.5px] font-extrabold uppercase tracking-[0.22em] text-[#6B7280]">
+              {t.monoDeedTitle}
             </p>
             <div className="my-2 mx-auto w-16 h-16 flex items-center justify-center">
               {space.index === 12 ? (
@@ -332,64 +309,52 @@ export function MonopolyTitleDeedCard({
               )}
             </div>
             <h3 className="font-deed-serif text-lg sm:text-xl font-extrabold uppercase tracking-wider text-[#1F242D]">
-              {space.name}
+              {loc.name}
             </h3>
           </div>
         )}
 
-        {/* SPECIAL NON-OWNABLE BOARD SPACE HEADER */}
         {space.type !== 'street' && space.type !== 'railroad' && space.type !== 'utility' && (
           <div className="text-center pb-2 border-b border-[#DCD2C4]">
-            <p className="text-[9.5px] font-extrabold uppercase tracking-[0.26em] text-[#6B7280]">
-              CASE DU PLATEAU
-            </p>
             <div className="my-2.5 mx-auto w-16 h-14 flex items-center justify-center">
               <MonopolySpaceIllustration space={space} className="w-full h-full" />
             </div>
             <h3 className="font-deed-serif text-lg sm:text-xl font-extrabold uppercase tracking-wider text-[#1F242D]">
-              {space.name}
+              {loc.name}
             </h3>
           </div>
         )}
 
-        {/* Ownership & Price subtle line */}
         {space.price !== undefined && (
           <div className="flex items-center justify-between text-[11px] font-bold text-[#6B7280] border-b border-[#EAE4DC] pb-2 tabular-nums">
             <span>
               {ownerName ? (
                 <>
-                  Propriétaire : <strong className="text-[#1F242D]">{ownerName}</strong>
+                  {t.monoOwnerLabel}: <strong className="text-[#1F242D]">{ownerName}</strong>
                 </>
               ) : (
-                <strong className="text-[#15803D]">Disponible à la Banque</strong>
+                <strong className="text-[#15803D]">{t.monoUnownedLabel}</strong>
               )}
             </span>
-            <span className="font-extrabold text-[#1F242D]">
-              Prix {formatMonopolyCash(space.price)}
-            </span>
+            <span className="font-extrabold text-[#1F242D]">{formatMonopolyCash(space.price)}</span>
           </div>
         )}
 
-        {/* STREET RENT SCHEDULE */}
         {space.type === 'street' && space.rents && (
           <div className="space-y-2 text-xs tabular-nums">
-            {/* Base rent */}
-            <div className="text-center space-y-0.5 pb-1.5 border-b border-[#EAE4DC]">
+            <div className="space-y-0.5 pb-1.5 border-b border-[#EAE4DC]">
               <div className="flex items-center justify-between font-extrabold text-[#1F242D] text-[13px]">
-                <span>Loyer terrain nu</span>
+                <span>{t.monoRentBase}</span>
                 <span>{formatMonopolyCash(space.rents[0])}</span>
               </div>
               <div className="flex items-center justify-between text-[11px] font-semibold text-[#15803D]">
-                <span className="italic">
-                  (Doublé si groupe complet{hasMonopoly ? ' — Actif' : ''})
-                </span>
+                <span>{t.monoRentMonopoly}</span>
                 <span className="font-extrabold">{formatMonopolyCash(space.rents[0] * 2)}</span>
               </div>
             </div>
 
-            {/* 1..4 Houses + Hotel */}
             <div className="space-y-1.5">
-              {[1, 2, 3, 4].map((h) => {
+              {[1, 2, 3, 4].map((h, idx) => {
                 const isCurrent = houseCount === h && !isMortgaged;
                 return (
                   <div
@@ -402,9 +367,7 @@ export function MonopolyTitleDeedCard({
                   >
                     <span className="inline-flex items-center gap-1.5">
                       <IsometricHouseSvg className="w-4 h-4 shrink-0" />
-                      <span>
-                        Avec {h} Maison{h > 1 ? 's' : ''}
-                      </span>
+                      <span>{houseLabels[idx]}</span>
                     </span>
                     <span className="font-extrabold text-[#1F242D]">
                       {formatMonopolyCash(space.rents![h])}
@@ -422,22 +385,21 @@ export function MonopolyTitleDeedCard({
               >
                 <span className="inline-flex items-center gap-1.5">
                   <IsometricHotelSvg className="w-4 h-4 shrink-0" />
-                  <span>Avec 1 Hôtel</span>
+                  <span>{t.monoRentHotel}</span>
                 </span>
                 <span>{formatMonopolyCash(space.rents[5])}</span>
               </div>
             </div>
 
-            {/* Footer costs */}
             <div className="pt-2 border-t border-[#DCD2C4] space-y-1 text-[11px] text-[#4B5563]">
               <div className="flex items-center justify-between">
-                <span>Coût d&apos;une maison / d&apos;un hôtel</span>
+                <span>{t.monoHouseCostLabel}</span>
                 <span className="font-extrabold text-[#1F242D]">
                   {formatMonopolyCash(space.houseCost ?? 0)}
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span>Valeur hypothécaire (levée +10%)</span>
+                <span>{t.monoMortgageValueLabel}</span>
                 <span className="font-extrabold text-[#1F242D]">
                   {formatMonopolyCash(space.mortgageValue ?? 0)} /{' '}
                   {formatMonopolyCash(getUnmortgageCost(space))}
@@ -447,30 +409,29 @@ export function MonopolyTitleDeedCard({
           </div>
         )}
 
-        {/* RAILROAD RENT SCHEDULE */}
         {space.type === 'railroad' && (
           <div className="space-y-2 text-xs tabular-nums">
             <div className="space-y-1.5">
               {[
-                { count: '1 Gare possédée', rent: 25 },
-                { count: '2 Gares possédées', rent: 50 },
-                { count: '3 Gares possédées', rent: 100 },
-                { count: '4 Gares possédées', rent: 200 },
+                { label: t.monoRailroadRent1, rent: 25 },
+                { label: t.monoRailroadRent2, rent: 50 },
+                { label: t.monoRailroadRent3, rent: 100 },
+                { label: t.monoRailroadRent4, rent: 200 },
               ].map((row, i) => (
                 <div
-                  key={row.count}
+                  key={row.label}
                   className={`flex items-center justify-between px-2 py-1 rounded-md ${
                     i === 3 ? 'bg-[#EBF7EE] font-extrabold text-[#15803D]' : 'text-[#374151] font-semibold'
                   }`}
                 >
-                  <span>{row.count}</span>
+                  <span>{row.label}</span>
                   <span className="font-extrabold">{formatMonopolyCash(row.rent)}</span>
                 </div>
               ))}
             </div>
 
             <div className="pt-2 border-t border-[#DCD2C4] flex items-center justify-between text-[11px] text-[#4B5563]">
-              <span>Valeur hypothécaire (levée +10%)</span>
+              <span>{t.monoMortgageValueLabel}</span>
               <span className="font-extrabold text-[#1F242D]">
                 {formatMonopolyCash(space.mortgageValue ?? 100)} /{' '}
                 {formatMonopolyCash(getUnmortgageCost(space))}
@@ -479,22 +440,15 @@ export function MonopolyTitleDeedCard({
           </div>
         )}
 
-        {/* UTILITY RENT SCHEDULE */}
         {space.type === 'utility' && (
           <div className="space-y-2.5 text-xs text-[#374151] leading-relaxed">
-            <div className="rounded-xl bg-[#FAF5EC] border border-[#EAE4DC] p-2.5 space-y-1.5">
-              <p>
-                <strong className="text-[#1F242D]">1 Compagnie possédée :</strong> le loyer vaut{' '}
-                <strong className="text-[#1F242D] tabular-nums">4×</strong> le total des dés.
-              </p>
-              <p>
-                <strong className="text-[#1F242D]">Les 2 Compagnies possédées :</strong> le loyer vaut{' '}
-                <strong className="text-[#15803D] tabular-nums">10×</strong> le total des dés.
-              </p>
+            <div className="rounded-xl bg-[#FAF5EC] border border-[#EAE4DC] p-2.5 space-y-1.5 font-semibold">
+              <p>{t.monoUtilityDesc1}</p>
+              <p>{t.monoUtilityDesc2}</p>
             </div>
 
             <div className="pt-1.5 border-t border-[#DCD2C4] flex items-center justify-between text-[11px] text-[#4B5563] tabular-nums">
-              <span>Valeur hypothécaire (levée +10%)</span>
+              <span>{t.monoMortgageValueLabel}</span>
               <span className="font-extrabold text-[#1F242D]">
                 {formatMonopolyCash(space.mortgageValue ?? 75)} /{' '}
                 {formatMonopolyCash(getUnmortgageCost(space))}
@@ -503,29 +457,20 @@ export function MonopolyTitleDeedCard({
           </div>
         )}
 
-        {/* SPECIAL BOARD SPACE DESCRIPTION */}
         {space.type !== 'street' && space.type !== 'railroad' && space.type !== 'utility' && (
           <p className="text-xs sm:text-sm text-[#4B5563] text-center leading-relaxed py-1">
-            {space.type === 'go' &&
-              'Recevez $200 de salaire à chaque passage ou arrêt sur la case Départ.'}
-            {space.type === 'jail' &&
-              'Simple Visite sans pénalité. En Prison : payez $50, utilisez une carte Libéré de Prison ou faites un double.'}
-            {space.type === 'free_parking' &&
-              'Zone de repos classique sans amende ni cagnotte supplémentaire.'}
-            {space.type === 'go_to_jail' &&
-              'Allez directement en Prison sans passer par la case Départ et sans toucher $200.'}
-            {space.type === 'tax' &&
-              `Payez ${formatMonopolyCash(space.taxAmount ?? 0)} directement à la Banque.`}
-            {space.type === 'chance' &&
-              'Tirez la première carte du paquet Chance et appliquez immédiatement son effet.'}
-            {space.type === 'community_chest' &&
-              'Tirez la première carte du paquet Caisse de Communauté et appliquez son effet.'}
+            {space.type === 'go' && t.monoRulesBasicsBody}
+            {space.type === 'jail' && t.monoRulesJailBody}
+            {space.type === 'free_parking' && loc.name}
+            {space.type === 'go_to_jail' && t.monoRulesJailBody}
+            {space.type === 'tax' && `${loc.name}: ${formatMonopolyCash(space.taxAmount ?? 0)}`}
+            {space.type === 'chance' && t.monoChanceLabel}
+            {space.type === 'community_chest' && t.monoChestLabel}
           </p>
         )}
       </div>
 
-      {/* Diagonal Coral-Red Stamp when Mortgaged */}
-      {isMortgaged && <MortgagedStamp />}
+      {isMortgaged && <MortgagedStamp label={t.monoMortgagedStamp} />}
     </div>
   );
 }

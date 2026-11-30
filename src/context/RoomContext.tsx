@@ -8,40 +8,60 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import type {
-  ActiveGame,
-  ConnectionMode,
-  ConnectionStatus,
-  FloatingQuickReaction,
-  MicAccessStatus,
-  ParchisiDiceCount,
-  ParchisiMode,
-  ParchisiState,
-  PeerMessage,
-  QuickReactionEmoji,
-  RoomChatMessage,
-  RoomRole,
-  VoiceConnectionStatus,
+import {
+  ROOM_SEAT_COLOR_ORDER,
+  type ActiveGame,
+  type AiOpponentCount,
+  type ConnectionMode,
+  type ConnectionStatus,
+  type DiceSkin,
+  type FloatingQuickReaction,
+  type MicAccessStatus,
+  type ParchisiDiceCount,
+  type ParchisiMode,
+  type ParchisiState,
+  type PeerMessage,
+  type QuickReactionEmoji,
+  type RoomChatMessage,
+  type RoomPlayerSlot,
+  type RoomRole,
+  type RoomSeatIndex,
+  type VoiceConnectionStatus,
 } from '../types/duoplay';
 import { FirestoreRoomService } from '../services/firestoreRoomService';
 import { useVoiceCall } from '../hooks/useVoiceCall';
-import { startParchisiMatch } from '../game/parchisiLogic';
-import { createInitialMonopolyState } from '../game/monopolyLogic';
-import type { MonopolyState, MonopolyTokenId } from '../game/monopolyTypes';
+import { getParchisiModeForPlayerCount, startParchisiMatch } from '../game/parchisiLogic';
+import { createInitialMonopolyStateForPlayers } from '../game/monopolyLogic';
+import {
+  MONOPOLY_SEAT_IDS,
+  MONOPOLY_TOKEN_ORDER,
+  type MonopolyState,
+  type MonopolyTokenId,
+} from '../game/monopolyTypes';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
   clearPersistedRoomSession,
+  loadPersistedDiceSkin,
   loadPersistedPlayerName,
   loadPersistedRoomSession,
-  resolvePlayerNameForRole,
+  resolvePlayerNameForSeat,
+  savePersistedDiceSkin,
   savePersistedPlayerName,
   savePersistedRoomSession,
 } from '../utils/roomSessionStorage';
+import { useI18n } from '../i18n/LanguageContext';
+import { getDefaultAiName, getSoloAiReplies } from '../i18n/i18n';
 
 export interface RoomContextValue {
   // Core room state
   roomCode: string;
   role: RoomRole;
+  localSeat: RoomSeatIndex;
+  roomPlayers: RoomPlayerSlot[];
+  aiOpponentCount: AiOpponentCount;
+  setAiOpponentCount: (count: AiOpponentCount) => void;
+  diceSkin: DiceSkin;
+  setDiceSkin: (skin: DiceSkin) => void;
   connectionMode: ConnectionMode;
   connectionStatus: ConnectionStatus;
   statusMessage: string;
@@ -86,8 +106,9 @@ export interface RoomContextValue {
   localSpeaking: boolean;
   localAudioLevel: number;
   remoteSpeaking: boolean;
+  remoteSpeakingBySeat: Record<number, boolean>;
 
-  // Live Chat & Quick Reactions (persistent across Room Menu <-> Parcheesi)
+  // Live Chat & Quick Reactions (persistent across Room Menu <-> Games)
   chatMessages: RoomChatMessage[];
   unreadChatCount: number;
   chatOpen: boolean;
@@ -112,24 +133,18 @@ export interface RoomContextValue {
   requestLocalAudio: () => Promise<MediaStream | null>;
   toggleMic: () => void;
 
-  // Parcheesi event channel
+  // Event channel
   sendData: (msg: PeerMessage) => void;
   onData: (handler: (msg: PeerMessage) => void) => () => void;
 }
 
 const RoomContext = createContext<RoomContextValue | null>(null);
 
-const SOLO_AI_REPLIES = [
-  'Prête pour une super partie de Parcheesi ! 🎲',
-  'Joli coup ! Je surveille mes pions 😄',
-  'Bonne chance, que le meilleur gagne ✨',
-  'Oh bien joué ! 🔥',
-] as const;
+const AI_DICE_SKINS: readonly DiceSkin[] = ['girly', 'golden', 'simple'];
 
 /**
  * Analyzes ONLY `localStream` for the visual mic speaking bar.
- * CRITICAL: NEVER attach AudioContext to `remoteStream` or `remoteAudioRef`
- * (doing so silences remote WebRTC playback on iOS Safari & Chrome).
+ * CRITICAL: NEVER attach AudioContext to `remoteStream` or remote `<audio>` elements.
  */
 function useLocalAudioMeter(
   stream: MediaStream | null,
@@ -203,18 +218,29 @@ function useLocalAudioMeter(
 }
 
 export function RoomProvider({ children }: { children: ReactNode }) {
+  const { lang, t } = useI18n();
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const tRef = useRef(t);
+  tRef.current = t;
+
   const [connectionMode, setConnectionMode] = useState<ConnectionMode>('idle');
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>('disconnected');
   const [statusMessage, setStatusMessage] = useState<string>('');
   const [roomCode, setRoomCode] = useState<string>('');
   const [role, setRole] = useState<RoomRole>('host');
+  const [localSeat, setLocalSeat] = useState<RoomSeatIndex>(0);
   const [isRestoringSession, setIsRestoringSession] = useState<boolean>(false);
 
   const [playerName, setPlayerNameState] = useState<string>(() => loadPersistedPlayerName());
-  const [hostName, setHostName] = useState<string>(
-    () => resolvePlayerNameForRole(loadPersistedPlayerName(), 'host'),
+  const [diceSkin, setDiceSkinState] = useState<DiceSkin>(() => loadPersistedDiceSkin());
+  const [aiOpponentCount, setAiOpponentCountState] = useState<AiOpponentCount>(1);
+
+  const [hostName, setHostName] = useState<string>(() =>
+    resolvePlayerNameForSeat(loadPersistedPlayerName(), 0, lang),
   );
   const [guestName, setGuestName] = useState<string>('');
+  const [firestorePlayers, setFirestorePlayers] = useState<RoomPlayerSlot[]>([]);
   const [activeGame, setActiveGame] = useState<ActiveGame>(null);
   const [diceCount, setDiceCountState] = useState<ParchisiDiceCount>(2);
   const [gameMode, setGameModeState] = useState<ParchisiMode>('1v1');
@@ -223,7 +249,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [parcheesiWins, setParcheesiWins] = useState<number>(0);
   const [monopolyWins, setMonopolyWins] = useState<number>(0);
 
-  // Audio-only voice state (remoteStream, voiceStatus, remoteSpeaking, audioAutoplayBlocked owned by useVoiceCall)
+  // Audio-only voice state
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [micMuted, setMicMuted] = useState<boolean>(false);
   const [micStatus, setMicStatus] = useState<MicAccessStatus>('idle');
@@ -243,13 +269,25 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const localStreamRef = useRef<MediaStream | null>(null);
   const audioRequestPromiseRef = useRef<Promise<MediaStream | null> | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const hostRenegotiateRef = useRef<() => void>(() => {});
+  const remoteAudioRefs = useRef<Record<number, HTMLAudioElement | null>>({
+    0: null,
+    1: null,
+    2: null,
+    3: null,
+  });
+  const hostRenegotiateRef = useRef<(pairKey?: string) => void>(() => {});
   const notifyMicGrantedRef = useRef<() => void>(() => {});
 
   const connectionModeRef = useRef<ConnectionMode>(connectionMode);
   connectionModeRef.current = connectionMode;
   const playerNameRef = useRef<string>(playerName);
   playerNameRef.current = playerName;
+  const diceSkinRef = useRef<DiceSkin>(diceSkin);
+  diceSkinRef.current = diceSkin;
+  const aiOpponentCountRef = useRef<AiOpponentCount>(aiOpponentCount);
+  aiOpponentCountRef.current = aiOpponentCount;
+  const localSeatRef = useRef<RoomSeatIndex>(localSeat);
+  localSeatRef.current = localSeat;
   const micMutedRef = useRef<boolean>(micMuted);
   micMutedRef.current = micMuted;
   const diceCountRef = useRef<ParchisiDiceCount>(diceCount);
@@ -279,6 +317,21 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     savePersistedPlayerName(name);
   }, []);
 
+  const setDiceSkin = useCallback((skin: DiceSkin) => {
+    setDiceSkinState(skin);
+    diceSkinRef.current = skin;
+    savePersistedDiceSkin(skin);
+    if (connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest') {
+      serviceRef.current?.syncDiceSkin(skin);
+    }
+  }, []);
+
+  const setAiOpponentCount = useCallback((count: AiOpponentCount) => {
+    const safe: AiOpponentCount = count === 3 ? 3 : count === 2 ? 2 : 1;
+    setAiOpponentCountState(safe);
+    aiOpponentCountRef.current = safe;
+  }, []);
+
   const setChatOpen = useCallback((open: boolean) => {
     setChatOpenState(open);
     if (open) {
@@ -306,26 +359,110 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     ((isHost || isGuest) &&
       (connectionStatus === 'waiting' || connectionStatus === 'connected'));
   const inDuoRoom = !isAIMode && inRoom;
-  const guestConnected = isAIMode || Boolean(guestName.trim());
-  const bothDuoPlayersPresent =
-    inDuoRoom &&
-    Boolean(roomCode) &&
-    Boolean(hostName.trim()) &&
-    Boolean(guestName.trim());
+
+  // Compute canonical 2–4 player roster for both Solo AI and Multiplayer rooms
+  const roomPlayers = useMemo<RoomPlayerSlot[]>(() => {
+    if (isAIMode) {
+      const humanName = resolvePlayerNameForSeat(hostName || playerName, 0, lang);
+      const list: RoomPlayerSlot[] = [
+        {
+          seat: 0,
+          name: humanName,
+          color: ROOM_SEAT_COLOR_ORDER[0],
+          hasAudio: false,
+          micMuted: false,
+          diceSkin,
+          isHost: true,
+        },
+      ];
+      for (let i = 1; i <= aiOpponentCount; i += 1) {
+        const seat = i as RoomSeatIndex;
+        list.push({
+          seat,
+          name: getDefaultAiName(i - 1, lang),
+          color: ROOM_SEAT_COLOR_ORDER[seat],
+          hasAudio: false,
+          micMuted: false,
+          diceSkin: AI_DICE_SKINS[(i - 1) % AI_DICE_SKINS.length],
+          isHost: false,
+          isAi: true,
+        });
+      }
+      return list;
+    }
+
+    if (firestorePlayers.length > 0) {
+      return firestorePlayers.map((slot) =>
+        slot.seat === localSeat ? { ...slot, diceSkin } : slot,
+      );
+    }
+
+    const fallback: RoomPlayerSlot[] = [];
+    if (hostName.trim()) {
+      fallback.push({
+        seat: 0,
+        name: hostName,
+        color: ROOM_SEAT_COLOR_ORDER[0],
+        hasAudio: hostHasAudio,
+        micMuted: hostMicMuted,
+        diceSkin: localSeat === 0 ? diceSkin : 'simple',
+        isHost: true,
+      });
+    }
+    if (guestName.trim()) {
+      fallback.push({
+        seat: 1,
+        name: guestName,
+        color: ROOM_SEAT_COLOR_ORDER[1],
+        hasAudio: guestHasAudio,
+        micMuted: guestMicMuted,
+        diceSkin: localSeat === 1 ? diceSkin : 'simple',
+        isHost: false,
+      });
+    }
+    return fallback;
+  }, [
+    isAIMode,
+    hostName,
+    playerName,
+    lang,
+    diceSkin,
+    aiOpponentCount,
+    firestorePlayers,
+    localSeat,
+    guestName,
+    hostHasAudio,
+    hostMicMuted,
+    guestHasAudio,
+    guestMicMuted,
+  ]);
+
+  const roomPlayersRef = useRef<RoomPlayerSlot[]>(roomPlayers);
+  roomPlayersRef.current = roomPlayers;
+
+  const remoteSeats = useMemo<RoomSeatIndex[]>(() => {
+    if (!inDuoRoom) return [];
+    return roomPlayers
+      .map((p) => p.seat)
+      .filter((seat): seat is RoomSeatIndex => seat !== localSeat)
+      .sort((a, b) => a - b);
+  }, [inDuoRoom, roomPlayers, localSeat]);
+
+  const guestConnected = isAIMode || roomPlayers.length >= 2 || Boolean(guestName.trim());
+  const bothDuoPlayersPresent = inDuoRoom && Boolean(roomCode) && remoteSeats.length > 0;
   const isConnected = connectionStatus === 'connected';
   const partnerName = isAIMode
-    ? 'Camille IA'
+    ? getDefaultAiName(1, lang)
     : isHost
-      ? guestName || ''
-      : hostName || 'Hôte';
+      ? roomPlayers.find((p) => p.seat !== 0)?.name || guestName || ''
+      : hostName || resolvePlayerNameForSeat('', 0, lang);
 
   const ensureService = useCallback((): FirestoreRoomService => {
     if (!serviceRef.current) {
       serviceRef.current = new FirestoreRoomService({
         onStatusChange: (status, message) => {
-          // Once inside a room, NEVER eject on transient errors — only explicit status === 'closed' ('disconnected') exits
           if (status === 'error' && inDuoRoomRef.current) {
-            console.warn('[Parcheesi RoomContext] Ignored transient error while inside room:', message);
+            console.warn('[TitritGames RoomContext] Ignored transient error while inside room:', message);
             return;
           }
 
@@ -336,7 +473,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           }
 
           setConnectionStatus(status);
-          if (message !== undefined) {
+          if (message === 'ROOM_FULL') {
+            setStatusMessage(tRef.current.toastRoomFull);
+          } else if (message !== undefined) {
             setStatusMessage(message);
           } else if (status === 'connected' || status === 'waiting') {
             setStatusMessage('');
@@ -354,6 +493,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             setRoomGameState(null);
             setRoomMonopolyState(null);
             setGuestName('');
+            setFirestorePlayers([]);
             setChatMessages([]);
             setUnreadChatCount(0);
           }
@@ -365,6 +505,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         onRoomState: (summary) => {
           setHostName(summary.hostName);
           setGuestName(summary.guestName);
+          setFirestorePlayers(summary.players);
           setActiveGame(summary.activeGame);
           setDiceCountState(summary.diceCount);
           setGameModeState(summary.gameMode);
@@ -376,17 +517,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setGuestMicMuted(summary.guestMicMuted);
         },
         onRemoteStream: () => {
-          // Remote audio stream is owned exclusively by useVoiceCall
+          // Owned exclusively by useVoiceCall
         },
-        onVoiceRenegotiateRequested: () => {
-          hostRenegotiateRef.current();
+        onVoiceRenegotiateRequested: (pairKey) => {
+          hostRenegotiateRef.current(pairKey);
         },
         onMessage: (msg) => {
           for (const listener of dataSubscribersRef.current) {
             try {
               listener(msg);
             } catch (err) {
-              console.warn('[Parcheesi RoomContext] Subscriber error:', err);
+              console.warn('[TitritGames RoomContext] Subscriber error:', err);
             }
           }
         },
@@ -419,7 +560,6 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   /**
    * Audio-ONLY microphone capture (`video: false`).
-   * 100% non-blocking: denying permission or having no mic still allows full room entry, Parcheesi, and chat!
    */
   const requestLocalAudio = useCallback(async (): Promise<MediaStream | null> => {
     const existingLiveTracks =
@@ -438,7 +578,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setMicStatus('unavailable');
-      setMicHint('Micro indisponible — le jeu Parcheesi et le chat en direct restent 100 % actifs.');
+      setMicHint(tRef.current.micUnavailableHint);
       return null;
     }
 
@@ -465,7 +605,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         return stream;
       } catch {
         setMicStatus('denied');
-        setMicHint('Micro non autorisé — tu peux toujours jouer et discuter dans le chat.');
+        setMicHint(tRef.current.micDeniedHint);
         return null;
       } finally {
         audioRequestPromiseRef.current = null;
@@ -476,11 +616,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     return req;
   }, []);
 
-  // Single root isolated WebRTC voice call hook — NEVER unmounts between Room Menu, Parcheesi, and Monopoly!
+  // Single root isolated 2–4 player WebRTC audio mesh hook — NEVER unmounts between views!
   const {
     voiceStatus,
     remoteStream,
     remoteSpeaking,
+    remoteSpeakingBySeat,
     audioAutoplayBlocked,
     unlockRemoteAudio,
     retryVoiceCall,
@@ -489,14 +630,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   } = useVoiceCall({
     roomCode,
     role,
+    localSeat,
+    remoteSeats,
     inDuoRoom,
     bothPlayersPresent: bothDuoPlayersPresent,
     remoteAudioRef,
+    remoteAudioRefs,
     localStreamRef,
     micMutedRef,
     ensureLocalAudio: requestLocalAudio,
-    onRequestHostRenegotiate: () => {
-      serviceRef.current?.sendEvent({ type: 'ICE_RESTART_REQ' });
+    onRequestHostRenegotiate: (pairKey) => {
+      serviceRef.current?.sendEvent({ type: 'ICE_RESTART_REQ', pairKey });
     },
   });
   hostRenegotiateRef.current = handleHostRenegotiationRequest;
@@ -504,15 +648,20 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   const createRoom = useCallback(
     async (nameOverride?: string): Promise<string | null> => {
-      const cleanName = resolvePlayerNameForRole(nameOverride ?? playerNameRef.current, 'host');
+      const cleanName = resolvePlayerNameForSeat(
+        nameOverride ?? playerNameRef.current,
+        0,
+        langRef.current,
+      );
       const initialCode = normalizeRoomCode(generateRoomCode());
 
-      // Bless persistent root <audio> element synchronously during Create Room click
       void unlockRemoteAudio();
 
       savePersistedPlayerName(cleanName);
       setPlayerNameState(cleanName);
       setRole('host');
+      setLocalSeat(0);
+      localSeatRef.current = 0;
       setHostName(cleanName);
       setGuestName('');
       setActiveGame(null);
@@ -522,7 +671,6 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setConnectionMode('p2p-host');
       setStatusMessage('');
 
-      // Enter Firestore room immediately (mic is acquired in parallel & awaited before SDP offer once Guest joins)
       const svc = ensureService();
       void requestLocalAudio();
       const createdCode = await svc.createHostRoom(
@@ -531,11 +679,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         localStreamRef.current,
         micMutedRef.current,
         diceCountRef.current,
+        0,
+        diceSkinRef.current,
       );
       if (createdCode) {
         savePersistedRoomSession({
           roomCode: createdCode,
           role: 'host',
+          seatIndex: 0,
           playerName: cleanName,
         });
       }
@@ -547,15 +698,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const joinRoom = useCallback(
     async (code: string, nameOverride?: string): Promise<boolean> => {
       const cleanCode = normalizeRoomCode(code);
-      const cleanName = resolvePlayerNameForRole(nameOverride ?? playerNameRef.current, 'guest');
+      const rawInput = (nameOverride ?? playerNameRef.current).trim();
 
-      // Bless persistent root <audio> element synchronously during Join Room click
       void unlockRemoteAudio();
 
-      savePersistedPlayerName(cleanName);
-      setPlayerNameState(cleanName);
       setRole('guest');
-      setGuestName(cleanName);
       setActiveGame(null);
       setChatMessages([]);
       setUnreadChatCount(0);
@@ -567,15 +714,27 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       void requestLocalAudio();
       const joined = await svc.joinGuestRoom(
         cleanCode,
-        cleanName,
+        rawInput,
         localStreamRef.current,
         micMutedRef.current,
+        diceSkinRef.current,
+        (seat) => resolvePlayerNameForSeat('', seat, langRef.current),
       );
       if (joined) {
+        const assignedSeat = svc.getSeatIndex();
+        const finalName = resolvePlayerNameForSeat(rawInput, assignedSeat, langRef.current);
+        setLocalSeat(assignedSeat);
+        localSeatRef.current = assignedSeat;
+        setPlayerNameState(finalName);
+        savePersistedPlayerName(finalName);
+        if (assignedSeat === 1) {
+          setGuestName(finalName);
+        }
         savePersistedRoomSession({
           roomCode: cleanCode,
           role: 'guest',
-          playerName: cleanName,
+          seatIndex: assignedSeat,
+          playerName: finalName,
         });
       }
       return joined;
@@ -593,14 +752,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setStatusMessage('');
     setRoomCode('');
     setGuestName('');
+    setFirestorePlayers([]);
     setActiveGame(null);
     setChatMessages([]);
     setUnreadChatCount(0);
   }, []);
 
-  /**
-   * ONLY called after explicit user confirmation on "Leave Room".
-   */
   const leaveRoom = useCallback((): void => {
     const shouldClose =
       connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest';
@@ -612,6 +769,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setStatusMessage('');
     setRoomCode('');
     setGuestName('');
+    setFirestorePlayers([]);
     setActiveGame(null);
     setRoomGameState(null);
     setRoomMonopolyState(null);
@@ -627,17 +785,26 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     clearPersistedRoomSession();
     serviceRef.current?.destroy({ closeRemoteDoc: shouldClose });
 
-    const cleanName = resolvePlayerNameForRole(nameOverride ?? playerNameRef.current, 'host');
+    const cleanName = resolvePlayerNameForSeat(
+      nameOverride ?? playerNameRef.current,
+      0,
+      langRef.current,
+    );
+    const firstAiName = getDefaultAiName(0, langRef.current);
+
     savePersistedPlayerName(cleanName);
     playerNameRef.current = cleanName;
     hostNameRef.current = cleanName;
-    guestNameRef.current = 'Camille IA';
+    guestNameRef.current = firstAiName;
     connectionModeRef.current = 'solo';
 
     setPlayerNameState(cleanName);
     setRole('host');
+    setLocalSeat(0);
+    localSeatRef.current = 0;
     setHostName(cleanName);
-    setGuestName('Camille IA');
+    setGuestName(firstAiName);
+    setFirestorePlayers([]);
     setConnectionMode('solo');
     setConnectionStatus('connected');
     setStatusMessage('');
@@ -649,8 +816,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       {
         id: 'solo-welcome',
         sender: 'guest',
-        senderName: 'Camille IA',
-        text: 'Bienvenue ! Choisis Parcheesi ou Monopoly pour jouer contre moi 🎲🎩',
+        senderSeat: 1,
+        senderName: firstAiName,
+        text: tRef.current.soloWelcomeChat,
         kind: 'text',
         createdAtMs: Date.now(),
       },
@@ -659,43 +827,85 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
-   * Host-only launch of Parcheesi from the Room Menu.
-   * Freezes diceCount & gameMode into the authoritative initial gameState immediately.
+   * Host-only launch of Parcheesi (2, 3, or 4 players automatically based on room roster / AI count).
    */
   const startParcheesi = useCallback(async (): Promise<void> => {
     const lockedDice = diceCountRef.current;
-    const lockedMode = gameModeRef.current;
+    const rosterCount = roomPlayersRef.current.length;
+    const lockedMode: ParchisiMode =
+      rosterCount >= 4
+        ? '4p'
+        : rosterCount === 3
+          ? '3p'
+          : getParchisiModeForPlayerCount(rosterCount);
     const initialState = startParchisiMatch(lockedMode, Date.now(), lockedDice);
 
     if (connectionModeRef.current === 'solo') {
+      setGameModeState(lockedMode);
       setRoomGameState(initialState);
       setActiveGame('parcheesi');
       return;
     }
     if (connectionModeRef.current !== 'p2p-host') return;
+    setGameModeState(lockedMode);
     setRoomGameState(initialState);
     setActiveGame('parcheesi');
     try {
       await serviceRef.current?.startParcheesi(lockedDice, lockedMode, initialState);
     } catch (err) {
-      console.warn('[Parcheesi RoomContext] startParcheesi failed:', err);
+      console.warn('[TitritGames RoomContext] startParcheesi failed:', err);
     }
   }, []);
 
   /**
-   * Host-only launch of Monopoly from the Room Menu.
+   * Host-only launch of Monopoly (2, 3, or 4 players with distinct tokens).
    */
   const startMonopoly = useCallback(
     async (
       hostToken: MonopolyTokenId = 'hat',
       guestToken: MonopolyTokenId = 'car',
     ): Promise<void> => {
-      const hName = resolvePlayerNameForRole(hostNameRef.current || playerNameRef.current, 'host');
-      const gName =
-        connectionModeRef.current === 'solo'
-          ? 'Camille IA'
-          : resolvePlayerNameForRole(guestNameRef.current, 'guest');
-      const initialState = createInitialMonopolyState(hName, gName, hostToken, guestToken, Date.now());
+      const roster = roomPlayersRef.current;
+      const usedTokens = new Set<MonopolyTokenId>([hostToken]);
+      const pickToken = (idx: number): MonopolyTokenId => {
+        if (idx === 0) return hostToken;
+        if (idx === 1 && !usedTokens.has(guestToken)) {
+          usedTokens.add(guestToken);
+          return guestToken;
+        }
+        const next = MONOPOLY_TOKEN_ORDER.find((tk) => !usedTokens.has(tk)) ?? 'ship';
+        usedTokens.add(next);
+        return next;
+      };
+
+      const participants =
+        roster.length >= 2
+          ? roster.slice(0, 4).map((slot, idx) => ({
+              id: MONOPOLY_SEAT_IDS[idx],
+              name: slot.name,
+              token: pickToken(idx),
+            }))
+          : [
+              {
+                id: 'host' as const,
+                name: resolvePlayerNameForSeat(
+                  hostNameRef.current || playerNameRef.current,
+                  0,
+                  langRef.current,
+                ),
+                token: hostToken,
+              },
+              {
+                id: 'guest' as const,
+                name:
+                  connectionModeRef.current === 'solo'
+                    ? getDefaultAiName(0, langRef.current)
+                    : resolvePlayerNameForSeat(guestNameRef.current, 1, langRef.current),
+                token: guestToken,
+              },
+            ];
+
+      const initialState = createInitialMonopolyStateForPlayers(participants, Date.now());
 
       if (connectionModeRef.current === 'solo') {
         setRoomMonopolyState(initialState);
@@ -708,15 +918,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       try {
         await serviceRef.current?.startMonopoly(initialState);
       } catch (err) {
-        console.warn('[Monopoly RoomContext] startMonopoly failed:', err);
+        console.warn('[TitritGames RoomContext] startMonopoly failed:', err);
       }
     },
     [],
   );
 
-  /**
-   * Host-only return from Parcheesi or Monopoly to Room Menu without disconnecting room or audio.
-   */
   const returnToRoomMenu = useCallback(async (): Promise<void> => {
     if (connectionModeRef.current === 'solo') {
       setRoomGameState(null);
@@ -731,14 +938,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     try {
       await serviceRef.current?.returnToRoomMenu();
     } catch (err) {
-      console.warn('[Parcheesi RoomContext] returnToRoomMenu failed:', err);
+      console.warn('[TitritGames RoomContext] returnToRoomMenu failed:', err);
     }
   }, []);
 
-  /**
-   * Strictly editable ONLY while in Room Menu (`activeGame === null`).
-   * Locked and ignored once a Parcheesi match has started!
-   */
   const setDiceCount = useCallback((count: ParchisiDiceCount): void => {
     if (activeGameRef.current === 'parcheesi') return;
     const safe: ParchisiDiceCount = count === 1 ? 1 : 2;
@@ -748,13 +951,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  /**
-   * Strictly editable ONLY while in Room Menu (`activeGame === null`).
-   * Locked and ignored once a Parcheesi match has started!
-   */
   const setGameMode = useCallback((mode: ParchisiMode): void => {
     if (activeGameRef.current === 'parcheesi') return;
-    const safe: ParchisiMode = mode === '4p' ? '4p' : '1v1';
+    const safe: ParchisiMode =
+      mode === '4p' || mode === '3p' || mode === '2p' ? mode : '1v1';
     setGameModeState(safe);
     if (connectionModeRef.current === 'p2p-host') {
       serviceRef.current?.syncGameMode(safe);
@@ -768,7 +968,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       try {
         await serviceRef.current?.updateGameState(state, scores);
       } catch (err) {
-        console.warn('[Parcheesi RoomContext] commitRoomGameState failed:', err);
+        console.warn('[TitritGames RoomContext] commitRoomGameState failed:', err);
       }
     },
     [],
@@ -781,20 +981,18 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       try {
         await serviceRef.current?.updateMonopolyState(state, scores);
       } catch (err) {
-        console.warn('[Monopoly RoomContext] commitMonopolyState failed:', err);
+        console.warn('[TitritGames RoomContext] commitMonopolyState failed:', err);
       }
     },
     [],
   );
 
   const toggleMic = useCallback((): void => {
-    // Unlock remote audio playback synchronously on Mic click (iOS Safari / mobile gesture)
     void unlockRemoteAudio();
 
     const liveAudioTracks =
       localStreamRef.current?.getAudioTracks().filter((track) => track.readyState === 'live') ?? [];
     if (!localStreamRef.current || liveAudioTracks.length === 0) {
-      // Clicking Mic when permission hasn't been granted yet (or OS ended track in background) attempts non-blocking audio request
       void requestLocalAudio();
       setMicMuted(false);
       serviceRef.current?.syncMicMuted(false);
@@ -802,7 +1000,6 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     }
     setMicMuted((prev) => {
       const next = !prev;
-      // Mute button rule: ONLY toggle track.enabled (NEVER stop track or close RTCPeerConnection)
       liveAudioTracks.forEach((track) => {
         track.enabled = !next;
       });
@@ -820,7 +1017,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       const myMsg: RoomChatMessage = {
         id: `solo-u-${now}-${Math.random().toString(36).slice(2, 6)}`,
         sender: 'host',
-        senderName: sanitizePlayerName(playerNameRef.current, 'Alex'),
+        senderSeat: 0,
+        senderName: sanitizePlayerName(
+          playerNameRef.current,
+          resolvePlayerNameForSeat('', 0, langRef.current),
+        ),
         text: trimmed,
         kind: 'text',
         createdAtMs: now,
@@ -828,13 +1029,16 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setChatMessages((prev) => [...prev.slice(-119), myMsg]);
       window.setTimeout(() => {
         if (connectionModeRef.current !== 'solo') return;
-        const replyText = SOLO_AI_REPLIES[Math.floor(Math.random() * SOLO_AI_REPLIES.length)];
+        const replies = getSoloAiReplies(langRef.current);
+        const replyText = replies[Math.floor(Math.random() * replies.length)];
+        const aiSeat = (1 + Math.floor(Math.random() * aiOpponentCountRef.current)) as RoomSeatIndex;
         setChatMessages((prev) => [
           ...prev.slice(-119),
           {
             id: `solo-ai-${Date.now()}`,
             sender: 'guest',
-            senderName: 'Camille IA',
+            senderSeat: aiSeat,
+            senderName: getDefaultAiName(aiSeat, langRef.current),
             text: replyText,
             kind: 'text',
             createdAtMs: Date.now(),
@@ -847,13 +1051,16 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     try {
       await serviceRef.current?.sendChatMessage(trimmed, 'text');
     } catch (err) {
-      console.warn('[Parcheesi RoomContext] sendChatMessage failed:', err);
+      console.warn('[TitritGames RoomContext] sendChatMessage failed:', err);
     }
   }, []);
 
   const sendQuickReaction = useCallback(
     async (emoji: QuickReactionEmoji): Promise<void> => {
-      const myName = sanitizePlayerName(playerNameRef.current, 'Moi');
+      const myName = sanitizePlayerName(
+        playerNameRef.current,
+        resolvePlayerNameForSeat('', localSeatRef.current, langRef.current),
+      );
       if (connectionModeRef.current === 'solo') {
         spawnFloatingReaction(emoji, myName);
         setChatMessages((prev) => [
@@ -861,6 +1068,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           {
             id: `solo-r-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
             sender: 'host',
+            senderSeat: 0,
             senderName: myName,
             text: emoji,
             kind: 'reaction',
@@ -873,7 +1081,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       try {
         await serviceRef.current?.sendChatMessage(emoji, 'reaction');
       } catch (err) {
-        console.warn('[Parcheesi RoomContext] sendQuickReaction failed:', err);
+        console.warn('[TitritGames RoomContext] sendQuickReaction failed:', err);
       }
     },
     [spawnFloatingReaction],
@@ -884,7 +1092,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     try {
       serviceRef.current?.sendData(msg);
     } catch (err) {
-      console.warn('[Parcheesi RoomContext] Safe sendData guard caught error:', err);
+      console.warn('[TitritGames RoomContext] Safe sendData guard caught error:', err);
     }
   }, []);
 
@@ -904,7 +1112,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setMonopolyWins((w) => w + 1);
   }, []);
 
-  // Auto-Reconnect from `sessionStorage` on mount (restores exact Room Menu or active Parcheesi game!)
+  // Auto-Reconnect from `sessionStorage` on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -917,9 +1125,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     if (urlRoom && urlRoom !== saved.roomCode) return;
 
     let cancelled = false;
+    const savedSeat: RoomSeatIndex = saved.seatIndex ?? (saved.role === 'host' ? 0 : 1);
     setIsRestoringSession(true);
     setPlayerNameState(saved.playerName);
     setRole(saved.role);
+    setLocalSeat(savedSeat);
+    localSeatRef.current = savedSeat;
     setRoomCode(saved.roomCode);
     setConnectionMode(saved.role === 'host' ? 'p2p-host' : 'p2p-guest');
 
@@ -932,6 +1143,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         saved.playerName,
         localStreamRef.current,
         micMutedRef.current,
+        savedSeat,
+        diceSkinRef.current,
       )
       .then((restored) => {
         if (cancelled) return;
@@ -951,15 +1164,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-    // Run once on root mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Stop local audio tracks ONLY on full provider unmount (useVoiceCall handles RTCPeerConnection cleanup)
+  // Cleanup local audio tracks ONLY on full provider unmount
   useEffect(() => {
     return () => {
       localStreamRef.current?.getTracks().forEach((t) => t.stop());
-      // NEVER close the remote Firestore doc on page refresh/unmount so auto-reconnect works!
       serviceRef.current?.destroy({ closeRemoteDoc: false });
     };
   }, []);
@@ -968,6 +1179,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     () => ({
       roomCode,
       role,
+      localSeat,
+      roomPlayers,
+      aiOpponentCount,
+      setAiOpponentCount,
+      diceSkin,
+      setDiceSkin,
       connectionMode,
       connectionStatus,
       statusMessage,
@@ -1008,6 +1225,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       localSpeaking,
       localAudioLevel,
       remoteSpeaking,
+      remoteSpeakingBySeat,
       chatMessages,
       unreadChatCount,
       chatOpen,
@@ -1035,6 +1253,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     [
       roomCode,
       role,
+      localSeat,
+      roomPlayers,
+      aiOpponentCount,
+      setAiOpponentCount,
+      diceSkin,
+      setDiceSkin,
       connectionMode,
       connectionStatus,
       statusMessage,
@@ -1075,6 +1299,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       localSpeaking,
       localAudioLevel,
       remoteSpeaking,
+      remoteSpeakingBySeat,
       chatMessages,
       unreadChatCount,
       chatOpen,
@@ -1103,7 +1328,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   return (
     <RoomContext.Provider value={value}>
-      {/* Single persistent audio-only element at root: NEVER unmounts or uses display:none between Room Menu & Parcheesi */}
+      {/* Persistent root hidden audio elements for up to 4-player mesh: NEVER unmount between views */}
       <audio
         ref={remoteAudioRef}
         data-testid="remote-voice-audio"
@@ -1111,6 +1336,18 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         playsInline
         className="block fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
       />
+      {([0, 1, 2, 3] as const).map((seat) => (
+        <audio
+          key={seat}
+          ref={(el) => {
+            remoteAudioRefs.current[seat] = el;
+          }}
+          data-testid={`remote-voice-audio-seat-${seat}`}
+          autoPlay
+          playsInline
+          className="block fixed -left-[9999px] top-0 w-px h-px opacity-0 pointer-events-none"
+        />
+      ))}
       {children}
     </RoomContext.Provider>
   );

@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Crown, Mic, MicOff, RotateCcw } from 'lucide-react';
+import { Bot, Crown, MicOff, RotateCcw } from 'lucide-react';
 import type {
   ConnectionMode,
+  DiceSkin,
   ParchisiColor,
   ParchisiDiceCount,
   ParchisiMode,
   ParchisiMoveOption,
   ParchisiState,
   PeerMessage,
+  RoomPlayerSlot,
+  RoomSeatIndex,
 } from '../types/duoplay';
 import { COLOR_PALETTE, PARCHISI_HOME_PROGRESS } from '../game/parchisiBoard';
 import {
@@ -15,23 +18,29 @@ import {
   chooseAiParchisiMove,
   createInitialParchisiState,
   getLegalParchisiMoves,
+  getSeatParchisiColor,
   PARCHISI_TURN_SECONDS,
   passParchisiTurnOrBonus,
   rollParchisiDice,
   shouldAcceptIncomingParchisiState,
   startParchisiMatch,
 } from '../game/parchisiLogic';
+import { getDefaultAiName, getDefaultPlayerName } from '../i18n/i18n';
 import { useI18n } from '../i18n/LanguageContext';
 import { soundFx } from '../utils/soundFx';
 import { ParchisiBoardSvg, type FloatingReactionItem } from './ParchisiBoardSvg';
 import { PARCHISI_DICE_ROLL_MS, ParchisiDice3D } from './ParchisiDice3D';
 import { ParchisiRulesModal } from './ParchisiRulesModal';
-import { LocalSpeakingBars } from './VoiceStatusBadge';
+import { DiceSkinQuickPill } from './StyledDie';
 
 interface ParchisiDuoGameViewProps {
   localName: string;
   partnerName: string;
   connectionMode: ConnectionMode;
+  localSeat: RoomSeatIndex;
+  roomPlayers: RoomPlayerSlot[];
+  localDiceSkin: DiceSkin;
+  onSetDiceSkin: (skin: DiceSkin) => void;
   lockedDiceCount: ParchisiDiceCount;
   lockedGameMode: ParchisiMode;
   roomGameState: ParchisiState | null;
@@ -42,6 +51,7 @@ interface ParchisiDuoGameViewProps {
   partnerMicMuted: boolean;
   localSpeaking: boolean;
   remoteSpeaking: boolean;
+  remoteSpeakingBySeat: Record<number, boolean>;
   onToggleMic: () => void;
   rulesOpen: boolean;
   onCloseRules: () => void;
@@ -49,15 +59,6 @@ interface ParchisiDuoGameViewProps {
   onSendPeerMessage: (msg: PeerMessage) => void;
   registerPeerHandler: (handler: ((msg: PeerMessage) => void) | null) => void;
   onReturnToRoomMenu: () => void;
-}
-
-const CONFETTI_COLORS = ['#E53935', '#FBC02D', '#2E9E5B', '#1E88E5', '#FEF08A', '#FFFFFF'];
-
-function formatTurnLabel(name: string, diceCount: ParchisiDiceCount): string {
-  const trimmed = name.trim() || 'Player 1';
-  const startsWithVowel = /^[aeiouyhàâäéèêëîïôöùûü]/i.test(trimmed);
-  const modeLabel = diceCount === 1 ? 'Mode 1 Dé' : 'Mode 2 Dés';
-  return `${startsWithVowel ? `Tour d'${trimmed}` : `Tour de ${trimmed}`} • ${modeLabel}`;
 }
 
 interface PlayerTagPillProps {
@@ -69,6 +70,7 @@ interface PlayerTagPillProps {
   showMicMuted?: boolean;
   isSpeaking?: boolean;
   isBot?: boolean;
+  mutedAriaLabel: string;
 }
 
 function PlayerTagPill({
@@ -80,6 +82,7 @@ function PlayerTagPill({
   showMicMuted = false,
   isSpeaking = false,
   isBot = false,
+  mutedAriaLabel,
 }: PlayerTagPillProps) {
   const pal = COLOR_PALETTE[color];
   const activeVoice = isSpeaking && !showMicMuted && !isBot;
@@ -88,10 +91,10 @@ function PlayerTagPill({
   return (
     <div
       data-testid={`parchisi-hud-${color}`}
-      className={`min-w-0 flex items-center justify-between gap-1.5 px-2 sm:px-2.5 py-1 rounded-full border shadow-2xs transition-all ${
+      className={`min-w-0 flex items-center justify-between gap-1.5 px-2 sm:px-2.5 py-1 rounded-2xl border border-b-2 transition-all ${
         isActiveTurn
-          ? 'bg-white border-[#FF6B57] ring-2 ring-[#FF6B57]/20'
-          : 'bg-[#FFFDF9]/90 border-[#EAE4DC]'
+          ? 'bg-white border-[#FF6B57] ring-2 ring-[#FF6B57]/18 shadow-xs'
+          : 'bg-[#FFFDF9]/92 border-[#EAE4DC]'
       }`}
     >
       <div className="flex items-center gap-1.5 min-w-0">
@@ -107,7 +110,7 @@ function PlayerTagPill({
           {isBot ? <Bot className="w-3.5 h-3.5" /> : <span>{name.slice(0, 2).toUpperCase()}</span>}
           {showMicMuted && !isBot && (
             <span
-              aria-label="Micro coupé"
+              aria-label={mutedAriaLabel}
               className="absolute -bottom-0.5 -right-0.5 w-3.5 h-3.5 rounded-full bg-[#EF4444] text-white flex items-center justify-center border border-white"
             >
               <MicOff className="w-2 h-2" />
@@ -121,9 +124,6 @@ function PlayerTagPill({
       </div>
 
       <div className="flex items-center gap-1 shrink-0">
-        <span className="text-[#D6CBBB] text-[10px]" aria-hidden="true">
-          •
-        </span>
         <span
           style={{ backgroundColor: pal.fill }}
           className="inline-block w-2.5 h-2.5 rounded-full border border-white shadow-2xs shrink-0"
@@ -152,17 +152,19 @@ export function ParchisiDuoGameView({
   localName,
   partnerName,
   connectionMode,
+  localSeat,
+  roomPlayers,
+  localDiceSkin,
+  onSetDiceSkin,
   lockedDiceCount,
   lockedGameMode,
   roomGameState,
   onCommitRoomGameState,
   micMuted,
-  hasLocalMic,
-  localAudioLevel,
   partnerMicMuted,
   localSpeaking,
   remoteSpeaking,
-  onToggleMic,
+  remoteSpeakingBySeat,
   rulesOpen,
   onCloseRules,
   onRecordVictory,
@@ -170,28 +172,11 @@ export function ParchisiDuoGameView({
   registerPeerHandler,
   onReturnToRoomMenu,
 }: ParchisiDuoGameViewProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const isSolo = connectionMode === 'solo';
   const isHost = connectionMode === 'p2p-host' || isSolo;
-  const localColor: ParchisiColor = connectionMode === 'p2p-guest' ? 'yellow' : 'red';
 
-  const colorNames: Record<ParchisiColor, string> = useMemo(
-    () => ({
-      red: localColor === 'red' ? localName || 'You' : partnerName || 'Host',
-      yellow:
-        localColor === 'yellow'
-          ? localName || 'You'
-          : isSolo
-            ? 'Yellow AI'
-            : partnerName || 'Partner',
-      green: 'Green AI',
-      blue: 'Blue AI',
-    }),
-    [localColor, localName, partnerName, isSolo],
-  );
-
-  // Restore authoritative roomGameState immediately if present (survives page refresh with zero lag!),
-  // otherwise Host initializes a locked match with the diceCount & mode chosen in Room Menu.
+  // Restore authoritative roomGameState immediately if present, else Host starts a locked 2-4P match
   const [gameState, setGameState] = useState<ParchisiState>(() => {
     if (roomGameState && roomGameState.phase !== 'READY') {
       return roomGameState;
@@ -203,8 +188,56 @@ export function ParchisiDuoGameView({
   const stateRef = useRef<ParchisiState>(gameState);
   stateRef.current = gameState;
 
+  const localColor: ParchisiColor = isSolo
+    ? 'red'
+    : getSeatParchisiColor(localSeat, gameState.mode);
+
+  // Map each active color to its seated player slot (0..3)
+  const seatByColor = useMemo(() => {
+    const map: Partial<Record<ParchisiColor, number>> = {};
+    gameState.activeColors.forEach((color, idx) => {
+      map[color] = idx;
+    });
+    return map;
+  }, [gameState.activeColors]);
+
+  const playerSlotByColor = useMemo(() => {
+    const map: Partial<Record<ParchisiColor, RoomPlayerSlot>> = {};
+    gameState.activeColors.forEach((color, idx) => {
+      const found = roomPlayers.find((p) => p.seat === idx);
+      if (found) map[color] = found;
+    });
+    return map;
+  }, [gameState.activeColors, roomPlayers]);
+
+  const colorNames: Record<ParchisiColor, string> = useMemo(() => {
+    const resolve = (color: ParchisiColor): string => {
+      const slot = playerSlotByColor[color];
+      if (slot?.name) return slot.name;
+      const seatIdx = seatByColor[color];
+      if (color === localColor) return localName || getDefaultPlayerName(localSeat, lang);
+      if (isSolo && seatIdx !== undefined && seatIdx > 0) {
+        return getDefaultAiName(seatIdx - 1, lang);
+      }
+      if (seatIdx === 1 && partnerName) return partnerName;
+      return getDefaultPlayerName(seatIdx ?? 0, lang);
+    };
+    return {
+      red: resolve('red'),
+      green: resolve('green'),
+      yellow: resolve('yellow'),
+      blue: resolve('blue'),
+    };
+  }, [playerSlotByColor, seatByColor, localColor, localName, localSeat, isSolo, partnerName, lang]);
+
+  // Show the active roller's selected 3D die skin so everyone sees their chosen cube!
+  const activeRollerDiceSkin: DiceSkin = useMemo(() => {
+    if (gameState.turn === localColor) return localDiceSkin;
+    const slot = playerSlotByColor[gameState.turn];
+    return slot?.diceSkin ?? 'simple';
+  }, [gameState.turn, localColor, localDiceSkin, playerSlotByColor]);
+
   const [isRollingAnim, setIsRollingAnim] = useState(false);
-  // Seed completedAnimSeq & lastRollSeqRef from initial restored state so browser refresh never replays old moves/rolls
   const [completedAnimSeq, setCompletedAnimSeq] = useState<number>(
     () => gameState.lastMoveAnim?.seq ?? 0,
   );
@@ -218,7 +251,6 @@ export function ParchisiDuoGameView({
   const [floatingReactions, setFloatingReactions] = useState<FloatingReactionItem[]>([]);
   const [turnSecondsLeft, setTurnSecondsLeft] = useState(PARCHISI_TURN_SECONDS);
   const [noMovesBanner, setNoMovesBanner] = useState(false);
-  const [confettiSeed, setConfettiSeed] = useState(0);
 
   const reactionIdRef = useRef(1);
   const lastRollSeqRef = useRef<number>(gameState.rollSeq);
@@ -243,7 +275,6 @@ export function ParchisiDuoGameView({
     };
   }, []);
 
-  // Mirror phase to document.body.dataset.state for testability
   useEffect(() => {
     if (gameState.phase === 'READY') {
       document.body.dataset.state = 'title';
@@ -266,7 +297,6 @@ export function ParchisiDuoGameView({
     [],
   );
 
-  // Monotonic incoming state applier: ignores stale stateVersion snapshots and mid-game diceCount drift
   const applyIncomingAuthoritativeState = useCallback(
     (incoming: ParchisiState) => {
       const normalized: ParchisiState = {
@@ -297,7 +327,6 @@ export function ParchisiDuoGameView({
     [clearActionLock],
   );
 
-  // Sync authoritative `rooms/{code}.gameState` snapshots from RoomContext (Guest + Host reload recovery)
   useEffect(() => {
     if (!roomGameState) return;
     if (!isHost) {
@@ -310,7 +339,6 @@ export function ParchisiDuoGameView({
     }
   }, [roomGameState, isHost, applyIncomingAuthoritativeState]);
 
-  // Host-authoritative state commit -> persists to `rooms/{code}.gameState` via updateDoc + fast message relay
   const commitHostState = useCallback(
     (next: ParchisiState) => {
       stateRef.current = next;
@@ -341,7 +369,6 @@ export function ParchisiDuoGameView({
     [connectionMode, onCommitRoomGameState, onSendPeerMessage],
   );
 
-  // Ensure initial Host state is persisted/broadcast on mount, and let Guest request sync only if roomGameState isn't hydrated yet
   useEffect(() => {
     if (connectionMode === 'p2p-host') {
       const t1 = window.setTimeout(() => {
@@ -362,21 +389,32 @@ export function ParchisiDuoGameView({
 
   const legalMoves = useMemo(() => getLegalParchisiMoves(gameState), [gameState]);
 
+  const isBotColor = useCallback(
+    (color: ParchisiColor, mode: ParchisiMode): boolean => {
+      if (isSolo) return color !== 'red';
+      const idx = gameState.activeColors.indexOf(color);
+      if (idx === -1) return false;
+      const slot = roomPlayers.find((p) => p.seat === idx);
+      if (!slot) {
+        return mode === '4p' && idx >= 2;
+      }
+      return Boolean(slot.isAi);
+    },
+    [isSolo, gameState.activeColors, roomPlayers],
+  );
+
   const isBotTurn = useCallback(
     (st: ParchisiState): boolean => {
       if (st.phase !== 'WAIT_ROLL' && st.phase !== 'WAIT_MOVE') return false;
-      if (st.turn === 'green' || st.turn === 'blue') return true;
-      if (isSolo && st.turn === 'yellow') return true;
-      return false;
+      return isBotColor(st.turn, st.mode);
     },
-    [isSolo],
+    [isBotColor],
   );
 
   const isLocalTurn =
     gameState.turn === localColor &&
     (gameState.phase === 'WAIT_ROLL' || gameState.phase === 'WAIT_MOVE');
 
-  // Synchronously detect pending move animation on Render #1 so pawns NEVER teleport before hopping!
   const pendingMoveAnim =
     gameState.lastMoveAnim && gameState.lastMoveAnim.seq > completedAnimSeq
       ? gameState.lastMoveAnim
@@ -388,7 +426,8 @@ export function ParchisiDuoGameView({
   }, []);
 
   const handleTriggerCelebration = useCallback(() => {
-    setConfettiSeed((s) => s + 1);
+    // Keep in-game screen clean with zero distracting floating background confetti
+    soundFx.parchisiThroneArrival();
   }, []);
 
   const canRollNow =
@@ -405,7 +444,6 @@ export function ParchisiDuoGameView({
     !actionInFlight &&
     legalMoves.length > 0;
 
-  // Trigger synchronized 3D cube dice roll duration + Web Audio rattle whenever rollSeq advances
   useEffect(() => {
     if (gameState.rollSeq === 0) {
       lastRollSeqRef.current = 0;
@@ -429,11 +467,9 @@ export function ParchisiDuoGameView({
     };
   }, [gameState.rollSeq]);
 
-  // Record victory once + victory fanfare + confetti
   useEffect(() => {
     if (gameState.phase === 'GAME_OVER' && gameState.winner) {
       soundFx.victoryFanfare();
-      setConfettiSeed((s) => s + 1);
       if (!victoryRecordedRef.current && gameState.winner === localColor) {
         victoryRecordedRef.current = true;
         onRecordVictory();
@@ -443,7 +479,6 @@ export function ParchisiDuoGameView({
     }
   }, [gameState.phase, gameState.winner, localColor, onRecordVictory]);
 
-  // Rematch (Victory Modal "Play Again"): starts a fresh match keeping the EXACT same locked diceCount & mode
   const handlePlayAgainLocked = useCallback(() => {
     if (!isHost) return;
     const lockedDice = stateRef.current.diceCount;
@@ -457,7 +492,6 @@ export function ParchisiDuoGameView({
     commitHostState(fresh);
   }, [isHost, commitHostState]);
 
-  // Helper to lock Guest action while waiting for Host authoritative stateVersion response
   const lockGuestAction = useCallback(() => {
     actionInFlightRef.current = true;
     setActionInFlight(true);
@@ -471,7 +505,6 @@ export function ParchisiDuoGameView({
     }, 3500);
   }, []);
 
-  // Roll dice (Host executes directly; Guest sends action with double-tap lock)
   const handleRollDice = useCallback(() => {
     const st = stateRef.current;
     if (st.phase !== 'WAIT_ROLL' || st.turn !== localColor) return;
@@ -481,10 +514,11 @@ export function ParchisiDuoGameView({
       commitHostState(rollParchisiDice(st));
     } else {
       lockGuestAction();
-      onSendPeerMessage({ type: 'PARCHISI_ACTION', action: 'ROLL' });
+      onSendPeerMessage({ type: 'PARCHISI_ACTION', action: 'ROLL', senderSeat: localSeat });
     }
   }, [
     localColor,
+    localSeat,
     isRollingAnim,
     isMoveAnimating,
     isHost,
@@ -493,7 +527,6 @@ export function ParchisiDuoGameView({
     onSendPeerMessage,
   ]);
 
-  // Execute a chosen move option
   const handleExecuteMove = useCallback(
     (move: ParchisiMoveOption) => {
       const st = stateRef.current;
@@ -511,6 +544,7 @@ export function ParchisiDuoGameView({
         onSendPeerMessage({
           type: 'PARCHISI_ACTION',
           action: 'MOVE_TOKEN',
+          senderSeat: localSeat,
           tokenId: move.tokenId,
           moveOptionId: move.id,
         });
@@ -518,6 +552,7 @@ export function ParchisiDuoGameView({
     },
     [
       localColor,
+      localSeat,
       isRollingAnim,
       isMoveAnimating,
       isHost,
@@ -527,7 +562,6 @@ export function ParchisiDuoGameView({
     ],
   );
 
-  // Token click: immediately execute if only 1 move option applies, else open crisp floating move picker
   const handleTokenClick = useCallback(
     (tokenId: number) => {
       if (!canInteractBoard) return;
@@ -543,10 +577,6 @@ export function ParchisiDuoGameView({
     [canInteractBoard, legalMoves, handleExecuteMove],
   );
 
-  // Keep reaction helper ready for incoming emoji/chat bursts from partner
-  void spawnReaction;
-
-  // Incoming Firestore/WebRTC Parcheesi message handler
   useEffect(() => {
     registerPeerHandler((msg) => {
       if (msg.type === 'PARCHISI_SYNC_REQ' && isHost) {
@@ -562,20 +592,25 @@ export function ParchisiDuoGameView({
       }
 
       if (msg.type === 'PARCHISI_ACTION') {
+        const st = stateRef.current;
+        const senderColor: ParchisiColor =
+          msg.senderSeat !== undefined
+            ? getSeatParchisiColor(msg.senderSeat, st.mode)
+            : isHost
+              ? 'yellow'
+              : 'red';
+
         if (msg.action === 'EMOJI' && msg.emoji) {
-          const senderColor: ParchisiColor = isHost ? 'yellow' : 'red';
           spawnReaction(senderColor, msg.emoji, 'emoji');
           return;
         }
         if (msg.action === 'QUICK_CHAT' && msg.chatText) {
-          const senderColor: ParchisiColor = isHost ? 'yellow' : 'red';
           spawnReaction(senderColor, msg.chatText, 'chat');
           return;
         }
 
         if (!isHost) return;
-        const st = stateRef.current;
-        if (st.turn !== 'yellow') return;
+        if (st.turn !== senderColor) return;
 
         if (msg.action === 'ROLL' && st.phase === 'WAIT_ROLL') {
           commitHostState(rollParchisiDice(st));
@@ -596,7 +631,7 @@ export function ParchisiDuoGameView({
     spawnReaction,
   ]);
 
-  // Host Auto-Skip: if active player has 0 legal moves during WAIT_MOVE, show toast & advance after 900ms
+  // Host Auto-Skip when 0 legal moves
   useEffect(() => {
     if (gameState.phase !== 'WAIT_MOVE' || isRollingAnim || isMoveAnimating) {
       setNoMovesBanner(false);
@@ -626,7 +661,7 @@ export function ParchisiDuoGameView({
     commitHostState,
   ]);
 
-  // Host Smart AI Loop (~700ms natural pacing for Yellow AI in Solo & Blue/Green AI in 4-Player)
+  // Host Smart AI Loop for ALL active AI seats (2P / 3P / 4P)
   useEffect(() => {
     if (!isHost || isRollingAnim || isMoveAnimating) return;
     if (!isBotTurn(gameState)) return;
@@ -637,7 +672,7 @@ export function ParchisiDuoGameView({
         if (cur.phase === 'WAIT_ROLL' && isBotTurn(cur)) {
           commitHostState(rollParchisiDice(cur));
         }
-      }, 700);
+      }, 680);
       return () => window.clearTimeout(timer);
     }
 
@@ -650,7 +685,7 @@ export function ParchisiDuoGameView({
             commitHostState(applyParchisiMove(cur, choice.id));
           }
         }
-      }, 720);
+      }, 700);
       return () => window.clearTimeout(timer);
     }
   }, [
@@ -663,7 +698,7 @@ export function ParchisiDuoGameView({
     commitHostState,
   ]);
 
-  // 30-second Turn Countdown Timer (visual ring + Host auto-action on timeout)
+  // 30-second Turn Countdown Timer
   useEffect(() => {
     if (gameState.phase !== 'WAIT_ROLL' && gameState.phase !== 'WAIT_MOVE') {
       setTurnSecondsLeft(PARCHISI_TURN_SECONDS);
@@ -705,7 +740,6 @@ export function ParchisiDuoGameView({
     commitHostState,
   ]);
 
-  // Resolve active hover target preview on the board
   const activeHoveredMove = useMemo<ParchisiMoveOption | null>(() => {
     if (!canInteractBoard) return null;
     if (hoveredOption) return hoveredOption;
@@ -716,7 +750,6 @@ export function ParchisiDuoGameView({
     return null;
   }, [canInteractBoard, hoveredOption, hoveredTokenId, legalMoves]);
 
-  // Home counts per color (0..4)
   const homeCount = useCallback(
     (color: ParchisiColor) =>
       gameState.tokens[color].filter((tok) => tok.progress >= PARCHISI_HOME_PROGRESS).length,
@@ -726,42 +759,49 @@ export function ParchisiDuoGameView({
   const displayedDice = gameState.dice;
   const activeBonus = gameState.pendingBonuses[0] ?? null;
   const activeTurnName = colorNames[gameState.turn];
-
-  const redIsLocal = localColor === 'red';
-  const yellowIsLocal = localColor === 'yellow';
-  const rollLabel = gameState.diceCount === 1 ? 'Lancer le dé' : 'Lancer les dés';
   const activeTurnColor = COLOR_PALETTE[gameState.turn].fill;
+  const diceModeLabel = gameState.diceCount === 1 ? t.roomMenuDice1 : t.roomMenuDice2;
 
   const turnIndicatorText = useMemo(() => {
     if (gameState.phase === 'GAME_OVER' && gameState.winner) {
-      return `🏆 ${colorNames[gameState.winner]} gagne !`;
+      return `${colorNames[gameState.winner]} — ${t.parcheesiWinnerTitle}`;
     }
-    if (noMovesBanner) return t.noLegalMovesPassing;
+    if (noMovesBanner) {
+      return activeBonus !== null ? t.parcheesiNoLegalMovesBonus : t.parcheesiNoLegalMovesPassing;
+    }
     if (activeBonus !== null && isLocalTurn) {
-      return `Bonus +${activeBonus} ! Choisis un pion`;
+      return `+${activeBonus} · ${t.parcheesiChoosePawn}`;
     }
-    if (gameState.mustBreakBlockade && isLocalTurn && gameState.phase === 'WAIT_MOVE') {
-      return 'Double ! Ouvre ton barrage';
+    if (isLocalTurn) {
+      return `${t.parcheesiYourTurn} · ${diceModeLabel}`;
     }
-    return formatTurnLabel(activeTurnName, gameState.diceCount);
+    return `${t.parcheesiWaitingTurn} ${activeTurnName} · ${diceModeLabel}`;
   }, [
     gameState.phase,
     gameState.winner,
-    gameState.mustBreakBlockade,
-    gameState.diceCount,
     noMovesBanner,
     activeBonus,
     isLocalTurn,
     activeTurnName,
     colorNames,
-    t.noLegalMovesPassing,
+    diceModeLabel,
+    t,
   ]);
+
+  const activeCount = gameState.activeColors.length;
+  const stripGridClass =
+    activeCount === 4
+      ? 'grid-cols-2 sm:grid-cols-4'
+      : activeCount === 3
+        ? 'grid-cols-3'
+        : 'grid-cols-2';
 
   return (
     <section
       data-testid="parchisi-game-root"
       data-state-version={gameState.stateVersion}
       data-dice-count={gameState.diceCount}
+      data-player-count={activeCount}
       style={{
         backgroundImage:
           'radial-gradient(circle at 50% 42%, #FFFDF9 0%, #FAF7F2 60%, #F4EFE6 100%)',
@@ -769,52 +809,37 @@ export function ParchisiDuoGameView({
       }}
       className="relative flex-1 min-h-0 h-full w-full overflow-hidden flex flex-col items-center justify-between px-1 sm:px-4 py-1 select-none touch-manipulation text-[#1F242D]"
     >
-      {/* 1. MINIMALIST PLAYER TAGS DIRECTLY BELOW TOP BAR ([Avatar] Nom • 🔴 / 🟡) */}
+      {/* 1. SLIM 2-4 PLAYER HORIZONTAL STRIP */}
       <div
         data-testid="parchisi-players-strip"
-        className={`relative z-20 w-full max-w-[660px] grid gap-1.5 sm:gap-2 px-1 pt-0.5 shrink-0 ${
-          gameState.mode === '4p' ? 'grid-cols-2 sm:grid-cols-4' : 'grid-cols-2'
-        }`}
+        className={`relative z-20 w-full max-w-[680px] grid gap-1.5 sm:gap-2 px-1 pt-0.5 shrink-0 ${stripGridClass}`}
       >
-        <PlayerTagPill
-          color="red"
-          name={colorNames.red}
-          homeCount={homeCount('red')}
-          isActiveTurn={gameState.turn === 'red' && gameState.phase !== 'READY'}
-          turnSecondsLeft={turnSecondsLeft}
-          showMicMuted={redIsLocal ? micMuted : partnerMicMuted}
-          isSpeaking={redIsLocal ? localSpeaking : remoteSpeaking}
-        />
-        <PlayerTagPill
-          color="yellow"
-          name={colorNames.yellow}
-          homeCount={homeCount('yellow')}
-          isActiveTurn={gameState.turn === 'yellow' && gameState.phase !== 'READY'}
-          turnSecondsLeft={turnSecondsLeft}
-          showMicMuted={yellowIsLocal ? micMuted : !isSolo && partnerMicMuted}
-          isSpeaking={yellowIsLocal ? localSpeaking : !isSolo && remoteSpeaking}
-          isBot={isSolo && !yellowIsLocal}
-        />
-        {gameState.mode === '4p' && (
-          <>
+        {gameState.activeColors.map((color, idx) => {
+          const isLocal = color === localColor;
+          const slot = playerSlotByColor[color];
+          const isBot = isBotColor(color, gameState.mode);
+          const seatMuted = isLocal
+            ? micMuted
+            : !isBot && (slot ? slot.micMuted : partnerMicMuted);
+          const seatSpeaking = isLocal
+            ? localSpeaking
+            : !isBot && (remoteSpeakingBySeat[idx] ?? (idx === 1 ? remoteSpeaking : false));
+
+          return (
             <PlayerTagPill
-              color="blue"
-              name={colorNames.blue}
-              homeCount={homeCount('blue')}
-              isActiveTurn={gameState.turn === 'blue' && gameState.phase !== 'READY'}
+              key={color}
+              color={color}
+              name={colorNames[color]}
+              homeCount={homeCount(color)}
+              isActiveTurn={gameState.turn === color && gameState.phase !== 'READY'}
               turnSecondsLeft={turnSecondsLeft}
-              isBot
+              showMicMuted={seatMuted}
+              isSpeaking={seatSpeaking}
+              isBot={isBot}
+              mutedAriaLabel={t.micMuted}
             />
-            <PlayerTagPill
-              color="green"
-              name={colorNames.green}
-              homeCount={homeCount('green')}
-              isActiveTurn={gameState.turn === 'green' && gameState.phase !== 'READY'}
-              turnSecondsLeft={turnSecondsLeft}
-              isBot
-            />
-          </>
-        )}
+          );
+        })}
       </div>
 
       {/* 2. MAXIMIZED CENTER SQUARE PARCHEESI BOARD */}
@@ -837,23 +862,23 @@ export function ParchisiDuoGameView({
             onDismissPicker={() => setSelectedTokenId(null)}
           />
 
-          {/* Compact localized "No legal moves — passing turn" toast over center hub when auto-skipping */}
+          {/* Compact pointer-events-none no-moves micro-pill */}
           {noMovesBanner && (
             <div
               role="status"
               data-testid="parchisi-no-moves-toast"
-              className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-white/95 border border-[#EAE4DC] text-xs sm:text-sm font-extrabold text-[#1F242D] shadow-lg whitespace-nowrap"
+              className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-white/95 border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] shadow-md whitespace-nowrap"
             >
-              {activeBonus !== null ? t.noLegalMovesBonus : t.noLegalMovesPassing}
+              {activeBonus !== null ? t.parcheesiNoLegalMovesBonus : t.parcheesiNoLegalMovesPassing}
             </div>
           )}
 
-          {/* Victory Modal Overlay (GAME_OVER phase) — Play Again keeps exact locked diceCount & mode */}
+          {/* Victory Modal Overlay (GAME_OVER) */}
           {gameState.phase === 'GAME_OVER' && gameState.winner && (
             <div className="absolute inset-0 z-40 flex items-center justify-center p-3 bg-[#1F242D]/40 backdrop-blur-xs rounded-2xl">
               <div
                 data-testid="parchisi-victory-modal"
-                className="w-full max-w-[336px] rounded-3xl bg-white border border-[#EAE4DC] shadow-[0_20px_54px_rgba(31,36,45,0.2)] p-5 text-center space-y-4"
+                className="tactile-card w-full max-w-[336px] rounded-3xl bg-white p-5 text-center space-y-4"
               >
                 <div className="flex flex-col items-center gap-1.5">
                   <span
@@ -863,32 +888,29 @@ export function ParchisiDuoGameView({
                     <Crown className="w-6 h-6" />
                   </span>
                   <h2 className="text-2xl font-extrabold text-[#1F242D]">
-                    {colorNames[gameState.winner]} Wins!
+                    {colorNames[gameState.winner]}
                   </h2>
-                  <p className="text-xs text-[#6B7280] font-medium">
-                    All 4 tokens reached the Center Goal
-                  </p>
+                  <p className="text-xs text-[#6B7280] font-semibold">{t.parcheesiWinnerTitle}</p>
                 </div>
 
-                {/* 3 Tabular Stats */}
                 <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-[#EAE4DC]">
                   <div>
                     <p className="text-lg font-extrabold text-[#FF6B57] tabular-nums">
                       {gameState.stats[gameState.winner].captures}
                     </p>
-                    <p className="text-[11px] text-[#6B7280] font-semibold">Captures</p>
+                    <p className="text-[10.5px] text-[#6B7280] font-semibold">+20</p>
                   </div>
                   <div>
                     <p className="text-lg font-extrabold text-[#7C5CFC] tabular-nums">
                       {gameState.stats[gameState.winner].doublesRolled}
                     </p>
-                    <p className="text-[11px] text-[#6B7280] font-semibold">Doubles</p>
+                    <p className="text-[10.5px] text-[#6B7280] font-semibold">2×</p>
                   </div>
                   <div>
                     <p className="text-lg font-extrabold text-[#16A34A] tabular-nums">
                       {gameState.stats[gameState.winner].homeEntries}/4
                     </p>
-                    <p className="text-[11px] text-[#6B7280] font-semibold">Home</p>
+                    <p className="text-[10.5px] text-[#6B7280] font-semibold">4/4</p>
                   </div>
                 </div>
 
@@ -899,15 +921,15 @@ export function ParchisiDuoGameView({
                       data-start="true"
                       data-testid="parchisi-play-again-btn"
                       onClick={handlePlayAgainLocked}
-                      className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-2xl text-sm font-extrabold text-white bg-[#FF6B57] hover:bg-[#F25743] shadow-sm whitespace-nowrap cursor-pointer"
+                      className="tactile-btn-coral flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-2xl text-sm font-extrabold whitespace-nowrap cursor-pointer"
                     >
                       <RotateCcw className="w-4 h-4 shrink-0" />
-                      <span>Play Again</span>
+                      <span>{t.parcheesiPlayAgain}</span>
                     </button>
                     <button
                       type="button"
                       onClick={onReturnToRoomMenu}
-                      className="flex-1 min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-bold bg-[#FAF7F2] hover:bg-[#F1ECE3] text-[#1F242D] border border-[#EAE4DC] whitespace-nowrap cursor-pointer"
+                      className="tactile-btn-cream flex-1 min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-bold text-[#1F242D] whitespace-nowrap cursor-pointer"
                     >
                       {t.backToRoomMenu}
                     </button>
@@ -923,43 +945,31 @@ export function ParchisiDuoGameView({
         </div>
       </div>
 
-      {/* 3. FIXED ERGONOMIC BOTTOM COMMAND ZONE (ALWAYS AT BOTTOM FOR HOST & GUEST!) */}
+      {/* 3. ERGONOMIC BOTTOM COMMAND BAR (3D DICE SKIN PILL + 3D DICE + ROLL BUTTON AT BOTTOM FOR EVERY PLAYER) */}
       <div
         data-testid="parchisi-bottom-dock"
-        className="relative z-20 w-full max-w-[660px] px-1.5 sm:px-2 pt-1 pb-4 sm:pb-3 flex items-center gap-1.5 sm:gap-2 shrink-0"
+        className="relative z-20 w-full max-w-[680px] px-1.5 sm:px-2 pt-1 pb-3 flex items-center gap-1.5 sm:gap-2 shrink-0"
       >
-        {/* Left: Compact "🎙️ Micro" button */}
-        <button
-          type="button"
-          data-testid="parchisi-bottom-mic-btn"
-          onClick={onToggleMic}
-          aria-label={micMuted ? t.micMuted : t.micActive}
-          aria-pressed={micMuted}
-          className={`min-h-[48px] px-2 sm:px-3 rounded-2xl border inline-flex flex-col items-center justify-center gap-0.5 shadow-xs transition-colors shrink-0 cursor-pointer ${
-            micMuted
-              ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5]'
-              : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
-          }`}
-        >
-          <span className="inline-flex items-center gap-0.5 sm:gap-1">
-            {micMuted ? (
-              <MicOff className="w-4 h-4 shrink-0" />
-            ) : (
-              <Mic className="w-4 h-4 text-[#FF6B57] shrink-0" />
-            )}
-            <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
-          </span>
-          <span className="text-[9.5px] sm:text-[10px] font-extrabold leading-none">Micro</span>
-        </button>
+        {/* Left: Compact 3D Dice Skin Quick-Switch Pill */}
+        <DiceSkinQuickPill
+          value={localDiceSkin}
+          onChange={onSetDiceSkin}
+          labels={{
+            simple: t.diceSkinSimple,
+            girly: t.diceSkinGirly,
+            golden: t.diceSkinGolden,
+            ariaLabel: t.diceSkinQuickAria,
+          }}
+        />
 
-        {/* Center: Compact 3D Dice + Big Coral Roll Button + Turn Indicator directly below */}
+        {/* Center: 3D Styled Dice + Tactile 3D Coral Roll Button + Turn Indicator */}
         <div className="flex-1 min-w-0 flex flex-col items-center gap-1">
           <div
             data-testid="parchisi-roll-dock"
             data-local-turn={isLocalTurn ? 'true' : 'false'}
-            className={`w-full rounded-2xl border px-1.5 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2 shadow-xs transition-all ${
+            className={`w-full rounded-2xl border border-b-[3px] px-1.5 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2 transition-all ${
               canRollNow
-                ? 'bg-white border-[#FF6B57]/60 ring-2 ring-[#FF6B57]/15'
+                ? 'bg-white border-[#FF6B57]/60 ring-2 ring-[#FF6B57]/15 shadow-xs'
                 : isLocalTurn
                   ? 'bg-white border-[#EAE4DC]'
                   : 'bg-[#F5F1EA] border-[#EAE4DC]'
@@ -975,6 +985,7 @@ export function ParchisiDuoGameView({
               }
               usedDice={gameState.usedDice}
               diceCount={gameState.diceCount}
+              diceSkin={activeRollerDiceSkin}
               pendingBonus={activeBonus}
               rollSeq={gameState.rollSeq}
               rolling={isRollingAnim}
@@ -986,10 +997,10 @@ export function ParchisiDuoGameView({
               onRoll={handleRollDice}
               ariaLabel={
                 canRollNow
-                  ? rollLabel
+                  ? t.parcheesiRollBtn
                   : isLocalTurn
-                    ? 'Dés en cours'
-                    : `Tour de ${activeTurnName}`
+                    ? t.parcheesiChoosePawn
+                    : `${t.parcheesiWaitingTurn} ${activeTurnName}`
               }
             />
 
@@ -998,38 +1009,32 @@ export function ParchisiDuoGameView({
               data-testid="parchisi-roll-action-btn"
               disabled={!canRollNow}
               onClick={handleRollDice}
-              className={`flex-1 min-w-0 min-h-[44px] px-2 sm:px-4 py-1.5 rounded-xl text-[11px] sm:text-sm font-extrabold uppercase tracking-tight sm:tracking-wide flex items-center justify-center gap-1 sm:gap-1.5 transition-all whitespace-nowrap ${
+              className={`flex-1 min-w-0 min-h-[44px] px-2.5 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold tracking-tight flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
                 canRollNow
-                  ? 'btn-shine bg-[#FF6B57] hover:bg-[#F25743] text-white shadow-[0_6px_18px_rgba(255,107,87,0.35)] cursor-pointer'
+                  ? 'tactile-btn-coral btn-shine cursor-pointer'
                   : isLocalTurn && gameState.phase === 'WAIT_MOVE'
                     ? 'bg-[#FFE8E2] text-[#C8412F] border border-[#FFD1C7] cursor-default'
                     : 'bg-[#EAE4DC]/80 text-[#6B7280] border border-[#E0D8CC] cursor-not-allowed'
               }`}
             >
               {canRollNow ? (
-                <>
-                  <span className="hidden sm:inline" aria-hidden="true">
-                    🎲
-                  </span>
-                  <span className="truncate">{rollLabel}</span>
-                </>
+                <span className="truncate">{t.parcheesiRollBtn}</span>
               ) : isLocalTurn && isRollingAnim ? (
-                <span>🎲 Lancer…</span>
+                <span className="truncate">{t.parcheesiRollingBtn}</span>
               ) : isLocalTurn && gameState.phase === 'WAIT_MOVE' ? (
                 <span className="truncate">
-                  {activeBonus !== null
-                    ? `✨ +${activeBonus} · Pion`
-                    : '👆 Choisis un pion'}
+                  {activeBonus !== null ? `+${activeBonus} · ${t.parcheesiChoosePawn}` : t.parcheesiChoosePawn}
                 </span>
               ) : gameState.phase === 'GAME_OVER' && gameState.winner ? (
-                <span className="truncate">🏆 {colorNames[gameState.winner]} gagne !</span>
+                <span className="truncate">{colorNames[gameState.winner]}</span>
               ) : (
-                <span className="truncate">⏳ {activeTurnName}…</span>
+                <span className="truncate">
+                  {t.parcheesiWaitingTurn} {activeTurnName}
+                </span>
               )}
             </button>
           </div>
 
-          {/* Crisp Turn Indicator directly under the Roll Button */}
           <p
             data-testid="parchisi-turn-indicator"
             className={`text-[11px] sm:text-xs font-extrabold truncate max-w-full ${
@@ -1044,40 +1049,12 @@ export function ParchisiDuoGameView({
           </p>
         </div>
 
-        {/* Right: Dedicated Clear Spacer for the Floating Chat Bubble (zero overlap!) */}
-        <div className="w-[72px] sm:w-16 shrink-0" aria-hidden="true" />
+        {/* Right: Dedicated Clear Spacer for the Floating Chat Bubble */}
+        <div className="w-[62px] sm:w-16 shrink-0" aria-hidden="true" />
       </div>
 
       {/* Parcheesi Rules Guide Modal */}
       <ParchisiRulesModal open={rulesOpen} onClose={onCloseRules} />
-
-      {/* Celebratory Confetti Burst on Center Home Entry & Victory */}
-      {confettiSeed > 0 && (
-        <div
-          key={`confetti-${confettiSeed}`}
-          aria-hidden="true"
-          className="pointer-events-none fixed inset-0 z-50 overflow-hidden"
-        >
-          {Array.from({ length: 24 }, (_, idx) => {
-            const left = (idx * 4.3 + ((confettiSeed * 13) % 9)) % 100;
-            const delay = (idx % 6) * 0.08;
-            const color = CONFETTI_COLORS[idx % CONFETTI_COLORS.length];
-            return (
-              <span
-                key={idx}
-                style={{
-                  left: `${left}%`,
-                  top: '-14px',
-                  backgroundColor: color,
-                  animationDelay: `${delay}s`,
-                  animationDuration: '1.5s',
-                }}
-                className="absolute w-2.5 h-3.5 rounded-sm opacity-90 animate-bounce"
-              />
-            );
-          })}
-        </div>
-      )}
     </section>
   );
 }

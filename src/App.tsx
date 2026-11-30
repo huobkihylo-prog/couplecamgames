@@ -22,17 +22,23 @@ export default function App() {
   return (
     <LanguageProvider>
       <RoomProvider>
-        <CoupleCamApp />
+        <TitritGamesApp />
       </RoomProvider>
     </LanguageProvider>
   );
 }
 
-function CoupleCamApp() {
+function TitritGamesApp() {
   const { t } = useI18n();
   const {
     roomCode,
     role,
+    localSeat,
+    roomPlayers,
+    aiOpponentCount,
+    setAiOpponentCount,
+    diceSkin,
+    setDiceSkin,
     connectionMode,
     connectionStatus,
     statusMessage,
@@ -71,6 +77,7 @@ function CoupleCamApp() {
     localSpeaking,
     localAudioLevel,
     remoteSpeaking,
+    remoteSpeakingBySeat,
     chatMessages,
     unreadChatCount,
     chatOpen,
@@ -105,19 +112,17 @@ function CoupleCamApp() {
   const [monopolyCanOpenTrade, setMonopolyCanOpenTrade] = useState(false);
   const [toasts, setToasts] = useState<AppToast[]>([]);
 
-  // Active Parcheesi message subscriber + short queue for messages arriving right during mount
   const activeGamePeerHandlerRef = useRef<((msg: PeerMessage) => void) | null>(null);
   const pendingGameMessagesRef = useRef<PeerMessage[]>([]);
 
   const pushToast = useCallback((message: string, tone: AppToast['tone'] = 'info') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
-    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
+    setToasts([{ id, message, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 2800);
+    }, 2200);
   }, []);
 
-  // Derive persistent screens directly from RoomContext (RoomProvider NEVER unmounts!)
   const screen: ScreenView = !inRoom
     ? 'lobby'
     : activeGame === 'parcheesi'
@@ -126,7 +131,6 @@ function CoupleCamApp() {
         ? 'monopoly'
         : 'room-menu';
 
-  // Mirror current top-level screen to document.body.dataset.state and reset transient game modals
   useEffect(() => {
     setRulesOpen(false);
     setTradeOpen(false);
@@ -137,18 +141,16 @@ function CoupleCamApp() {
     }
   }, [screen]);
 
-  // Toast once when a Duo guest joins the room
-  const prevGuestConnectedRef = useRef(guestConnected);
+  const prevPlayerCountRef = useRef(roomPlayers.length);
   useEffect(() => {
-    const prev = prevGuestConnectedRef.current;
-    prevGuestConnectedRef.current = guestConnected;
-    if (!isAIMode && inRoom && guestConnected && !prev) {
+    const prev = prevPlayerCountRef.current;
+    prevPlayerCountRef.current = roomPlayers.length;
+    if (!isAIMode && inRoom && roomPlayers.length > prev && roomPlayers.length >= 2) {
       soundFx.roundWin();
-      pushToast(t.toastPartnerConnected, 'success');
+      pushToast(t.toastPlayerJoined, 'success');
     }
-  }, [guestConnected, isAIMode, inRoom, pushToast, t.toastPartnerConnected]);
+  }, [roomPlayers.length, isAIMode, inRoom, pushToast, t.toastPlayerJoined]);
 
-  // Forward incoming Parcheesi PeerMessages cleanly to ParchisiDuoGameView
   useEffect(() => {
     return onData((msg) => {
       if (!msg || typeof msg !== 'object' || !('type' in msg)) return;
@@ -156,7 +158,7 @@ function CoupleCamApp() {
         try {
           activeGamePeerHandlerRef.current(msg);
         } catch (err) {
-          console.warn('[Parcheesi App] Safe message handler guard caught error:', err);
+          console.warn('[TitritGames App] Safe message handler guard caught error:', err);
         }
       } else {
         pendingGameMessagesRef.current.push(msg);
@@ -176,13 +178,13 @@ function CoupleCamApp() {
         try {
           handler(queuedMsg);
         } catch (err) {
-          console.warn('[Parcheesi App] Buffered message failed safely:', err);
+          console.warn('[TitritGames App] Buffered message failed safely:', err);
         }
       }
     }
   }, []);
 
-  // Support invite links (?room=XXXX) and fast testing (?autostart=1|parcheesi)
+  // Support invite links (?room=XXXX) and fast testing (?autostart=1|parcheesi|monopoly)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -204,12 +206,10 @@ function CoupleCamApp() {
     if (initialJoinCode.length === 4) {
       const saved = loadPersistedRoomSession();
       if (saved && saved.roomCode === initialJoinCode) {
-        // RoomContext auto-reconnect handles restoring the exact room & active game
         return;
       }
       void joinRoom(initialJoinCode, playerName);
     }
-    // Run once on root mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -273,7 +273,6 @@ function CoupleCamApp() {
 
   return (
     <MotionConfig reducedMotion="user">
-      {/* Subtle non-blocking overlay while restoring saved sessionStorage room on page refresh */}
       {isRestoringSession && !inRoom && (
         <div
           data-testid="reconnecting-overlay"
@@ -348,6 +347,10 @@ function CoupleCamApp() {
                 isGuest={isGuest}
                 isAIMode={isAIMode}
                 localRole={role}
+                localSeat={localSeat}
+                roomPlayers={roomPlayers}
+                aiOpponentCount={aiOpponentCount}
+                diceSkin={diceSkin}
                 hostName={hostName}
                 guestName={guestName}
                 guestConnected={guestConnected}
@@ -367,10 +370,13 @@ function CoupleCamApp() {
                 guestMicMuted={guestMicMuted}
                 localSpeaking={localSpeaking}
                 remoteSpeaking={remoteSpeaking}
+                remoteSpeakingBySeat={remoteSpeakingBySeat}
                 chatMessages={chatMessages}
                 floatingReactions={floatingReactions}
                 onSetDiceCount={setDiceCount}
                 onSetGameMode={setGameMode}
+                onSetAiOpponentCount={setAiOpponentCount}
+                onSetDiceSkin={setDiceSkin}
                 onStartParcheesi={handleStartParcheesi}
                 onStartMonopoly={handleStartMonopoly}
                 onToggleMic={toggleMic}
@@ -403,6 +409,10 @@ function CoupleCamApp() {
                   localName={playerName}
                   partnerName={partnerName}
                   connectionMode={connectionMode}
+                  localSeat={localSeat}
+                  roomPlayers={roomPlayers}
+                  localDiceSkin={diceSkin}
+                  onSetDiceSkin={setDiceSkin}
                   lockedDiceCount={diceCount}
                   lockedGameMode={gameMode}
                   roomGameState={roomGameState}
@@ -413,6 +423,7 @@ function CoupleCamApp() {
                   partnerMicMuted={partnerMicMuted}
                   localSpeaking={localSpeaking}
                   remoteSpeaking={remoteSpeaking}
+                  remoteSpeakingBySeat={remoteSpeakingBySeat}
                   onToggleMic={toggleMic}
                   rulesOpen={rulesOpen}
                   onCloseRules={() => setRulesOpen(false)}
@@ -422,7 +433,6 @@ function CoupleCamApp() {
                   onReturnToRoomMenu={handleReturnToRoomMenu}
                 />
 
-                {/* Floating Quick Reactions during Parcheesi */}
                 {floatingReactions.length > 0 && (
                   <div
                     aria-hidden="true"
@@ -468,6 +478,11 @@ function CoupleCamApp() {
                   localName={playerName}
                   partnerName={partnerName}
                   connectionMode={connectionMode}
+                  localSeat={localSeat}
+                  roomPlayers={roomPlayers}
+                  localDiceSkin={diceSkin}
+                  localSpeaking={localSpeaking}
+                  remoteSpeakingBySeat={remoteSpeakingBySeat}
                   roomMonopolyState={roomMonopolyState}
                   onCommitMonopolyState={commitMonopolyState}
                   onRecordVictory={recordMonopolyVictory}
@@ -481,7 +496,6 @@ function CoupleCamApp() {
                   onCanOpenTradeChange={setMonopolyCanOpenTrade}
                 />
 
-                {/* Floating Quick Reactions during Monopoly */}
                 {floatingReactions.length > 0 && (
                   <div
                     aria-hidden="true"
@@ -507,11 +521,12 @@ function CoupleCamApp() {
             </GameErrorBoundary>
           )}
 
-          {/* Fluid Floating Chat Bubble (Active across Parcheesi & Monopoly without obscuring the board!) */}
+          {/* Floating Chat Bubble (Active across Parcheesi & Monopoly) */}
           {(screen === 'parcheesi' || screen === 'monopoly') && (
             <FloatingChatBubble
               messages={chatMessages}
               localRole={role}
+              localSeat={localSeat}
               unreadCount={unreadChatCount}
               chatOpen={chatOpen}
               onToggleChat={() => setChatOpen(!chatOpen)}
@@ -523,7 +538,7 @@ function CoupleCamApp() {
         </div>
       )}
 
-      {/* Mobile Audio Autoplay Recovery Pill (shown ONLY when iOS/Android blocks remote audio.play()) */}
+      {/* Mobile Audio Autoplay Recovery Pill */}
       {inRoom && audioAutoplayBlocked && (
         <div className="fixed bottom-16 left-1/2 -translate-x-1/2 z-50 px-3">
           <button
@@ -534,12 +549,11 @@ function CoupleCamApp() {
             }}
             className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FF6B57] hover:bg-[#F25743] text-white text-xs sm:text-sm font-extrabold shadow-[0_10px_28px_rgba(255,107,87,0.45)] border-2 border-white whitespace-nowrap animate-bounce cursor-pointer"
           >
-            <span>🔊 Tap to Enable Sound</span>
+            <span>{t.tapToHearPartner}</span>
           </button>
         </div>
       )}
 
-      {/* Explicit Leave Room Confirmation Modal (replaces window.confirm) */}
       <LeaveRoomModal
         open={leaveModalOpen}
         onCancel={() => setLeaveModalOpen(false)}

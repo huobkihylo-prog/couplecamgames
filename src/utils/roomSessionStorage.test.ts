@@ -4,9 +4,12 @@ import {
   clearPersistedRoomSession,
   DEFAULT_GUEST_PLAYER_NAME,
   DEFAULT_HOST_PLAYER_NAME,
+  loadPersistedDiceSkin,
   loadPersistedPlayerName,
   loadPersistedRoomSession,
   resolvePlayerNameForRole,
+  resolvePlayerNameForSeat,
+  savePersistedDiceSkin,
   savePersistedPlayerName,
   savePersistedRoomSession,
   type StorageLike,
@@ -65,3 +68,22 @@ test('savePersistedRoomSession defaults blank names to Player 1 / Player 2 and r
   clearPersistedRoomSession(storage);
   assert.equal(loadPersistedRoomSession(storage), null);
 });
+
+test('3D diceSkin persistence and 4-player localized seatIndex defaults work cleanly', () => {
+  const storage = createMemoryStorage();
+  assert.equal(loadPersistedDiceSkin(storage), 'simple');
+  savePersistedDiceSkin('girly', storage);
+  assert.equal(loadPersistedDiceSkin(storage), 'girly');
+  savePersistedDiceSkin('golden', storage);
+  assert.equal(loadPersistedDiceSkin(storage), 'golden');
+
+  assert.equal(resolvePlayerNameForSeat('', 0, 'fr'), 'Joueur 1');
+  assert.equal(resolvePlayerNameForSeat('   ', 2, 'fr'), 'Joueur 3');
+  assert.equal(resolvePlayerNameForSeat('', 3, 'ar'), 'لاعب 4');
+
+  savePersistedRoomSession({ roomCode: 'K9P2', role: 'guest', seatIndex: 3, playerName: '' }, storage);
+  const restored = loadPersistedRoomSession(storage);
+  assert.equal(restored?.seatIndex, 3);
+  assert.equal(restored?.playerName, 'Player 4');
+});
+
