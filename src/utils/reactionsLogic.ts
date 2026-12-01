@@ -25,11 +25,19 @@ export const TRAIL_REACTION_EMOJIS: readonly TrailReactionEmoji[] = [
 
 export const SOUNDBOARD_ITEMS: readonly SoundboardItemId[] = [
   'drumroll',
-  'trombone',
+  'sad_trombone',
   'applause',
-  'chaching',
-  'evillaugh',
+  'cha_ching',
+  'evil_laugh',
 ];
+
+export const SOUNDBOARD_EMOJI_MAP: Record<SoundboardItemId, string> = {
+  drumroll: '🥁',
+  sad_trombone: '🎺',
+  applause: '👏',
+  cha_ching: '💰',
+  evil_laugh: '😈',
+};
 
 export const REACTION_FRESH_WINDOW_MS = 4000;
 export const REACTION_COOLDOWN_MS = 1500;

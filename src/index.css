@@ -1038,7 +1038,7 @@
 }
 
 .reaction-sfx-chip {
-  animation: reactionSfxChip 2150ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  animation: reactionSfxChip 1800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
   will-change: transform, opacity;
 }
 

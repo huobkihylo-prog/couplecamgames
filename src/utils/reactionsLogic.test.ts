@@ -9,15 +9,26 @@ import {
   parseSeatFromPlayerId,
   REACTION_COOLDOWN_MS,
   REACTION_FRESH_WINDOW_MS,
+  SOUNDBOARD_EMOJI_MAP,
   SOUNDBOARD_ITEMS,
   THROWABLE_ITEMS,
   TRAIL_REACTION_EMOJIS,
 } from './reactionsLogic';
 
-test('reaction item catalogs contain the exact requested items', () => {
+test('reaction item catalogs contain the exact requested items and 1-for-1 soundboard emojis', () => {
   assert.deepEqual([...THROWABLE_ITEMS], ['rose', 'confetti', 'pillow', 'crown', 'tomato']);
   assert.deepEqual([...TRAIL_REACTION_EMOJIS], ['😂', '🔥', '❤️', '😭', '😈', '👏']);
-  assert.deepEqual([...SOUNDBOARD_ITEMS], ['drumroll', 'trombone', 'applause', 'chaching', 'evillaugh']);
+  assert.deepEqual(
+    [...SOUNDBOARD_ITEMS],
+    ['drumroll', 'sad_trombone', 'applause', 'cha_ching', 'evil_laugh'],
+  );
+  assert.deepEqual(SOUNDBOARD_EMOJI_MAP, {
+    drumroll: '🥁',
+    sad_trombone: '🎺',
+    applause: '👏',
+    cha_ching: '💰',
+    evil_laugh: '😈',
+  });
 });
 
 test('isFreshReaction ignores reactions older than 4000ms so mount/refresh never replays stale ones', () => {
@@ -63,7 +74,7 @@ test('parseLatestReaction validates shape, item whitelist, and targetPlayerId fo
     null,
   );
 
-  // Invalid item for kind is rejected
+  // Invalid item for kind is rejected (including old non-canonical keys)
   assert.equal(
     parseLatestReaction({
       id: 'rx-2',
@@ -74,8 +85,18 @@ test('parseLatestReaction validates shape, item whitelist, and targetPlayerId fo
     }),
     null,
   );
+  assert.equal(
+    parseLatestReaction({
+      id: 'rx-legacy',
+      kind: 'sfx',
+      item: 'trombone',
+      fromPlayerId: 'seat-0',
+      timestamp: 1_700_000_005_000,
+    }),
+    null,
+  );
 
-  // Valid trail and sfx pass
+  // Valid trail and all 5 exact soundboard keys pass
   assert.ok(
     parseLatestReaction({
       id: 'rx-3',
@@ -85,13 +106,15 @@ test('parseLatestReaction validates shape, item whitelist, and targetPlayerId fo
       timestamp: 1_700_000_005_000,
     }),
   );
-  assert.ok(
-    parseLatestReaction({
-      id: 'rx-4',
-      kind: 'sfx',
-      item: 'trombone',
-      fromPlayerId: 'seat-3',
-      timestamp: 1_700_000_005_000,
-    }),
-  );
+  for (const sfxKey of ['drumroll', 'sad_trombone', 'applause', 'cha_ching', 'evil_laugh']) {
+    assert.ok(
+      parseLatestReaction({
+        id: `rx-${sfxKey}`,
+        kind: 'sfx',
+        item: sfxKey,
+        fromPlayerId: 'seat-3',
+        timestamp: 1_700_000_005_000,
+      }),
+    );
+  }
 });

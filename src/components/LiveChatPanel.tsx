@@ -1,11 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
-  Coins,
-  Drum,
-  Flame,
-  HandMetal,
   MessageCircle,
-  Music,
   Send,
   Volume2,
   VolumeX,
@@ -20,7 +15,11 @@ import type {
   SoundboardItemId,
   TrailReactionEmoji,
 } from '../types/duoplay';
-import { SOUNDBOARD_ITEMS, TRAIL_REACTION_EMOJIS } from '../utils/reactionsLogic';
+import {
+  SOUNDBOARD_EMOJI_MAP,
+  SOUNDBOARD_ITEMS,
+  TRAIL_REACTION_EMOJIS,
+} from '../utils/reactionsLogic';
 import { useI18n } from '../i18n/LanguageContext';
 
 interface LiveChatPanelProps {
@@ -41,15 +40,12 @@ interface LiveChatPanelProps {
   onClose?: () => void;
 }
 
-const SOUNDBOARD_ICONS: Record<
-  SoundboardItemId,
-  { icon: typeof Drum; accent: string; bg: string }
-> = {
-  drumroll: { icon: Drum, accent: '#D97706', bg: '#FEF3C7' },
-  trombone: { icon: Music, accent: '#2563EB', bg: '#DBEAFE' },
-  applause: { icon: HandMetal, accent: '#16A34A', bg: '#DCFCE7' },
-  chaching: { icon: Coins, accent: '#CA8A04', bg: '#FEF9C3' },
-  evillaugh: { icon: Flame, accent: '#DC2626', bg: '#FEE2E2' },
+const SOUNDBOARD_STYLES: Record<SoundboardItemId, { bg: string; border: string }> = {
+  drumroll: { bg: '#FEF3C7', border: '#FDE68A' },
+  sad_trombone: { bg: '#DBEAFE', border: '#BFDBFE' },
+  applause: { bg: '#DCFCE7', border: '#BBF7D0' },
+  cha_ching: { bg: '#FEF9C3', border: '#FEF08A' },
+  evil_laugh: { bg: '#FEE2E2', border: '#FECACA' },
 };
 
 export function LiveChatPanel({
@@ -143,10 +139,10 @@ export function LiveChatPanel({
   const soundboardLabels = useMemo<Record<SoundboardItemId, string>>(
     () => ({
       drumroll: t.sfxDrumroll,
-      trombone: t.sfxTrombone,
+      sad_trombone: t.sfxTrombone,
       applause: t.sfxApplause,
-      chaching: t.sfxChaching,
-      evillaugh: t.sfxEvillaugh,
+      cha_ching: t.sfxChaching,
+      evil_laugh: t.sfxEvillaugh,
     }),
     [t],
   );
@@ -335,8 +331,8 @@ export function LiveChatPanel({
           </span>
           <div className="flex-1 grid grid-cols-5 gap-1">
             {SOUNDBOARD_ITEMS.map((item) => {
-              const cfg = SOUNDBOARD_ICONS[item];
-              const Icon = cfg.icon;
+              const styleCfg = SOUNDBOARD_STYLES[item];
+              const emoji = SOUNDBOARD_EMOJI_MAP[item];
               const label = soundboardLabels[item];
               return (
                 <button
@@ -347,10 +343,10 @@ export function LiveChatPanel({
                   title={label}
                   aria-label={label}
                   onClick={() => handleSfxTap(item)}
-                  style={{ backgroundColor: cfg.bg, color: cfg.accent }}
-                  className="min-h-[28px] rounded-lg border border-black/5 hover:brightness-95 disabled:opacity-45 active:scale-90 flex items-center justify-center transition-all cursor-pointer touch-manipulation select-none"
+                  style={{ backgroundColor: styleCfg.bg, borderColor: styleCfg.border }}
+                  className="min-h-[30px] rounded-lg border hover:brightness-95 disabled:opacity-45 active:scale-90 flex items-center justify-center text-base leading-none transition-all cursor-pointer touch-manipulation select-none"
                 >
-                  <Icon className="w-3.5 h-3.5" />
+                  <span aria-hidden="true">{emoji}</span>
                 </button>
               );
             })}

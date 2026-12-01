@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { Volume2 } from 'lucide-react';
 import {
   ROOM_SEAT_COLOR_ORDER,
   ROOM_SEAT_HEX,
@@ -15,10 +14,10 @@ import {
   isValidThrowableId,
   isValidTrailEmoji,
   parseSeatFromPlayerId,
+  SOUNDBOARD_EMOJI_MAP,
 } from '../utils/reactionsLogic';
 import { playSoundboardSfx, playThrowableImpactSfx } from '../utils/sfxEngine';
 import { ThrowableSvg } from './ThrowableArtwork';
-import { useI18n } from '../i18n/LanguageContext';
 
 interface ActiveThrowFlight {
   id: string;
@@ -60,7 +59,7 @@ interface ReactionsOverlayProps {
 const FLIGHT_DURATION_MS = 750;
 const IMPACT_DURATION_MS = 520;
 const TRAIL_DURATION_MS = 2250;
-const SFX_CHIP_DURATION_MS = 2200;
+const SFX_CHIP_DURATION_MS = 1800;
 
 function getElementCenter(selector: string): { x: number; y: number } | null {
   if (typeof document === 'undefined') return null;
@@ -209,7 +208,6 @@ export function ReactionsOverlay({
   roomPlayers,
   sfxMuted,
 }: ReactionsOverlayProps) {
-  const { t } = useI18n();
   const [flights, setFlights] = useState<ActiveThrowFlight[]>([]);
   const [impacts, setImpacts] = useState<ActiveImpactBurst[]>([]);
   const [trails, setTrails] = useState<ActiveTrailBatch[]>([]);
@@ -329,14 +327,6 @@ export function ReactionsOverlay({
     }, IMPACT_DURATION_MS);
   };
 
-  const sfxLabelMap: Record<SoundboardItemId, string> = {
-    drumroll: t.sfxDrumroll,
-    trombone: t.sfxTrombone,
-    applause: t.sfxApplause,
-    chaching: t.sfxChaching,
-    evillaugh: t.sfxEvillaugh,
-  };
-
   return (
     <div
       data-testid="reactions-overlay"
@@ -389,24 +379,25 @@ export function ReactionsOverlay({
         </div>
       )}
 
-      {/* 4. Subtle Non-Blocking Soundboard Chip (so muted players still see the beat) */}
+      {/* 4. Discrete 1.8s Non-Blocking Soundboard Pill with Exact 1-for-1 Emoji + Sender Name */}
       {sfxBanners.length > 0 && (
         <div className="pointer-events-none fixed right-4 top-20 flex flex-col items-end gap-1.5">
           {sfxBanners.map((b) => (
             <div
               key={b.id}
               data-testid={`reaction-sfx-chip-${b.item}`}
-              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFDF9]/95 backdrop-blur-md border border-[#EAE4DC] shadow-[0_8px_20px_rgba(31,36,45,0.12)] text-xs font-extrabold text-[#1F242D] reaction-sfx-chip"
+              className="pointer-events-none inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#FFFDF9]/95 backdrop-blur-md border border-[#EAE4DC] shadow-[0_8px_20px_rgba(31,36,45,0.12)] text-xs font-extrabold text-[#1F242D] reaction-sfx-chip"
             >
               <span
                 style={{ backgroundColor: b.senderColor }}
-                className="w-2.5 h-2.5 rounded-full shrink-0"
+                className="w-2 h-2 rounded-full shrink-0"
               />
-              <Volume2 className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
-              <span className="truncate max-w-[90px] text-[#6B7280] font-bold">
+              <span className="text-sm leading-none shrink-0">
+                {SOUNDBOARD_EMOJI_MAP[b.item]}
+              </span>
+              <span className="truncate max-w-[110px] text-[#1F242D] font-bold">
                 {b.senderName}
               </span>
-              <span>{sfxLabelMap[b.item]}</span>
             </div>
           ))}
         </div>

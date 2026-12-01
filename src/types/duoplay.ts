@@ -79,7 +79,12 @@ export interface FloatingQuickReaction {
 export type RoomReactionKind = 'throw' | 'trail' | 'sfx';
 export type ThrowableItemId = 'rose' | 'confetti' | 'pillow' | 'crown' | 'tomato';
 export type TrailReactionEmoji = '😂' | '🔥' | '❤️' | '😭' | '😈' | '👏';
-export type SoundboardItemId = 'drumroll' | 'trombone' | 'applause' | 'chaching' | 'evillaugh';
+export type SoundboardItemId =
+  | 'drumroll'
+  | 'sad_trombone'
+  | 'applause'
+  | 'cha_ching'
+  | 'evil_laugh';
 
 export interface RoomReactionEvent {
   id: string;
