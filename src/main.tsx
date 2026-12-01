@@ -24,3 +24,16 @@ window.addEventListener('error', (event) => {
 });
 
 createRoot(document.getElementById('root')!).render(<App />);
+
+// Register realtime-safe Service Worker in production builds only
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    try {
+      void navigator.serviceWorker.register('/sw.js', { scope: '/' }).catch(() => {
+        // Ignore registration failures in restricted/private contexts
+      });
+    } catch {
+      // Ignore unsupported environments
+    }
+  });
+}

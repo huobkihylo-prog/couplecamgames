@@ -54,10 +54,10 @@ export function LanguageProvider({ children }: { children: ReactNode }) {
     document.documentElement.dir = dict.dir;
     document.title =
       lang === 'en'
-        ? 'TitritGames — Parcheesi & Monopoly (2–4 Players)'
+        ? 'TitritGames — Parcheesi, Monopoly & MIRAGE (2–4 Players)'
         : lang === 'ar'
-          ? 'TitritGames — بارشيسي ومونوبولي (2 إلى 4 لاعبين)'
-          : 'TitritGames — Parcheesi & Monopoly (2 à 4 Joueurs)';
+          ? 'TitritGames — بارشيسي ومونوبولي وميراج (2 إلى 4 لاعبين)'
+          : 'TitritGames — Parcheesi, Monopoly & MIRAGE (2 à 4 Joueurs)';
   }, [lang]);
 
   return (

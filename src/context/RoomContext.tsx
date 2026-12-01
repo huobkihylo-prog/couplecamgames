@@ -40,6 +40,8 @@ import {
   type MonopolyState,
   type MonopolyTokenId,
 } from '../game/monopolyTypes';
+import { createInitialMirageState } from '../game/mirageLogic';
+import type { MirageState } from '../game/mirageTypes';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
   clearPersistedRoomSession,
@@ -93,10 +95,13 @@ export interface RoomContextValue {
   gameMode: ParchisiMode;
   roomGameState: ParchisiState | null;
   roomMonopolyState: MonopolyState | null;
+  roomMirageState: MirageState | null;
   parcheesiWins: number;
   monopolyWins: number;
+  mirageWins: number;
   recordParchisiVictory: () => void;
   recordMonopolyVictory: () => void;
+  recordMirageVictory: () => void;
 
   // Audio-only voice state (ZERO video)
   localStream: MediaStream | null;
@@ -143,11 +148,14 @@ export interface RoomContextValue {
   startSoloMode: (name?: string) => void;
   startParcheesi: () => Promise<void>;
   startMonopoly: (hostToken?: MonopolyTokenId, guestToken?: MonopolyTokenId) => Promise<void>;
+  startMirage: () => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
   setGameMode: (mode: ParchisiMode) => void;
   commitRoomGameState: (state: ParchisiState, scores?: Record<string, number>) => Promise<void>;
   commitMonopolyState: (state: MonopolyState, scores?: Record<string, number>) => Promise<void>;
+  commitMirageState: (state: MirageState, scores?: Record<string, number>) => Promise<void>;
+  appendSoloBotChatMessage: (seat: RoomSeatIndex, senderName: string, text: string) => void;
   requestLocalAudio: () => Promise<MediaStream | null>;
   toggleMic: () => void;
 
@@ -264,8 +272,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [gameMode, setGameModeState] = useState<ParchisiMode>('1v1');
   const [roomGameState, setRoomGameState] = useState<ParchisiState | null>(null);
   const [roomMonopolyState, setRoomMonopolyState] = useState<MonopolyState | null>(null);
+  const [roomMirageState, setRoomMirageState] = useState<MirageState | null>(null);
   const [parcheesiWins, setParcheesiWins] = useState<number>(0);
   const [monopolyWins, setMonopolyWins] = useState<number>(0);
+  const [mirageWins, setMirageWins] = useState<number>(0);
 
   // Audio-only voice state
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -524,6 +534,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             setActiveGame(null);
             setRoomGameState(null);
             setRoomMonopolyState(null);
+            setRoomMirageState(null);
             setGuestName('');
             setFirestorePlayers([]);
             setChatMessages([]);
@@ -543,6 +554,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setGameModeState(summary.gameMode);
           setRoomGameState(summary.gameState);
           setRoomMonopolyState(summary.monopolyState);
+          setRoomMirageState(summary.mirageState);
           setHostHasAudio(summary.hostHasAudio);
           setGuestHasAudio(summary.guestHasAudio);
           setHostMicMuted(summary.hostMicMuted);
@@ -812,6 +824,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setActiveGame(null);
     setRoomGameState(null);
     setRoomMonopolyState(null);
+    setRoomMirageState(null);
     setChatMessages([]);
     setUnreadChatCount(0);
     setChatOpenState(false);
@@ -963,16 +976,70 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  /**
+   * Host-only (or Solo AI) launch of MIRAGE (2, 3, or 4 players).
+   */
+  const startMirage = useCallback(async (): Promise<void> => {
+    const roster = roomPlayersRef.current;
+    const isSolo = connectionModeRef.current === 'solo';
+    const participants =
+      roster.length >= 2
+        ? roster.slice(0, 4).map((slot, idx) => ({
+            seat: slot.seat,
+            name: slot.name,
+            color: slot.color ?? ROOM_SEAT_COLOR_ORDER[idx],
+            isAi: Boolean(slot.isAi || (isSolo && idx > 0)),
+          }))
+        : [
+            {
+              seat: 0 as RoomSeatIndex,
+              name: resolvePlayerNameForSeat(
+                hostNameRef.current || playerNameRef.current,
+                0,
+                langRef.current,
+              ),
+              color: ROOM_SEAT_COLOR_ORDER[0],
+              isAi: false,
+            },
+            {
+              seat: 1 as RoomSeatIndex,
+              name: isSolo
+                ? getDefaultAiName(0, langRef.current)
+                : resolvePlayerNameForSeat(guestNameRef.current, 1, langRef.current),
+              color: ROOM_SEAT_COLOR_ORDER[1],
+              isAi: isSolo,
+            },
+          ];
+
+    const initialState = createInitialMirageState(participants, Date.now());
+
+    if (isSolo) {
+      setRoomMirageState(initialState);
+      setActiveGame('mirage');
+      return;
+    }
+    if (connectionModeRef.current !== 'p2p-host') return;
+    setRoomMirageState(initialState);
+    setActiveGame('mirage');
+    try {
+      await serviceRef.current?.startMirage(initialState);
+    } catch (err) {
+      console.warn('[TitritGames RoomContext] startMirage failed:', err);
+    }
+  }, []);
+
   const returnToRoomMenu = useCallback(async (): Promise<void> => {
     if (connectionModeRef.current === 'solo') {
       setRoomGameState(null);
       setRoomMonopolyState(null);
+      setRoomMirageState(null);
       setActiveGame(null);
       return;
     }
     if (connectionModeRef.current !== 'p2p-host') return;
     setRoomGameState(null);
     setRoomMonopolyState(null);
+    setRoomMirageState(null);
     setActiveGame(null);
     try {
       await serviceRef.current?.returnToRoomMenu();
@@ -1021,6 +1088,44 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         await serviceRef.current?.updateMonopolyState(state, scores);
       } catch (err) {
         console.warn('[TitritGames RoomContext] commitMonopolyState failed:', err);
+      }
+    },
+    [],
+  );
+
+  const commitMirageState = useCallback(
+    async (state: MirageState, scores?: Record<string, number>): Promise<void> => {
+      setRoomMirageState(state);
+      if (connectionModeRef.current !== 'p2p-host') return;
+      try {
+        await serviceRef.current?.updateMirageState(state, scores);
+      } catch (err) {
+        console.warn('[TitritGames RoomContext] commitMirageState failed:', err);
+      }
+    },
+    [],
+  );
+
+  const appendSoloBotChatMessage = useCallback(
+    (seat: RoomSeatIndex, senderName: string, text: string): void => {
+      if (connectionModeRef.current !== 'solo') return;
+      const trimmed = text.trim().slice(0, 280);
+      if (!trimmed) return;
+      const now = Date.now();
+      setChatMessages((prev) => [
+        ...prev.slice(-119),
+        {
+          id: `solo-bot-${seat}-${now}-${Math.random().toString(36).slice(2, 5)}`,
+          sender: 'guest',
+          senderSeat: seat,
+          senderName,
+          text: trimmed,
+          kind: 'text',
+          createdAtMs: now,
+        },
+      ]);
+      if (!chatOpenRef.current) {
+        setUnreadChatCount((u) => Math.min(99, u + 1));
       }
     },
     [],
@@ -1195,6 +1300,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setMonopolyWins((w) => w + 1);
   }, []);
 
+  const recordMirageVictory = useCallback(() => {
+    setMirageWins((w) => w + 1);
+  }, []);
+
   // Auto-Reconnect from `sessionStorage` on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1288,10 +1397,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       gameMode,
       roomGameState,
       roomMonopolyState,
+      roomMirageState,
       parcheesiWins,
       monopolyWins,
+      mirageWins,
       recordParchisiVictory,
       recordMonopolyVictory,
+      recordMirageVictory,
       localStream,
       remoteStream,
       micMuted,
@@ -1328,11 +1440,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startSoloMode,
       startParcheesi,
       startMonopoly,
+      startMirage,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
       commitRoomGameState,
       commitMonopolyState,
+      commitMirageState,
+      appendSoloBotChatMessage,
       requestLocalAudio,
       toggleMic,
       sendData,
@@ -1367,10 +1482,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       gameMode,
       roomGameState,
       roomMonopolyState,
+      roomMirageState,
       parcheesiWins,
       monopolyWins,
+      mirageWins,
       recordParchisiVictory,
       recordMonopolyVictory,
+      recordMirageVictory,
       localStream,
       remoteStream,
       micMuted,
@@ -1407,11 +1525,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startSoloMode,
       startParcheesi,
       startMonopoly,
+      startMirage,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
       commitRoomGameState,
       commitMonopolyState,
+      commitMirageState,
+      appendSoloBotChatMessage,
       requestLocalAudio,
       toggleMic,
       sendData,

@@ -4,12 +4,13 @@ import { MotionConfig, motion } from 'motion/react';
 import type { PeerMessage, ScreenView } from './types/duoplay';
 import { soundFx } from './utils/soundFx';
 import { extractRoomCodeFromSearch } from './utils/clipboard';
-import { loadPersistedRoomSession } from './utils/roomSessionStorage';
+import { clearRoomQueryParamInBrowser } from './utils/pwaUtils';
 import { LobbyView } from './components/LobbyView';
 import { SessionToolbar } from './components/SessionToolbar';
 import { RoomMenuView } from './components/RoomMenuView';
 import { ParchisiDuoGameView } from './components/ParchisiDuoGameView';
 import { MonopolyGameView } from './components/monopoly/MonopolyGameView';
+import { MirageGameView } from './components/mirage/MirageGameView';
 import type { MonopolyTokenId } from './game/monopolyTypes';
 import { FloatingChatHead } from './components/FloatingChatHead';
 import { ReactionsOverlay } from './components/ReactionsOverlay';
@@ -17,6 +18,7 @@ import { LeaveRoomModal } from './components/LeaveRoomModal';
 import { ToastStack, type AppToast } from './components/ToastStack';
 import { GameErrorBoundary } from './components/GameErrorBoundary';
 import { LanguageProvider, useI18n } from './i18n/LanguageContext';
+import { getMirageQuickBluffChips } from './i18n/i18n';
 import { RoomProvider, useRoom } from './context/RoomContext';
 
 export default function App() {
@@ -30,7 +32,7 @@ export default function App() {
 }
 
 function TitritGamesApp() {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const {
     roomCode,
     role,
@@ -59,10 +61,13 @@ function TitritGamesApp() {
     gameMode,
     roomGameState,
     roomMonopolyState,
+    roomMirageState,
     parcheesiWins,
     monopolyWins,
+    mirageWins,
     recordParchisiVictory,
     recordMonopolyVictory,
+    recordMirageVictory,
     localStream,
     micMuted,
     micStatus,
@@ -98,11 +103,14 @@ function TitritGamesApp() {
     startSoloMode,
     startParcheesi,
     startMonopoly,
+    startMirage,
     returnToRoomMenu,
     setDiceCount,
     setGameMode,
     commitRoomGameState,
     commitMonopolyState,
+    commitMirageState,
+    appendSoloBotChatMessage,
     toggleMic,
     sendData,
     onData,
@@ -135,7 +143,9 @@ function TitritGamesApp() {
       ? 'parcheesi'
       : activeGame === 'monopoly'
         ? 'monopoly'
-        : 'room-menu';
+        : activeGame === 'mirage'
+          ? 'mirage'
+          : 'room-menu';
 
   useEffect(() => {
     setRulesOpen(false);
@@ -209,15 +219,20 @@ function TitritGamesApp() {
       void startMonopoly('hat', 'car');
       return;
     }
-    if (initialJoinCode.length === 4) {
-      const saved = loadPersistedRoomSession();
-      if (saved && saved.roomCode === initialJoinCode) {
-        return;
-      }
-      void joinRoom(initialJoinCode, playerName);
+    if (auto === 'mirage') {
+      startSoloMode(playerName);
+      void startMirage();
+      return;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Clean ?room=XXXX from URL bar once user enters a room so refresh never loops
+  useEffect(() => {
+    if (inRoom) {
+      clearRoomQueryParamInBrowser();
+    }
+  }, [inRoom]);
 
   const handleCreateRoom = useCallback(() => {
     soundFx.click();
@@ -227,7 +242,11 @@ function TitritGamesApp() {
   const handleJoinRoom = useCallback(
     (code: string) => {
       soundFx.click();
-      void joinRoom(code, playerName);
+      void joinRoom(code, playerName).then((ok) => {
+        if (ok) {
+          clearRoomQueryParamInBrowser();
+        }
+      });
     },
     [joinRoom, playerName],
   );
@@ -252,6 +271,12 @@ function TitritGamesApp() {
     },
     [startMonopoly],
   );
+
+  const handleStartMirage = useCallback(() => {
+    soundFx.click();
+    pendingGameMessagesRef.current = [];
+    void startMirage();
+  }, [startMirage]);
 
   const handleReturnToRoomMenu = useCallback(() => {
     soundFx.click();
@@ -364,6 +389,7 @@ function TitritGamesApp() {
                 gameMode={gameMode}
                 parcheesiWins={parcheesiWins}
                 monopolyWins={monopolyWins}
+                mirageWins={mirageWins}
                 micMuted={micMuted}
                 micStatus={micStatus}
                 micHint={micHint}
@@ -385,6 +411,7 @@ function TitritGamesApp() {
                 onSetDiceSkin={setDiceSkin}
                 onStartParcheesi={handleStartParcheesi}
                 onStartMonopoly={handleStartMonopoly}
+                onStartMirage={handleStartMirage}
                 onToggleMic={toggleMic}
                 onRetryVoiceCall={retryVoiceCall}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
@@ -539,7 +566,45 @@ function TitritGamesApp() {
             </GameErrorBoundary>
           )}
 
-          {/* Magnetic Draggable Messenger Chat Head (Room Lobby, Parcheesi & Monopoly) */}
+          {screen === 'mirage' && (
+            <GameErrorBoundary
+              resetKey={`${roomCode}-${screen}`}
+              canReturnToRoomMenu={isHost || isAIMode}
+              onReturnToRoomMenu={handleReturnToRoomMenu}
+              title={t.errorBoundaryTitle}
+              subtitle={t.errorBoundarySub}
+              returnLabel={t.backToRoomMenu}
+            >
+              <motion.div
+                key="mirage-screen"
+                initial={{ opacity: 0, y: 8 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
+              >
+                <MirageGameView
+                  connectionMode={connectionMode}
+                  isHost={isHost}
+                  localSeat={localSeat}
+                  roomPlayers={roomPlayers}
+                  roomMirageState={roomMirageState}
+                  sfxMuted={sfxMuted}
+                  rulesOpen={rulesOpen}
+                  onCloseRules={() => setRulesOpen(false)}
+                  onCommitMirageState={commitMirageState}
+                  onSendPeerMessage={sendData}
+                  registerPeerHandler={registerPeerHandler}
+                  onSendRoomReaction={sendRoomReaction}
+                  reactionCooldownActive={reactionCooldownActive}
+                  onAppendSoloBotChat={appendSoloBotChatMessage}
+                  onVictory={recordMirageVictory}
+                  onBackToRoomMenu={handleReturnToRoomMenu}
+                />
+              </motion.div>
+            </GameErrorBoundary>
+          )}
+
+          {/* Magnetic Draggable Messenger Chat Head (Room Lobby, Parcheesi, Monopoly & MIRAGE) */}
           <FloatingChatHead
             messages={chatMessages}
             localRole={role}
@@ -554,6 +619,7 @@ function TitritGamesApp() {
             reactionCooldownActive={reactionCooldownActive}
             reactionSfxMuted={reactionSfxMuted}
             onToggleReactionSfxMuted={toggleReactionSfxMuted}
+            quickBluffChips={screen === 'mirage' ? getMirageQuickBluffChips(lang) : undefined}
           />
 
           {/* Non-Blocking Playful Reactions Overlay (Throwables, Trails & Soundboard) */}

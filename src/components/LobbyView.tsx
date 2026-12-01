@@ -17,6 +17,7 @@ import { useI18n } from '../i18n/LanguageContext';
 import { getDefaultPlayerName } from '../i18n/i18n';
 import { TitritLogo3D, WelcomeFloatingBackdrop } from './TitritLogo3D';
 import { LanguageSwitcher } from './LanguageSwitcher';
+import { InstallAppBanner } from './InstallAppBanner';
 
 interface LobbyViewProps {
   playerName: string;
@@ -102,7 +103,7 @@ export function LobbyView({
       <WelcomeFloatingBackdrop />
 
       {/* 1. Clean Warm Header (3D TitritGames Logo + Pure Language Selector + Audio Controls) */}
-      <header className="relative z-20 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/90 backdrop-blur-xl">
+      <header className="pwa-safe-top relative z-20 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/90 backdrop-blur-xl">
         <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
           <TitritLogo3D size="sm" />
 
@@ -145,7 +146,10 @@ export function LobbyView({
       </header>
 
       {/* 2. Balanced Two-Column Home Hero */}
-      <div className="relative z-10 flex-1 w-full max-w-5xl mx-auto px-3.5 sm:px-6 py-6 sm:py-10 flex items-center">
+      <div className="pwa-safe-bottom-lg relative z-10 flex-1 w-full max-w-5xl mx-auto px-3.5 sm:px-6 py-5 sm:py-9 flex flex-col justify-center gap-4">
+        {/* Non-intrusive PWA Install Banner (Welcome Screen ONLY — auto-hidden when standalone) */}
+        <InstallAppBanner />
+
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
           {/* LEFT COLUMN: Warm Welcome & Name Entry Card */}
           <section className="lg:col-span-5 order-1">
@@ -230,6 +234,57 @@ export function LobbyView({
                 </p>
               </div>
 
+              {/* Highlighted 1-Tap Join CTA directly under Name input when arriving from ?room=XXXX invite link */}
+              {normalizeRoomCode(initialJoinCode).length === 4 && (
+                <div
+                  data-testid="lobby-invite-callout"
+                  className="rounded-2xl bg-gradient-to-br from-[#FFF2EE] via-[#FFF9F2] to-[#FEF6DC] border-2 border-[#FF6B57]/60 p-3.5 space-y-2.5 shadow-[0_8px_22px_rgba(255,107,87,0.14)]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-extrabold text-[#C8412F]">
+                      {t.inviteReadyBadge}
+                    </span>
+                    <span
+                      dir="ltr"
+                      data-testid="lobby-invite-code-pill"
+                      className="px-2.5 py-0.5 rounded-full bg-white border border-[#FFD1C7] font-mono text-xs font-black tracking-[0.18em] text-[#1F242D]"
+                    >
+                      #{normalizeRoomCode(initialJoinCode)}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] font-medium text-[#6B7280] leading-snug">
+                    {t.inviteReadyHint}
+                  </p>
+                  <button
+                    type="button"
+                    data-testid="lobby-invite-quick-join-btn"
+                    disabled={isBusy}
+                    onClick={() => {
+                      const code = normalizeRoomCode(joinCodeInput || initialJoinCode);
+                      if (code.length === 4) {
+                        setFormError(null);
+                        onJoinRoom(code);
+                      }
+                    }}
+                    className="btn-shine tactile-btn-coral w-full min-h-[48px] px-4 py-2.5 rounded-2xl text-sm font-extrabold inline-flex items-center justify-center gap-2 disabled:opacity-65 cursor-pointer"
+                  >
+                    {isJoining ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                        <span>{t.joiningBtn}</span>
+                      </>
+                    ) : (
+                      <>
+                        <span>
+                          {t.joinBtn} #{normalizeRoomCode(joinCodeInput || initialJoinCode)}
+                        </span>
+                        <ArrowRight className="w-4 h-4 shrink-0 rtl:rotate-180" />
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
               {micHint && (
                 <p className="text-xs text-[#6B7280] leading-relaxed">{micHint}</p>
               )}
@@ -285,7 +340,12 @@ export function LobbyView({
               {/* 2. Join a 2-4 Player Room */}
               <form
                 onSubmit={handleJoinSubmit}
-                className="rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] p-3.5 sm:p-4 space-y-2.5"
+                data-invite-active={normalizeRoomCode(initialJoinCode).length === 4 ? 'true' : 'false'}
+                className={`rounded-2xl p-3.5 sm:p-4 space-y-2.5 transition-all ${
+                  normalizeRoomCode(initialJoinCode).length === 4
+                    ? 'bg-[#FFF5F2] border-2 border-[#FF6B57]/70 ring-2 ring-[#FF6B57]/15'
+                    : 'bg-[#FAF7F2] border border-[#EAE4DC]'
+                }`}
               >
                 <label
                   htmlFor="titrit-join-code"
@@ -299,6 +359,7 @@ export function LobbyView({
                 <div className="flex items-stretch gap-2.5">
                   <input
                     id="titrit-join-code"
+                    data-testid="lobby-join-code-input"
                     type="text"
                     dir="ltr"
                     inputMode="text"
@@ -319,7 +380,11 @@ export function LobbyView({
                     type="submit"
                     data-testid="lobby-join-btn"
                     disabled={isBusy}
-                    className="tactile-btn-dark min-h-[54px] px-5 sm:px-6 rounded-2xl text-sm sm:text-base font-extrabold disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    className={`${
+                      normalizeRoomCode(initialJoinCode).length === 4
+                        ? 'btn-shine tactile-btn-coral'
+                        : 'tactile-btn-dark'
+                    } min-h-[54px] px-5 sm:px-6 rounded-2xl text-sm sm:text-base font-extrabold disabled:opacity-60 inline-flex items-center justify-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer`}
                   >
                     {isJoining ? (
                       <>

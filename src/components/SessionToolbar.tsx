@@ -87,7 +87,7 @@ export function SessionToolbar({
     }
   };
 
-  const isInGame = screen === 'parcheesi' || screen === 'monopoly';
+  const isInGame = screen === 'parcheesi' || screen === 'monopoly' || screen === 'mirage';
   const isMonopoly = screen === 'monopoly';
 
   // ULTRA-CLEAN IN-GAME MINIMAL TOP BAR: ZERO room code (#XXXX), ZERO logo banner, pure single-language!
@@ -112,7 +112,7 @@ export function SessionToolbar({
     return (
       <header
         data-testid="in-game-top-bar"
-        className="sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/95 backdrop-blur-xl px-2 sm:px-4 py-1"
+        className="pwa-safe-top sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/95 backdrop-blur-xl px-2 sm:px-4 py-1"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
           {/* LEFT: Compact "← Lobby" button */}
@@ -228,7 +228,7 @@ export function SessionToolbar({
 
   // ROOM MENU HEADER: TitritGames 3D logo, room code pill, FR|EN|AR switcher, voice, mic & settings
   return (
-    <header className="sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/94 backdrop-blur-xl shadow-[0_2px_12px_rgba(31,36,45,0.04)] px-2.5 sm:px-6 py-1.5 sm:py-2">
+    <header className="pwa-safe-top sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/94 backdrop-blur-xl shadow-[0_2px_12px_rgba(31,36,45,0.04)] px-2.5 sm:px-6 py-1.5 sm:py-2">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
         {/* Left: 3D TitritGames Logo + Room Code Pill */}
         <div className="flex items-center gap-2 min-w-0">

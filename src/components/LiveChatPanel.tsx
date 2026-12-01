@@ -37,6 +37,7 @@ interface LiveChatPanelProps {
   reactionSfxMuted?: boolean;
   onToggleReactionSfxMuted?: () => void;
   variant?: 'inline' | 'drawer' | 'floating';
+  quickBluffChips?: readonly string[];
   onClose?: () => void;
 }
 
@@ -59,6 +60,7 @@ export function LiveChatPanel({
   reactionSfxMuted = false,
   onToggleReactionSfxMuted,
   variant = 'inline',
+  quickBluffChips,
   onClose,
 }: LiveChatPanelProps) {
   const { t } = useI18n();
@@ -351,6 +353,30 @@ export function LiveChatPanel({
               );
             })}
           </div>
+        </div>
+      )}
+
+      {/* MIRAGE 1-Tap Quick-Bluff Chips (ONLY shown when MIRAGE is active) */}
+      {quickBluffChips && quickBluffChips.length > 0 && (
+        <div
+          data-testid="mirage-quick-bluff-bar"
+          className="shrink-0 px-2.5 py-1.5 border-t border-[#EFE9E1] bg-[#FFFDF9]/95 flex items-center gap-1.5 overflow-x-auto no-scrollbar touch-manipulation"
+        >
+          {quickBluffChips.map((chip, idx) => (
+            <button
+              key={chip}
+              type="button"
+              data-testid={`mirage-bluff-chip-${idx}`}
+              disabled={sending}
+              onClick={() => {
+                if (sending) return;
+                void onSendMessage(chip);
+              }}
+              className="shrink-0 min-h-[30px] px-2.5 py-1 rounded-full bg-[#FAF7F2] hover:bg-[#FFE8E2] active:scale-95 border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] whitespace-nowrap transition-all cursor-pointer touch-manipulation select-none"
+            >
+              {chip}
+            </button>
+          ))}
         </div>
       )}
 

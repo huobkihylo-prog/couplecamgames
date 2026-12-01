@@ -10,6 +10,7 @@ import {
   LogOut,
   Mic,
   MicOff,
+  Share2,
   Trophy,
   UserPlus,
   Users,
@@ -40,8 +41,11 @@ import { getLocalizedDiceSkinLabel, getLocalizedTokenName } from '../i18n/i18n';
 import { LiveChatPanel } from './LiveChatPanel';
 import { LocalSpeakingBars, VoiceStatusBadge } from './VoiceStatusBadge';
 import { MonopolyRulesModal } from './monopoly/MonopolyRulesModal';
+import { MirageLobbyCardSvg } from './mirage/MirageArtwork';
+import { MirageRulesModal } from './mirage/MirageRulesModal';
 import { DiceSkinSelector } from './StyledDie';
 import { ThrowablePopover } from './ThrowableArtwork';
+import { InstallAppBanner } from './InstallAppBanner';
 
 interface RoomMenuViewProps {
   roomCode: string;
@@ -60,6 +64,7 @@ interface RoomMenuViewProps {
   gameMode: ParchisiMode;
   parcheesiWins: number;
   monopolyWins: number;
+  mirageWins: number;
   micMuted: boolean;
   micStatus: MicAccessStatus;
   micHint: string | null;
@@ -81,6 +86,7 @@ interface RoomMenuViewProps {
   onSetDiceSkin: (skin: DiceSkin) => void;
   onStartParcheesi: () => void;
   onStartMonopoly: (hostToken: MonopolyTokenId, guestToken: MonopolyTokenId) => void;
+  onStartMirage: () => void;
   onToggleMic: () => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
@@ -117,6 +123,7 @@ export function RoomMenuView({
   diceCount,
   parcheesiWins,
   monopolyWins,
+  mirageWins,
   micMuted,
   micStatus,
   micHint,
@@ -133,6 +140,7 @@ export function RoomMenuView({
   onSetDiceSkin,
   onStartParcheesi,
   onStartMonopoly,
+  onStartMirage,
   onToggleMic,
   onRetryVoiceCall,
   onRequestLeaveRoom,
@@ -148,6 +156,7 @@ export function RoomMenuView({
   const [copiedCode, setCopiedCode] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [monopolyRulesOpen, setMonopolyRulesOpen] = useState(false);
+  const [mirageRulesOpen, setMirageRulesOpen] = useState(false);
   const [selectedToken, setSelectedToken] = useState<MonopolyTokenId>('hat');
   const [throwTarget, setThrowTarget] = useState<{
     seat: RoomSeatIndex;
@@ -170,9 +179,28 @@ export function RoomMenuView({
     }
   };
 
-  const handleCopyInviteLink = async () => {
+  const handleShareInviteLink = async () => {
     if (!roomCode || isAIMode) return;
-    const ok = await copyTextToClipboard(buildRoomShareUrl(roomCode));
+    const inviteUrl = buildRoomShareUrl(roomCode);
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'TitritGames',
+          text: `${t.shareInviteText} #${roomCode}`,
+          url: inviteUrl,
+        });
+        onNotify?.(t.toastInviteShared, 'success');
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') {
+          return;
+        }
+        // Fall through to clipboard copy on unsupported/denied Web Share
+      }
+    }
+
+    const ok = await copyTextToClipboard(inviteUrl);
     if (ok) {
       setCopiedLink(true);
       onNotify?.(t.toastLinkCopied, 'success');
@@ -223,7 +251,10 @@ export function RoomMenuView({
         </div>
       )}
 
-      <div className="relative z-10 max-w-6xl mx-auto px-3.5 sm:px-6 py-4 sm:py-5">
+      <div className="pwa-safe-bottom-lg relative z-10 max-w-6xl mx-auto px-3.5 sm:px-6 py-4 sm:py-5 space-y-4">
+        {/* Non-intrusive PWA Install Banner (Room Lobby ONLY — NEVER inside games) */}
+        <InstallAppBanner />
+
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
           {/* LEFT 7 COLUMNS: Room Code + 2x2 4-Player Grid + 3D Dice Skin Picker + 2 Game Cards */}
           <div className="lg:col-span-7 space-y-4">
@@ -338,15 +369,23 @@ export function RoomMenuView({
                     <button
                       type="button"
                       data-testid="room-menu-copy-link"
-                      onClick={handleCopyInviteLink}
+                      onClick={() => void handleShareInviteLink()}
                       className="min-h-[36px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#FFE8E2] hover:bg-[#FFDAD0] border border-[#FFD1C7] text-xs font-extrabold text-[#C8412F] shadow-2xs transition-colors cursor-pointer"
                     >
                       {copiedLink ? (
                         <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                      ) : typeof navigator !== 'undefined' && typeof navigator.share === 'function' ? (
+                        <Share2 className="w-3.5 h-3.5 shrink-0" />
                       ) : (
                         <Link2 className="w-3.5 h-3.5 shrink-0" />
                       )}
-                      <span>{copiedLink ? t.linkCopiedBtn : t.copyLinkBtn}</span>
+                      <span>
+                        {copiedLink
+                          ? t.linkCopiedBtn
+                          : typeof navigator !== 'undefined' && typeof navigator.share === 'function'
+                            ? t.shareInviteBtn
+                            : t.copyLinkBtn}
+                      </span>
                     </button>
                   </div>
                 </div>
@@ -783,6 +822,96 @@ export function RoomMenuView({
                   </div>
                 )}
               </section>
+
+              {/* CARD 3: MIRAGE — SPLIT-REALITY STRATEGY & BLUFFING (2–4 Players) */}
+              <section
+                data-testid="room-menu-mirage-card"
+                className="md:col-span-2 tactile-card rounded-3xl p-4 sm:p-5 flex flex-col sm:flex-row items-stretch gap-4 overflow-hidden"
+              >
+                {/* Left Custom Isometric 3D Pastel Preview */}
+                <div className="sm:w-52 shrink-0 rounded-2xl border border-[#EAE4DC] bg-[#FFFDF9] overflow-hidden shadow-2xs flex items-center justify-center">
+                  <MirageLobbyCardSvg className="w-full h-32 sm:h-full object-cover" />
+                </div>
+
+                {/* Right Info, 2-4 Players Badge, Rules & Coral Play CTA */}
+                <div className="flex-1 min-w-0 flex flex-col justify-between gap-3">
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-[#FF6B57]">
+                        <Crown className="w-3 h-3 shrink-0" />
+                        <span>{t.roomMenuMirageBadge}</span>
+                      </span>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span
+                          data-testid="room-menu-mirage-players-badge"
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FAF7F2] border border-[#EAE4DC] text-[11px] font-extrabold text-[#1F242D]"
+                        >
+                          <Users className="w-3 h-3 text-[#FF6B57] shrink-0" />
+                          <span>{t.roomMenuPlayersBadge}</span>
+                        </span>
+
+                        {mirageWins > 0 && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF6DC] border border-[#F3E3BE] text-[11px] font-extrabold text-[#B45309] tabular-nums">
+                            <Trophy className="w-3 h-3 shrink-0" />
+                            <span>{mirageWins}</span>
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <h2 className="text-xl font-extrabold tracking-tight text-[#1F242D] leading-tight">
+                      {t.roomMenuMirageTitle}
+                    </h2>
+                    <p className="text-xs sm:text-sm text-[#6B7280] leading-relaxed">
+                      {t.roomMenuMirageDesc}
+                    </p>
+                  </div>
+
+                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                    <button
+                      type="button"
+                      data-testid="room-menu-mirage-rules-btn"
+                      onClick={() => setMirageRulesOpen(true)}
+                      className="min-h-[46px] px-3.5 rounded-2xl bg-[#FAF7F2] hover:bg-[#FFE8E2]/60 border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer transition-colors"
+                    >
+                      <BookOpen className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
+                      <span>{t.roomMenuMonopolyRulesLink}</span>
+                    </button>
+
+                    {canControlGame ? (
+                      <button
+                        type="button"
+                        data-testid="room-menu-play-mirage"
+                        disabled={!canLaunchGame}
+                        onClick={onStartMirage}
+                        className={`flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl text-sm font-extrabold transition-all whitespace-nowrap ${
+                          canLaunchGame
+                            ? 'btn-shine tactile-btn-coral cursor-pointer'
+                            : 'bg-[#EAE4DC] text-[#6B7280] cursor-not-allowed'
+                        }`}
+                      >
+                        {canLaunchGame ? (
+                          <span>{t.roomMenuMiragePlayBtn}</span>
+                        ) : (
+                          <>
+                            <Clock className="w-4 h-4 shrink-0" />
+                            <span>{t.roomMenuPlayWaitingBtn}</span>
+                          </>
+                        )}
+                      </button>
+                    ) : (
+                      <div
+                        role="status"
+                        data-testid="room-menu-mirage-guest-waiting"
+                        className="flex-1 min-h-[46px] px-3 py-2 rounded-2xl bg-[#EFE9FB] border border-[#DDD4F7] text-[#5B21B6] flex items-center justify-center text-center text-xs font-extrabold"
+                      >
+                        <span>{t.roomMenuGuestWaitingBadge}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
             </div>
           </div>
 
@@ -822,6 +951,12 @@ export function RoomMenuView({
       <MonopolyRulesModal
         open={monopolyRulesOpen}
         onClose={() => setMonopolyRulesOpen(false)}
+      />
+
+      {/* MIRAGE 3-Step Visual Rules Modal accessible anytime from Room Menu */}
+      <MirageRulesModal
+        open={mirageRulesOpen}
+        onClose={() => setMirageRulesOpen(false)}
       />
     </main>
   );

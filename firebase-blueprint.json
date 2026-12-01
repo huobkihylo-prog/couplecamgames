@@ -28,8 +28,8 @@
         },
         "activeGame": {
           "type": ["string", "null"],
-          "enum": [null, "parcheesi", "monopoly"],
-          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi' or 'monopoly' only when Host launches that game."
+          "enum": [null, "parcheesi", "monopoly", "mirage"],
+          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', or 'mirage' only when Host launches that game."
         },
         "scores": {
           "type": "object",
@@ -52,6 +52,10 @@
         "monopolyState": {
           "type": ["object", "null"],
           "description": "Authoritative classic 2-4 player Monopoly match snapshot with monotonic stateVersion and matchId, persisted on the room document."
+        },
+        "mirageState": {
+          "type": ["object", "null"],
+          "description": "Authoritative 2-4 player MIRAGE Split-Reality 5x5 board state with monotonic stateVersion, hidden tiles, pins, and events."
         },
         "voice": {
           "type": ["object", "null"],

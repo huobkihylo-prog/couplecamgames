@@ -837,7 +837,7 @@ export function MonopolyGameView({
       {/* Ergonomic Bottom Action Bar */}
       <div
         data-testid="monopoly-bottom-bar"
-        className="shrink-0 w-full max-w-3xl mx-auto px-2.5 sm:px-4 pt-1 pb-4 flex items-center gap-2"
+        className="pwa-safe-bottom-lg shrink-0 w-full max-w-3xl mx-auto px-2.5 sm:px-4 pt-1 pb-4 flex items-center gap-2"
       >
         <button
           type="button"

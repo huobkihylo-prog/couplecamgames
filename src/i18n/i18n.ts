@@ -1,5 +1,6 @@
 import type { DiceSkin, Language, ParchisiColor } from '../types/duoplay';
 import type { MonopolyColorGroup, MonopolyTokenId } from '../game/monopolyTypes';
+import type { MirageLayerType } from '../game/mirageTypes';
 
 export interface TranslationDictionary {
   langName: string;
@@ -265,6 +266,64 @@ export interface TranslationDictionary {
   monoRailroadRent4: string;
   monoUtilityDesc1: string;
   monoUtilityDesc2: string;
+  // MIRAGE Split-Reality Board Game
+  roomMenuMirageBadge: string;
+  roomMenuMirageTitle: string;
+  roomMenuMirageDesc: string;
+  roomMenuMiragePlayBtn: string;
+  roomMenuPlayersBadge: string;
+  mirageVisionLabel: string;
+  mirageLayerTrap: string;
+  mirageLayerPortal: string;
+  mirageLayerFreeze: string;
+  mirageLayerSteal: string;
+  mirageYourTurn: string;
+  mirageExtraMove: string;
+  mirageWaitingTurn: string;
+  mirageRoundLabel: string;
+  miragePinSafeBtn: string;
+  miragePinDangerBtn: string;
+  mirageXRayBtn: string;
+  miragePinModeHint: string;
+  mirageXRayModeHint: string;
+  mirageEventCrown: string;
+  mirageEventTrap: string;
+  mirageEventTrapShielded: string;
+  mirageEventPortal: string;
+  mirageEventFreeze: string;
+  mirageEventStealCrown: string;
+  mirageEventStealCoin: string;
+  mirageEventXRayLiar: string;
+  mirageEventXRayTruth: string;
+  mirageEventXRayScan: string;
+  mirageEventFlip: string;
+  mirageWinnerTitle: string;
+  mirageWinnerSubtitle: string;
+  miragePlayAgain: string;
+  mirageRulesTitle: string;
+  mirageRulesSubtitle: string;
+  mirageRulesStep1Title: string;
+  mirageRulesStep1Body: string;
+  mirageRulesStep2Title: string;
+  mirageRulesStep2Body: string;
+  mirageRulesStep3Title: string;
+  mirageRulesStep3Body: string;
+  mirageGotItBtn: string;
+  mirageShieldBadge: string;
+  // PWA Install Banner & Shareable Invite Links
+  pwaBannerTitle: string;
+  pwaBannerSub: string;
+  pwaInstallBtn: string;
+  pwaIosPillBtn: string;
+  pwaIosGuideTitle: string;
+  pwaIosStep1: string;
+  pwaIosStep2: string;
+  pwaDismissAria: string;
+  inviteReadyBadge: string;
+  inviteReadyHint: string;
+  shareInviteBtn: string;
+  shareInviteText: string;
+  toastInviteShared: string;
   // Error Boundary & Reconnect
   errorBoundaryTitle: string;
   errorBoundarySub: string;
@@ -336,7 +395,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     errEnterNameJoin: 'Indique ton prénom avant de rejoindre.',
     errInvalidCode: 'Saisis le code complet à 4 caractères du salon.',
     roomMenuTitle: 'Salon TitritGames',
-    roomMenuSubtitle: 'Jusqu’à 4 joueurs au micro. L’hôte choisit Parcheesi ou Monopoly.',
+    roomMenuSubtitle: 'Jusqu’à 4 joueurs au micro. L’hôte choisit Parcheesi, Monopoly ou MIRAGE.',
     roomMenuWaitingPlayers: 'En attente d’un joueur…',
     roomMenuPlayersReady: 'Prêts à jouer !',
     roomMenuPlayersCountLabel: 'Joueurs',
@@ -385,7 +444,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     tapToHearPartner: 'Appuie pour activer le son vocal',
     micUnavailableHint: 'Micro indisponible sur cet appareil — tu peux toujours entendre et discuter.',
     micDeniedHint: 'Micro refusé — autorise le micro dans ton navigateur pour parler.',
-    soloWelcomeChat: 'Prêt pour une partie de Parcheesi ou de Monopoly ?',
+    soloWelcomeChat: 'Prêt pour une partie de Parcheesi, Monopoly ou MIRAGE ?',
     chatTitle: 'Chat en direct',
     chatEmpty: 'Dis bonjour ou envoie une réaction !',
     chatPlaceholder: 'Écrire un message…',
@@ -526,6 +585,62 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     monoRailroadRent4: '4 gares possédées',
     monoUtilityDesc1: '1 compagnie : 4 × la somme des dés.',
     monoUtilityDesc2: '2 compagnies : 10 × la somme des dés.',
+    roomMenuMirageBadge: 'BLUFF & RÉALITÉ DIVISÉE · 5×5',
+    roomMenuMirageTitle: 'MIRAGE',
+    roomMenuMirageDesc: 'Chacun voit un plateau différent. Bluffe, pose des repères et décroche 3 Couronnes !',
+    roomMenuMiragePlayBtn: 'Lancer MIRAGE',
+    roomMenuPlayersBadge: '2–4 Joueurs',
+    mirageVisionLabel: 'Ta vision',
+    mirageLayerTrap: 'Pièges',
+    mirageLayerPortal: 'Portails',
+    mirageLayerFreeze: 'Glace',
+    mirageLayerSteal: 'Vol',
+    mirageYourTurn: 'À toi ! Touche une case',
+    mirageExtraMove: 'Coup bonus gratuit !',
+    mirageWaitingTurn: 'Tour de',
+    mirageRoundLabel: 'Manche',
+    miragePinSafeBtn: 'Sûr',
+    miragePinDangerBtn: 'Danger',
+    mirageXRayBtn: 'Rayon X',
+    miragePinModeHint: 'Touche une case pour poser ton repère',
+    mirageXRayModeHint: 'Touche un repère ou une case voisine',
+    mirageEventCrown: 'a capturé une Couronne !',
+    mirageEventTrap: 'est tombé dans un Piège !',
+    mirageEventTrapShielded: 'a bloqué le Piège grâce au Bouclier !',
+    mirageEventPortal: 's’est téléporté via un Portail !',
+    mirageEventFreeze: 'a glissé sur une case Glace !',
+    mirageEventStealCrown: 'a volé une Couronne !',
+    mirageEventStealCoin: 'a gagné +1 Pièce de Vérité !',
+    mirageEventXRayLiar: 'Menteur démasqué ! Coup bonus !',
+    mirageEventXRayTruth: 'C’était vrai ! Bouclier gagné !',
+    mirageEventXRayScan: 'Scan Rayon X révélé !',
+    mirageEventFlip: 'Mirage Flip ! Vos visions tournent !',
+    mirageWinnerTitle: 'Victoire MIRAGE !',
+    mirageWinnerSubtitle: '3 Couronnes Dorées réunies sur le plateau !',
+    miragePlayAgain: 'Rejouer',
+    mirageRulesTitle: 'Règles de MIRAGE',
+    mirageRulesSubtitle: '3 étapes pour bluffer et décrocher 3 Couronnes Dorées.',
+    mirageRulesStep1Title: '1. Vision Divisée',
+    mirageRulesStep1Body: 'Chaque joueur ne voit qu’une partie des cases cachées (Pièges, Portails, Glace, Vol). Tous les 4 tours, les visions tournent !',
+    mirageRulesStep2Title: '2. Repères de Promesse',
+    mirageRulesStep2Body: 'Pose à tout moment un repère Sûr ou Danger sur une case — pour aider… ou tendre un piège.',
+    mirageRulesStep3Title: '3. Pièces de Vérité (Rayon X)',
+    mirageRulesStep3Body: 'Scanne un repère suspect ! Si l’adversaire mentait, il recule de 2 cases et tu gagnes un coup gratuit. S’il disait vrai, il gagne un Bouclier !',
+    mirageGotItBtn: 'C’est parti !',
+    mirageShieldBadge: 'Bouclier',
+    pwaBannerTitle: 'Installer TitritGames',
+    pwaBannerSub: 'Joue en plein écran comme une vraie application.',
+    pwaInstallBtn: 'Installer l’app',
+    pwaIosPillBtn: 'Ajouter à l’écran d’accueil',
+    pwaIosGuideTitle: 'Installer sur iPhone en 5 secondes',
+    pwaIosStep1: 'Touche le bouton Partager dans la barre Safari.',
+    pwaIosStep2: 'Choisis « Sur l’écran d’accueil ».',
+    pwaDismissAria: 'Masquer la bannière d’installation',
+    inviteReadyBadge: 'Invitation prête pour le salon',
+    inviteReadyHint: 'Saisis ton prénom (ou laisse vide) puis appuie sur Rejoindre.',
+    shareInviteBtn: 'Partager le lien',
+    shareInviteText: 'Rejoins ma partie sur TitritGames ! Code du salon :',
+    toastInviteShared: 'Invitation partagée !',
     errorBoundaryTitle: 'Oups, une erreur est survenue',
     errorBoundarySub: 'Ton salon, ton micro et le chat restent connectés.',
     reconnectingTitle: 'Reconnexion au salon en cours…',
@@ -594,7 +709,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     errEnterNameJoin: 'Enter your name before joining.',
     errInvalidCode: 'Enter the full 4-character room code.',
     roomMenuTitle: 'TitritGames Lobby',
-    roomMenuSubtitle: 'Up to 4 players on voice. The host picks Parcheesi or Monopoly.',
+    roomMenuSubtitle: 'Up to 4 players on voice. The host picks Parcheesi, Monopoly, or MIRAGE.',
     roomMenuWaitingPlayers: 'Waiting for a player…',
     roomMenuPlayersReady: 'Ready to play!',
     roomMenuPlayersCountLabel: 'Players',
@@ -643,7 +758,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     tapToHearPartner: 'Tap to enable voice audio',
     micUnavailableHint: 'Microphone unavailable on this device — you can still listen and chat.',
     micDeniedHint: 'Microphone denied — allow mic access in your browser to speak.',
-    soloWelcomeChat: 'Ready for a match of Parcheesi or Monopoly?',
+    soloWelcomeChat: 'Ready for a match of Parcheesi, Monopoly, or MIRAGE?',
     chatTitle: 'Live Chat',
     chatEmpty: 'Say hello or send a quick reaction!',
     chatPlaceholder: 'Type a message…',
@@ -784,6 +899,62 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     monoRailroadRent4: '4 railroads owned',
     monoUtilityDesc1: '1 utility owned: 4× dice roll.',
     monoUtilityDesc2: '2 utilities owned: 10× dice roll.',
+    roomMenuMirageBadge: 'SPLIT-REALITY BLUFFING · 5×5',
+    roomMenuMirageTitle: 'MIRAGE',
+    roomMenuMirageDesc: 'Every player sees different hidden tiles. Bluff, drop pins, and claim 3 Golden Crowns!',
+    roomMenuMiragePlayBtn: 'Play MIRAGE',
+    roomMenuPlayersBadge: '2–4 Players',
+    mirageVisionLabel: 'Your Vision',
+    mirageLayerTrap: 'Traps',
+    mirageLayerPortal: 'Portals',
+    mirageLayerFreeze: 'Freeze',
+    mirageLayerSteal: 'Steal',
+    mirageYourTurn: 'Your turn! Tap a tile',
+    mirageExtraMove: 'Free extra move!',
+    mirageWaitingTurn: 'Turn:',
+    mirageRoundLabel: 'Round',
+    miragePinSafeBtn: 'Safe',
+    miragePinDangerBtn: 'Danger',
+    mirageXRayBtn: 'X-Ray',
+    miragePinModeHint: 'Tap any tile to drop your Promise Pin',
+    mirageXRayModeHint: 'Tap a pinned or adjacent tile to expose it',
+    mirageEventCrown: 'claimed a Golden Crown!',
+    mirageEventTrap: 'triggered a Trap!',
+    mirageEventTrapShielded: 'blocked a Trap with Shield!',
+    mirageEventPortal: 'warped through a Portal!',
+    mirageEventFreeze: 'slid across Freeze ice!',
+    mirageEventStealCrown: 'stole a Golden Crown!',
+    mirageEventStealCoin: 'gained +1 Truth Coin!',
+    mirageEventXRayLiar: 'Caught lying! Free extra move!',
+    mirageEventXRayTruth: 'Told the truth! Shield granted!',
+    mirageEventXRayScan: 'X-Ray exposed tile!',
+    mirageEventFlip: 'Mirage Flip! Vision lenses shifted!',
+    mirageWinnerTitle: 'MIRAGE Victory!',
+    mirageWinnerSubtitle: 'Collected 3 Golden Crowns across Split-Reality!',
+    miragePlayAgain: 'Play Again',
+    mirageRulesTitle: 'How to Play MIRAGE',
+    mirageRulesSubtitle: '3 quick steps to bluff your way to 3 Golden Crowns.',
+    mirageRulesStep1Title: '1. Split Vision',
+    mirageRulesStep1Body: 'Every player sees only their own hidden tile layer (Traps, Portals, Freeze, or Steal). Every 4 rounds, a Mirage Flip rotates everyone’s vision!',
+    mirageRulesStep2Title: '2. Promise Pins',
+    mirageRulesStep2Body: 'Drop a Safe or Danger pin on any tile at any time — guide your friends or set a clever bluff.',
+    mirageRulesStep3Title: '3. Truth Coins (X-Ray)',
+    mirageRulesStep3Body: 'Scan a suspicious pin! Catch a liar to bounce them back 2 tiles and earn a free extra move. Challenge an honest pin and they earn a Shield!',
+    mirageGotItBtn: 'Let’s Play!',
+    mirageShieldBadge: 'Shield',
+    pwaBannerTitle: 'Install TitritGames',
+    pwaBannerSub: 'Play full-screen like a native mobile game.',
+    pwaInstallBtn: 'Install App',
+    pwaIosPillBtn: 'Add to Home Screen',
+    pwaIosGuideTitle: 'Install on iPhone in 5 seconds',
+    pwaIosStep1: 'Tap the Share button in the Safari toolbar.',
+    pwaIosStep2: 'Tap “Add to Home Screen”.',
+    pwaDismissAria: 'Dismiss install banner',
+    inviteReadyBadge: 'Invite link ready for room',
+    inviteReadyHint: 'Enter your name (or leave blank) and tap Join.',
+    shareInviteBtn: 'Share Invite',
+    shareInviteText: 'Join my TitritGames room! Room code:',
+    toastInviteShared: 'Invite shared!',
     errorBoundaryTitle: 'Oops, something went wrong',
     errorBoundarySub: 'Your room, voice call, and chat remain connected.',
     reconnectingTitle: 'Reconnecting to your room…',
@@ -852,7 +1023,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     errEnterNameJoin: 'أدخل اسمك قبل الانضمام.',
     errInvalidCode: 'أدخل رمز الغرفة الكامل المكون من 4 أحرف.',
     roomMenuTitle: 'غرفة اللعب',
-    roomMenuSubtitle: 'حتى 4 لاعبين بالصوت. يختار المضيف بارشيسي أو مونوبولي.',
+    roomMenuSubtitle: 'حتى 4 لاعبين بالصوت. يختار المضيف بارشيسي أو مونوبولي أو ميراج.',
     roomMenuWaitingPlayers: 'في انتظار لاعب…',
     roomMenuPlayersReady: 'جاهزون للعب!',
     roomMenuPlayersCountLabel: 'اللاعبون',
@@ -901,7 +1072,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     tapToHearPartner: 'اضغط لتشغيل الصوت',
     micUnavailableHint: 'الميكروفون غير متاح على هذا الجهاز — يمكنك الاستماع والدردشة.',
     micDeniedHint: 'تم رفض الميكروفون — اسمح بالوصول في المتصفح للتحدث.',
-    soloWelcomeChat: 'هل أنت مستعد لمباراة بارشيسي أو مونوبولي؟',
+    soloWelcomeChat: 'هل أنت مستعد لمباراة بارشيسي أو مونوبولي أو ميراج؟',
     chatTitle: 'الدردشة المباشرة',
     chatEmpty: 'قل مرحباً أو أرسل تفاعلاً سريعاً!',
     chatPlaceholder: 'اكتب رسالة…',
@@ -1042,6 +1213,62 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     monoRailroadRent4: '4 محطات',
     monoUtilityDesc1: 'شركة واحدة: 4 × مجموع النرد.',
     monoUtilityDesc2: 'شركتان: 10 × مجموع النرد.',
+    roomMenuMirageBadge: 'خداع ورؤية منقسمة · 5×5',
+    roomMenuMirageTitle: 'MIRAGE',
+    roomMenuMirageDesc: 'كل لاعب يرى طبقة مخفية مختلفة. اخدع خصومك، ضع علاماتك واجمع 3 تيجان ذهبية!',
+    roomMenuMiragePlayBtn: 'ابدأ MIRAGE',
+    roomMenuPlayersBadge: '2–4 لاعبين',
+    mirageVisionLabel: 'رؤيتك',
+    mirageLayerTrap: 'الفخاخ',
+    mirageLayerPortal: 'البوابات',
+    mirageLayerFreeze: 'الجليد',
+    mirageLayerSteal: 'السرقة',
+    mirageYourTurn: 'دورك! اضغط على خانة',
+    mirageExtraMove: 'حركة إضافية مجانية!',
+    mirageWaitingTurn: 'دور',
+    mirageRoundLabel: 'الجولة',
+    miragePinSafeBtn: 'آمن',
+    miragePinDangerBtn: 'خطر',
+    mirageXRayBtn: 'أشعة X',
+    miragePinModeHint: 'اضغط على أي خانة لوضع علامتك',
+    mirageXRayModeHint: 'اضغط على خانة بها علامة أو مجاورة لك',
+    mirageEventCrown: 'حصل على تاج ذهبي!',
+    mirageEventTrap: 'وقع في فخ!',
+    mirageEventTrapShielded: 'صدّ الفخ بالدرع الواقي!',
+    mirageEventPortal: 'انتقل عبر بوابة ذهبية!',
+    mirageEventFreeze: 'انزلق على خانة الجليد!',
+    mirageEventStealCrown: 'سرق تاجاً ذهبياً!',
+    mirageEventStealCoin: 'حصل على عملة حقيقة إضافية!',
+    mirageEventXRayLiar: 'تم كشف الكذب! حركة إضافية!',
+    mirageEventXRayTruth: 'كان صادقاً! حصل على درع!',
+    mirageEventXRayScan: 'تم فحص الخانة بالأشعة!',
+    mirageEventFlip: 'انقلاب ميراج! تبدلت الرؤية!',
+    mirageWinnerTitle: 'فوز في MIRAGE!',
+    mirageWinnerSubtitle: 'جمع 3 تيجان ذهبية بذكاء وخداع!',
+    miragePlayAgain: 'العب مجدداً',
+    mirageRulesTitle: 'قواعد لعبة MIRAGE',
+    mirageRulesSubtitle: '3 خطوات سريعة للفوز بـ 3 تيجان ذهبية.',
+    mirageRulesStep1Title: '1. الرؤية المنقسمة',
+    mirageRulesStep1Body: 'كل لاعب يرى طبقة واحدة فقط من الخانات المخفية (فخاخ، بوابات، جليد، أو سرقة). كل 4 جولات تنقلب الرؤية بين الجميع!',
+    mirageRulesStep2Title: '2. علامات الوعد',
+    mirageRulesStep2Body: 'ضع علامة آمن أو خطر على أي خانة في أي وقت لتساعد الآخرين أو تخدعهم بذكاء.',
+    mirageRulesStep3Title: '3. عملات الحقيقة (أشعة X)',
+    mirageRulesStep3Body: 'افحص أي علامة مشكوك فيها! إذا كذب الخصم يتراجع خطوتين وتكسب حركة مجانية، وإذا صدق يحصل على درع يحميه!',
+    mirageGotItBtn: 'هيا نلعب!',
+    mirageShieldBadge: 'درع',
+    pwaBannerTitle: 'تثبيت TitritGames',
+    pwaBannerSub: 'العب بملء الشاشة تماماً مثل تطبيق أصلي.',
+    pwaInstallBtn: 'تثبيت التطبيق',
+    pwaIosPillBtn: 'إضافة إلى الشاشة الرئيسية',
+    pwaIosGuideTitle: 'ثبّت التطبيق على آيفون في 5 ثوانٍ',
+    pwaIosStep1: 'اضغط على زر المشاركة في شريط سفاري.',
+    pwaIosStep2: 'اختر «إضافة إلى الشاشة الرئيسية».',
+    pwaDismissAria: 'إخفاء شريط التثبيت',
+    inviteReadyBadge: 'دعوة جاهزة للغرفة',
+    inviteReadyHint: 'أدخل اسمك (أو اتركه فارغاً) ثم اضغط انضمام.',
+    shareInviteBtn: 'مشاركة الرابط',
+    shareInviteText: 'انضم إلى غرفتي في TitritGames! رمز الغرفة:',
+    toastInviteShared: 'تمت مشاركة الدعوة!',
     errorBoundaryTitle: 'عذراً، حدث خطأ غير متوقع',
     errorBoundarySub: 'تبقى غرفتك والمكالمة الصوتية والدردشة متصلة.',
     reconnectingTitle: 'جارٍ إعادة الاتصال بالغرفة…',
@@ -1139,4 +1366,72 @@ export function getSoloAiReplies(lang: Language): readonly string[] {
   }
   return ['Nice move! 🎲', 'Your turn!', 'Close match on the board!', 'Great roll!'];
 }
+
+export function getLocalizedMirageLayerName(layer: MirageLayerType, lang: Language): string {
+  const dict = TRANSLATIONS[lang];
+  switch (layer) {
+    case 'trap':
+      return dict.mirageLayerTrap;
+    case 'portal':
+      return dict.mirageLayerPortal;
+    case 'freeze':
+      return dict.mirageLayerFreeze;
+    case 'steal':
+      return dict.mirageLayerSteal;
+  }
+}
+
+export function getMirageQuickBluffChips(lang: Language): readonly string[] {
+  if (lang === 'fr') {
+    return [
+      'Fais-moi confiance 😇',
+      'Piège devant ! ⚠️',
+      'On échange ? 🤝',
+      'Tu bluffes ! 🤨',
+      'Bien essayé 😈',
+    ];
+  }
+  if (lang === 'ar') {
+    return [
+      'ثق بي 😇',
+      'فخ أمامك! ⚠️',
+      'نتبادل المعلومات؟ 🤝',
+      'أنت تخدعني! 🤨',
+      'محاولة جيدة 😈',
+    ];
+  }
+  return [
+    'Trust me 😇',
+    'Trap ahead! ⚠️',
+    'Trade info? 🤝',
+    "You're bluffing! 🤨",
+    'Nice try 😈',
+  ];
+}
+
+export function getMirageAiBluffLines(lang: Language): readonly string[] {
+  if (lang === 'fr') {
+    return [
+      'Promis, cette case est sûre 😇',
+      'Attention, je vois un piège par là ⚠️',
+      'Tu me fais confiance ou tu scannes ? 🤨',
+      'Intéressant… je pose mon repère ici 😈',
+    ];
+  }
+  if (lang === 'ar') {
+    return [
+      'أعدك أن هذه الخانة آمنة 😇',
+      'احذر، أرى فخاً في ذلك الاتجاه ⚠️',
+      'هل تثق بي أم ستفحص بالأشعة؟ 🤨',
+      'مثير للاهتمام… سأضع علامتي هنا 😈',
+    ];
+  }
+  return [
+    'Trust me, that tile is totally safe 😇',
+    'Careful, I see trouble over there ⚠️',
+    'Gonna trust my pin or scan it? 🤨',
+    'Interesting… dropping my mark here 😈',
+  ];
+}
+
 

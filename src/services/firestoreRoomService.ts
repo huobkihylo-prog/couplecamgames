@@ -27,6 +27,7 @@ import {
 } from '../types/duoplay';
 import { parseLatestReaction } from '../utils/reactionsLogic';
 import type { MonopolyState } from '../game/monopolyTypes';
+import type { MirageState } from '../game/mirageTypes';
 import {
   db,
   ensureAnonymousAuth,
@@ -62,6 +63,7 @@ export interface FirestoreRoomDoc {
   gameMode?: ParchisiMode;
   gameState?: ParchisiState | null;
   monopolyState?: MonopolyState | null;
+  mirageState?: MirageState | null;
   latestReaction?: RoomReactionEvent | null;
   offer?: SdpPayload | null;
   answer?: SdpPayload | null;
@@ -113,6 +115,7 @@ export interface RoomStateSummary {
   gameMode: ParchisiMode;
   gameState: ParchisiState | null;
   monopolyState: MonopolyState | null;
+  mirageState: MirageState | null;
   latestReaction: RoomReactionEvent | null;
   scores: Record<string, number>;
   hostHasAudio: boolean;
@@ -477,11 +480,14 @@ export class FirestoreRoomService {
           ? 'parcheesi'
           : room.activeGame === 'monopoly'
             ? 'monopoly'
-            : null,
+            : room.activeGame === 'mirage'
+              ? 'mirage'
+              : null,
       diceCount: room.diceCount === 1 ? 1 : 2,
       gameMode: this.normalizeGameMode(room.gameMode),
       gameState: room.gameState ?? null,
       monopolyState: room.monopolyState ?? null,
+      mirageState: room.mirageState ?? null,
       latestReaction: parseLatestReaction(room.latestReaction),
       scores: room.scores ?? {},
       hostHasAudio: Boolean(room.hostHasAudio),
@@ -606,6 +612,7 @@ export class FirestoreRoomService {
         gameMode: '1v1',
         gameState: null,
         monopolyState: null,
+        mirageState: null,
         offer: null,
         answer: null,
         webrtcGen: 0,
@@ -695,7 +702,9 @@ export class FirestoreRoomService {
       this.localName = resolvedName;
 
       const nextStatus: FirestoreRoomDoc['status'] =
-        room.activeGame === 'parcheesi' || room.activeGame === 'monopoly'
+        room.activeGame === 'parcheesi' ||
+        room.activeGame === 'monopoly' ||
+        room.activeGame === 'mirage'
           ? 'playing'
           : 'connected';
       const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
@@ -829,7 +838,9 @@ export class FirestoreRoomService {
                   }
                 : {}),
               status:
-                room.activeGame === 'parcheesi' || room.activeGame === 'monopoly'
+                room.activeGame === 'parcheesi' ||
+                room.activeGame === 'monopoly' ||
+                room.activeGame === 'mirage'
                   ? 'playing'
                   : 'connected',
               updatedAt: this.adapter.serverNow(),
@@ -843,7 +854,9 @@ export class FirestoreRoomService {
           : {
               guestName: assignedSeat === 1 || !room.guestName ? cleanName : room.guestName,
               status:
-                room.activeGame === 'parcheesi' || room.activeGame === 'monopoly'
+                room.activeGame === 'parcheesi' ||
+                room.activeGame === 'monopoly' ||
+                room.activeGame === 'mirage'
                   ? 'playing'
                   : 'connected',
               guestHasAudio: assignedSeat === 1 ? hasAudio : room.guestHasAudio,
@@ -1445,7 +1458,48 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Host-only: returns both Host & Guest smoothly to the Room Menu WITHOUT closing the room or voice call.
+   * Host-only: launches MIRAGE simultaneously on all seated players via non-destructive `updateDoc`.
+   */
+  public async startMirage(initialMirageState: MirageState): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(initialMirageState);
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        activeGame: 'mirage',
+        status: 'playing',
+        mirageState: cleanState,
+      };
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      activeGame: 'mirage',
+      status: 'playing',
+      mirageState: cleanState,
+      updatedAt: this.adapter.serverNow(),
+    });
+  }
+
+  /**
+   * Host-only: persists authoritative MIRAGE `mirageState` (and optional `scores`) onto `rooms/{code}`.
+   */
+  public async updateMirageState(
+    state: MirageState,
+    scores?: Record<string, number>,
+  ): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(state);
+    const patch: Record<string, unknown> = {
+      mirageState: cleanState,
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (scores) {
+      patch.scores = scores;
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, patch);
+  }
+
+  /**
+   * Host-only: returns all players smoothly to the Room Menu WITHOUT closing the room or voice call.
    */
   public async returnToRoomMenu(): Promise<void> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
@@ -1456,6 +1510,7 @@ export class FirestoreRoomService {
         activeGame: null,
         gameState: null,
         monopolyState: null,
+        mirageState: null,
         status: hasGuest ? 'connected' : 'waiting',
       };
     }
@@ -1463,6 +1518,7 @@ export class FirestoreRoomService {
       activeGame: null,
       gameState: null,
       monopolyState: null,
+      mirageState: null,
       status: hasGuest ? 'connected' : 'waiting',
       updatedAt: this.adapter.serverNow(),
     });
@@ -1583,6 +1639,7 @@ export class FirestoreRoomService {
           activeGame: null,
           gameState: null,
           monopolyState: null,
+          mirageState: null,
           updatedAt: this.adapter.serverNow(),
         })
         .catch(() => {});

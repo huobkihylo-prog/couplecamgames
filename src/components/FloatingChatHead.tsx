@@ -43,6 +43,7 @@ interface FloatingChatHeadProps {
   reactionCooldownActive: boolean;
   reactionSfxMuted: boolean;
   onToggleReactionSfxMuted: () => void;
+  quickBluffChips?: readonly string[];
 }
 
 interface PreviewBubble {
@@ -88,6 +89,7 @@ export function FloatingChatHead({
   reactionCooldownActive,
   reactionSfxMuted,
   onToggleReactionSfxMuted,
+  quickBluffChips,
 }: FloatingChatHeadProps) {
   const { t } = useI18n();
   const [bounds, setBounds] = useState<ChatHeadBounds>(() => getViewportBounds());
@@ -350,6 +352,7 @@ export function FloatingChatHead({
             reactionSfxMuted={reactionSfxMuted}
             onToggleReactionSfxMuted={onToggleReactionSfxMuted}
             variant="floating"
+            quickBluffChips={quickBluffChips}
             onClose={onCloseChat}
           />
         </div>

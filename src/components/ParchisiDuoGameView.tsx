@@ -1011,7 +1011,7 @@ export function ParchisiDuoGameView({
       {/* 3. ERGONOMIC BOTTOM COMMAND BAR (3D DICE SKIN PILL + 3D DICE + ROLL BUTTON AT BOTTOM FOR EVERY PLAYER) */}
       <div
         data-testid="parchisi-bottom-dock"
-        className="relative z-20 w-full max-w-[680px] px-1.5 sm:px-2 pt-1 pb-3 flex items-center gap-1.5 sm:gap-2 shrink-0"
+        className="pwa-safe-bottom relative z-20 w-full max-w-[680px] px-1.5 sm:px-2 pt-1 pb-3 flex items-center gap-1.5 sm:gap-2 shrink-0"
       >
         {/* Left: Compact 3D Dice Skin Quick-Switch Pill */}
         <DiceSkinQuickPill

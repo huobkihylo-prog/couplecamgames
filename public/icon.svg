@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="tg-tile-bg" x1="48" y1="32" x2="464" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFDF9" />
+      <stop offset="56%" stop-color="#FAF0DE" />
+      <stop offset="100%" stop-color="#F2D48E" />
+    </linearGradient>
+    <linearGradient id="tg-gold-rim" x1="40" y1="32" x2="472" y2="480" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFF4B8" />
+      <stop offset="48%" stop-color="#E8B931" />
+      <stop offset="100%" stop-color="#B6800D" />
+    </linearGradient>
+    <linearGradient id="tg-coral-t" x1="256" y1="146" x2="256" y2="394" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF9180" />
+      <stop offset="52%" stop-color="#FF6B57" />
+      <stop offset="100%" stop-color="#D64331" />
+    </linearGradient>
+    <linearGradient id="tg-gloss" x1="256" y1="54" x2="256" y2="232" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.78" />
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.04" />
+    </linearGradient>
+  </defs>
+
+  <!-- Sculpted 3D Gold Base Extrusion -->
+  <rect x="28" y="52" width="456" height="440" rx="120" fill="#B8820E" />
+  <rect x="28" y="42" width="456" height="440" rx="120" fill="#D59D1D" />
+
+  <!-- Main Glossy Cream Tile with Gold Bevel Border -->
+  <rect
+    x="28"
+    y="24"
+    width="456"
+    height="440"
+    rx="116"
+    fill="url(#tg-tile-bg)"
+    stroke="url(#tg-gold-rim)"
+    stroke-width="20"
+  />
+
+  <!-- Soft Inner Specular Highlight -->
+  <rect x="58" y="50" width="396" height="172" rx="84" fill="url(#tg-gloss)" />
+
+  <!-- Subtle Inner Warm Cream Ring -->
+  <rect
+    x="52"
+    y="48"
+    width="408"
+    height="392"
+    rx="96"
+    stroke="#FFFFFF"
+    stroke-opacity="0.62"
+    stroke-width="4"
+  />
+
+  <!-- 3D Extruded Coral T Drop Shadow -->
+  <path
+    d="M140 162H372C382 162 390 170 390 180V214C390 224 382 232 372 232H300V378C300 388 292 396 282 396H230C220 396 212 388 212 378V232H140C130 232 122 224 122 214V180C122 170 130 162 140 162Z"
+    fill="#A93222"
+    transform="translate(8 20)"
+  />
+
+  <!-- Sculpted 3D Coral T Monogram -->
+  <path
+    d="M140 162H372C382 162 390 170 390 180V214C390 224 382 232 372 232H300V378C300 388 292 396 282 396H230C220 396 212 388 212 378V232H140C130 232 122 224 122 214V180C122 170 130 162 140 162Z"
+    fill="url(#tg-coral-t)"
+    stroke="#FFFDF9"
+    stroke-width="11"
+    stroke-linejoin="round"
+  />
+
+  <!-- Glossy Highlight Strip on Top Bar of T -->
+  <rect x="148" y="176" width="216" height="18" rx="9" fill="#FFFFFF" fill-opacity="0.34" />
+
+  <!-- Subtle Warm Gold Die Pip Accent (Bottom Left) -->
+  <circle cx="122" cy="364" r="16" fill="url(#tg-gold-rim)" stroke="#FFFDF9" stroke-width="5" />
+  <circle cx="117" cy="359" r="4.5" fill="#FFFFFF" fill-opacity="0.75" />
+
+  <!-- Golden 4-Point Sparkle Accent (Top Right) -->
+  <circle cx="394" cy="112" r="26" fill="url(#tg-gold-rim)" />
+  <path
+    d="M394 72L402.5 103.5L434 112L402.5 120.5L394 152L385.5 120.5L354 112L385.5 103.5L394 72Z"
+    fill="#FFFDF9"
+  />
+</svg>
