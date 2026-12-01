@@ -18,16 +18,15 @@ export const MIRAGE_CROWNS_TO_WIN = 3;
 export const MIRAGE_STARTING_COINS = 2;
 export const MIRAGE_FLIP_EVERY_ROUNDS = 4;
 
-export const MIRAGE_ALL_LAYERS: readonly MirageLayerType[] = ['trap', 'portal', 'freeze', 'steal'];
+/** Simplified 2-layer Split-Reality system: Coral Traps & Gold Treasures */
+export const MIRAGE_ALL_LAYERS: readonly MirageLayerType[] = ['trap', 'treasure'];
 
 /** Starting corners for up to 4 players: TL, BR, TR, BL */
 export const MIRAGE_CORNER_TILES: readonly number[] = [0, 24, 4, 20];
 
 const HIDDEN_LAYER_COUNTS: Record<MirageLayerType, number> = {
-  trap: 3,
-  portal: 2,
-  freeze: 2,
-  steal: 2,
+  trap: 4,
+  treasure: 4,
 };
 
 function nextRng(seed: number): { value: number; seed: number } {
@@ -65,40 +64,32 @@ export function getAdjacentTiles(index: number): number[] {
 }
 
 /**
- * Split-Reality Vision Filter:
- * - 2 Players: P1 sees trap + freeze, P2 sees portal + steal (swaps on every 4-round Mirage Flip)
- * - 3 Players: 1 primary layer + 1 rotating bonus layer each round (shifts on Mirage Flip)
- * - 4 Players: 1 exclusive layer per player (rotates on every 4-round Mirage Flip)
+ * Simple Split-Vision Assignment:
+ * - 2 Players: Player 1 sees Coral Traps; Player 2 sees Gold Treasures.
+ * - 3–4 Players: Half see Coral Traps (even order indices), half see Gold Treasures (odd order indices).
+ * - Every 4 full rounds (Mirage Flip), visionOffset toggles (0 <-> 1) and swaps everyone's vision!
  */
-export function getPlayerVisionLayers(
-  playerCount: number,
+export function getPlayerVisionLayer(
   playerOrderIndex: number,
-  round: number,
+  visionOffset: number,
+): MirageLayerType {
+  const safeIdx = Math.max(0, playerOrderIndex);
+  const safeOffset = ((visionOffset % 2) + 2) % 2;
+  return (safeIdx + safeOffset) % 2 === 0 ? 'trap' : 'treasure';
+}
+
+export function getPlayerVisionLayers(
+  _playerCount: number,
+  playerOrderIndex: number,
+  _round: number,
   visionOffset: number,
 ): MirageLayerType[] {
-  const safeIdx = Math.max(0, playerOrderIndex);
-  const safeOffset = ((visionOffset % 4) + 4) % 4;
-  const safeRound = Math.max(1, round);
-
-  if (playerCount <= 2) {
-    const pairIndex = (safeIdx + safeOffset) % 2;
-    return pairIndex === 0 ? ['trap', 'freeze'] : ['portal', 'steal'];
-  }
-
-  if (playerCount === 3) {
-    const primaryIdx = (safeIdx + safeOffset) % 4;
-    const bonusStep = 1 + ((safeRound - 1) % 3); // always 1, 2, or 3 -> distinct from primary
-    const bonusIdx = (primaryIdx + bonusStep) % 4;
-    return [MIRAGE_ALL_LAYERS[primaryIdx], MIRAGE_ALL_LAYERS[bonusIdx]];
-  }
-
-  // 4 players: 1 exclusive layer per player
-  return [MIRAGE_ALL_LAYERS[(safeIdx + safeOffset) % 4]];
+  return [getPlayerVisionLayer(playerOrderIndex, visionOffset)];
 }
 
 /**
  * Returns the tile type visible to a specific player (client-side privacy filter).
- * Hidden layers outside this player's active vision appear as `'empty'` unless currently revealed.
+ * Hidden tiles outside this player's active vision appear as `'empty'` unless temporarily revealed.
  */
 export function getVisibleTileForPlayer(
   state: MirageState,
@@ -106,16 +97,12 @@ export function getVisibleTileForPlayer(
   tileIndex: number,
   activeRevealTile: number | null = null,
 ): MirageTileType {
-  const actual = state.tiles[tileIndex] ?? 'empty';
+  const raw = state.tiles[tileIndex] ?? 'empty';
+  const actual: MirageTileType = raw === 'trap' || raw === 'treasure' ? raw : 'empty';
   if (actual === 'empty') return 'empty';
   if (activeRevealTile === tileIndex) return actual;
-  const vision = getPlayerVisionLayers(
-    state.players.length,
-    playerOrderIndex,
-    state.round,
-    state.visionOffset,
-  );
-  return vision.includes(actual) ? actual : 'empty';
+  const vision = getPlayerVisionLayer(playerOrderIndex, state.visionOffset);
+  return vision === actual ? actual : 'empty';
 }
 
 function shuffleWithSeed<T>(items: T[], initialSeed: number): { shuffled: T[]; seed: number } {
@@ -153,7 +140,7 @@ function spawnNextCrownTile(
   const starts = getProtectedStartTiles(players);
 
   // Tier 1: empty, unoccupied, non-corner, not previous crown
-  let candidates: number[] = [];
+  const candidates: number[] = [];
   for (let i = 0; i < MIRAGE_TILE_COUNT; i += 1) {
     if (i !== previousCrownTile && tiles[i] === 'empty' && !occupied.has(i) && !starts.has(i)) {
       candidates.push(i);
@@ -215,50 +202,7 @@ function relocateHiddenTile(
   return { tiles: nextTiles, seed: picked.seed };
 }
 
-function findPortalDestination(
-  tiles: readonly MirageTileType[],
-  fromIndex: number,
-  crownTile: number,
-  players: readonly MiragePlayerState[],
-  initialSeed: number,
-): { tile: number; seed: number } {
-  const currentDist = manhattanDistance(fromIndex, crownTile);
-  const occupied = new Set(players.map((p) => p.position));
-
-  // Prefer unoccupied empty tiles strictly closer to the crown (not the crown itself unless nothing else)
-  const strictlyCloser: number[] = [];
-  for (let i = 0; i < MIRAGE_TILE_COUNT; i += 1) {
-    if (i === fromIndex || i === crownTile) continue;
-    if (tiles[i] === 'empty' && !occupied.has(i) && manhattanDistance(i, crownTile) < currentDist) {
-      strictlyCloser.push(i);
-    }
-  }
-
-  if (strictlyCloser.length > 0) {
-    // Pick among the closest safe tiles (distance <= minDist + 1)
-    let minDist = Infinity;
-    for (const t of strictlyCloser) {
-      const d = manhattanDistance(t, crownTile);
-      if (d < minDist) minDist = d;
-    }
-    const best = strictlyCloser.filter((t) => manhattanDistance(t, crownTile) === minDist);
-    const picked = pickRandomTile(best, initialSeed);
-    return { tile: picked.tile ?? best[0], seed: picked.seed };
-  }
-
-  // Fallback: any safe empty tile adjacent to crown (even if already adjacent)
-  const nearCrown = getAdjacentTiles(crownTile).filter(
-    (i) => i !== fromIndex && tiles[i] === 'empty',
-  );
-  if (nearCrown.length > 0) {
-    const picked = pickRandomTile(nearCrown, initialSeed);
-    return { tile: picked.tile ?? nearCrown[0], seed: picked.seed };
-  }
-
-  return { tile: fromIndex, seed: initialSeed };
-}
-
-/** Moves a pawn up to `steps` orthogonal tiles closer to `targetTile`. */
+/** Moves a figurine up to `steps` orthogonal tiles closer to `targetIndex`. */
 export function stepTowardTile(fromIndex: number, targetIndex: number, steps: number): number {
   let current = fromIndex;
   for (let s = 0; s < steps; s += 1) {
@@ -301,7 +245,7 @@ export function createInitialMirageState(
     };
   });
 
-  const crownTile = 12; // Center of the 5x5 board
+  const crownTile = 12; // Center of the 5x5 floating island
   const protectedTiles = new Set<number>([crownTile, ...players.map((p) => p.startTile)]);
 
   const openIndices: number[] = [];
@@ -337,6 +281,7 @@ export function createInitialMirageState(
     players,
     currentTurnIndex: 0,
     extraMovePending: false,
+    bonusMovesQueued: 0,
     xrayUsedThisTurn: false,
     pins: [],
     lastReveal: null,
@@ -368,7 +313,7 @@ export function getLegalMoveTiles(state: MirageState, actorSeat: RoomSeatIndex):
 
 /**
  * Valid X-Ray targets on your turn (when truthCoins > 0 and not yet used this turn):
- * any tile with an opponent's Promise Pin OR any tile orthogonally adjacent to your pawn.
+ * any tile on the 5x5 island can be scanned cleanly!
  */
 export function getValidXRayTiles(state: MirageState, actorSeat: RoomSeatIndex): number[] {
   if (state.phase !== 'PLAYING') return [];
@@ -376,22 +321,24 @@ export function getValidXRayTiles(state: MirageState, actorSeat: RoomSeatIndex):
   if (!current || current.seat !== actorSeat) return [];
   if (current.truthCoins <= 0 || state.xrayUsedThisTurn) return [];
 
-  const set = new Set<number>(getAdjacentTiles(current.position));
-  for (const pin of state.pins) {
-    if (pin.seat !== actorSeat) {
-      set.add(pin.tileIndex);
-    }
+  const all: number[] = [];
+  for (let i = 0; i < MIRAGE_TILE_COUNT; i += 1) {
+    all.push(i);
   }
-  return Array.from(set);
+  return all;
 }
 
-/** Checks if a Promise Pin is considered a lie given the true underlying tile. */
+/**
+ * Checks if a Promise Pin is considered a bluff given the true underlying tile:
+ * - Marking a Trap as `✓ Safe` = LIE
+ * - Marking a Safe (empty) or Gold Treasure tile as `✕ Danger` = LIE
+ */
 export function isPinALie(pinKind: MiragePinKind, actualTile: MirageTileType): boolean {
   if (pinKind === 'safe') {
     return actualTile === 'trap';
   }
   // pinKind === 'danger'
-  return actualTile === 'empty' || actualTile === 'portal';
+  return actualTile === 'empty' || actualTile === 'treasure';
 }
 
 /**
@@ -411,7 +358,6 @@ export function applyMiragePin(
   const existing = state.pins.find((p) => p.seat === actorSeat);
   const others = state.pins.filter((p) => p.seat !== actorSeat);
 
-  // Tapping the exact same tile with the exact same pin kind removes the pin cleanly
   let nextPins: MiragePin[];
   if (existing && existing.tileIndex === tileIndex && existing.kind === kind) {
     nextPins = others;
@@ -458,9 +404,9 @@ export function applyMirageClearPin(
 
 /**
  * Golden Truth Coin — X-Ray Expose:
- * - Caught Lying: liar bounces back 2 tiles toward start, liar's pin shatters, challenger earns free extra move!
- * - Told the Truth: challenger spends 1 Truth Coin, honest player gets 1-turn Pastel Shield (`🛡️`).
- * - Unpinned adjacent tile: challenger spends 1 Truth Coin to expose true tile to all players.
+ * - Bluff Caught: liar bounces back 2 tiles toward start, liar's pin shatters, challenger earns a free bonus move!
+ * - Honest Pin: challenger spends 1 Truth Coin, honest player gets a 1-turn Pastel Shield (`🛡️`).
+ * - Unpinned tile: challenger spends 1 Truth Coin to reveal true tile to everyone.
  */
 export function applyMirageXRay(
   state: MirageState,
@@ -473,11 +419,14 @@ export function applyMirageXRay(
   if (!validTargets.includes(tileIndex)) return state;
 
   const challengerIdx = state.currentTurnIndex;
-  const actualTile = state.tiles[tileIndex] ?? 'empty';
-  const opponentPin = state.pins.find((p) => p.tileIndex === tileIndex && p.seat !== challengerSeat) ?? null;
+  const rawTile = state.tiles[tileIndex] ?? 'empty';
+  const actualTile: MirageTileType = rawTile === 'trap' || rawTile === 'treasure' ? rawTile : 'empty';
+  const opponentPin =
+    state.pins.find((p) => p.tileIndex === tileIndex && p.seat !== challengerSeat) ?? null;
 
   const nextPlayers = state.players.map((p) => ({ ...p }));
   let nextPins = [...state.pins];
+  let nextBonusMovesQueued = state.bonusMovesQueued ?? 0;
   let extraMovePending = state.extraMovePending;
   let verdict: MirageXRayVerdict = 'scanned';
   let eventKind: MirageEventKind = 'xray_scan';
@@ -500,7 +449,8 @@ export function applyMirageXRay(
       }
       // Shatter the liar's pin
       nextPins = nextPins.filter((p) => p.seat !== opponentPin.seat);
-      // Challenger earns a free extra move (and keeps their Truth Coin!)
+      // Challenger keeps their Truth Coin and earns a free bonus move!
+      nextBonusMovesQueued += 1;
       extraMovePending = true;
     } else {
       verdict = 'told_truth';
@@ -511,7 +461,7 @@ export function applyMirageXRay(
       }
     }
   } else {
-    // Plain scan of an adjacent unpinned tile costs 1 Truth Coin
+    // Plain scan of an unpinned tile costs 1 Truth Coin
     nextPlayers[challengerIdx].truthCoins = Math.max(0, nextPlayers[challengerIdx].truthCoins - 1);
   }
 
@@ -523,6 +473,7 @@ export function applyMirageXRay(
     players: nextPlayers,
     pins: nextPins,
     extraMovePending,
+    bonusMovesQueued: nextBonusMovesQueued,
     xrayUsedThisTurn: true,
     lastXRay: {
       seq: nextXRaySeq,
@@ -545,9 +496,9 @@ export function applyMirageXRay(
 }
 
 /**
- * Applies a legal orthogonal step for the active player, resolves Crown collection,
- * hidden layer triggers (`trap` / `portal` / `freeze` / `steal`), tile relocation,
- * extra moves, round increment, and 4-round Mirage Flip.
+ * Applies a legal orthogonal move for the active player, resolving Crown collection,
+ * the 2 hidden tile effects (`trap` bounce vs `treasure` instant free bonus move),
+ * tile relocation, round counter, and 4-round Mirage Flip.
  */
 export function applyMirageMove(
   state: MirageState,
@@ -562,11 +513,6 @@ export function applyMirageMove(
   const actorIdx = state.currentTurnIndex;
   const nextPlayers = state.players.map((p) => ({ ...p }));
   const actor = nextPlayers[actorIdx];
-  const fromTile = actor.position;
-  const fromRC = tileToRowCol(fromTile);
-  const toRC = tileToRowCol(targetIndex);
-  const dr = toRC.row - fromRC.row;
-  const dc = toRC.col - fromRC.col;
 
   actor.position = targetIndex;
 
@@ -576,27 +522,28 @@ export function applyMirageMove(
   let nextPins = [...state.pins];
   let lastReveal = state.lastReveal;
   let eventKind: MirageEventKind = 'move';
-  let eventTargetSeat: RoomSeatIndex | null = null;
+  const eventTargetSeat: RoomSeatIndex | null = null;
   let eventTileIndex: number | null = targetIndex;
+  let bonusMovesQueued = state.bonusMovesQueued ?? 0;
 
-  const tryCollectCrown = (atTile: number): boolean => {
-    if (atTile !== nextCrownTile) return false;
+  // 1. Check Crown on direct landing
+  if (targetIndex === nextCrownTile) {
     actor.crowns += 1;
     eventKind = 'crown';
-    eventTileIndex = atTile;
+    eventTileIndex = targetIndex;
     if (actor.crowns < MIRAGE_CROWNS_TO_WIN) {
       const spawned = spawnNextCrownTile(nextTiles, nextPlayers, nextCrownTile, nextSeed);
       nextCrownTile = spawned.tile;
       nextSeed = spawned.seed;
     }
-    return true;
-  };
+  }
 
-  // 1. Check Crown on direct landing
-  const directCrown = tryCollectCrown(targetIndex);
+  // 2. Check hidden tile layer (trap or treasure) if game hasn't ended yet
+  const rawLanded = nextTiles[targetIndex];
+  const landedLayer: MirageTileType =
+    rawLanded === 'trap' || rawLanded === 'treasure' ? rawLanded : 'empty';
+  let bouncedByTrap = false;
 
-  // 2. Check hidden tile layer (only if game hasn't ended yet)
-  const landedLayer = nextTiles[targetIndex];
   if (actor.crowns < MIRAGE_CROWNS_TO_WIN && landedLayer !== 'empty') {
     const revealSeq = (state.lastReveal?.seq ?? 0) + 1;
     lastReveal = {
@@ -607,7 +554,7 @@ export function applyMirageMove(
       timestamp: nowMs,
     };
 
-    // Clear any stale pins sitting on a revealed & relocated tile
+    // Clear stale pins sitting on a revealed & relocated tile
     nextPins = nextPins.filter((p) => p.tileIndex !== targetIndex);
 
     if (landedLayer === 'trap') {
@@ -617,66 +564,33 @@ export function applyMirageMove(
       } else {
         actor.position = actor.startTile;
         eventKind = 'trap';
+        bouncedByTrap = true;
+        bonusMovesQueued = 0;
       }
-      const reloc = relocateHiddenTile(nextTiles, targetIndex, 'trap', nextCrownTile, nextPlayers, nextSeed);
+      const reloc = relocateHiddenTile(
+        nextTiles,
+        targetIndex,
+        'trap',
+        nextCrownTile,
+        nextPlayers,
+        nextSeed,
+      );
       nextTiles = reloc.tiles;
       nextSeed = reloc.seed;
-    } else if (landedLayer === 'portal') {
-      const dest = findPortalDestination(nextTiles, targetIndex, nextCrownTile, nextPlayers, nextSeed);
-      nextSeed = dest.seed;
-      actor.position = dest.tile;
-      eventKind = 'portal';
-      eventTileIndex = dest.tile;
-      const reloc = relocateHiddenTile(nextTiles, targetIndex, 'portal', nextCrownTile, nextPlayers, nextSeed);
-      nextTiles = reloc.tiles;
-      nextSeed = reloc.seed;
-    } else if (landedLayer === 'freeze') {
-      // Slide up to 2 extra tiles in movement direction, stopping cleanly at board borders
-      let curRow = toRC.row;
-      let curCol = toRC.col;
-      let slidCrown = false;
-      for (let step = 0; step < 2; step += 1) {
-        const nr = curRow + dr;
-        const nc = curCol + dc;
-        if (nr < 0 || nr >= MIRAGE_GRID_SIZE || nc < 0 || nc >= MIRAGE_GRID_SIZE) break;
-        curRow = nr;
-        curCol = nc;
-        const slidTile = rowColToTile(curRow, curCol);
-        actor.position = slidTile;
-        if (actor.crowns < MIRAGE_CROWNS_TO_WIN && tryCollectCrown(slidTile)) {
-          slidCrown = true;
-        }
+    } else if (landedLayer === 'treasure') {
+      // Gold Treasure Boost: grants a free instant bonus move!
+      bonusMovesQueued += 1;
+      if (eventKind !== 'crown') {
+        eventKind = 'treasure';
       }
-      if (!directCrown && !slidCrown) {
-        eventKind = 'freeze';
-        eventTileIndex = actor.position;
-      }
-      const reloc = relocateHiddenTile(nextTiles, targetIndex, 'freeze', nextCrownTile, nextPlayers, nextSeed);
-      nextTiles = reloc.tiles;
-      nextSeed = reloc.seed;
-    } else if (landedLayer === 'steal') {
-      // Nearest opponent with >= 1 Crown
-      const victims = nextPlayers
-        .filter((p) => p.seat !== actorSeat && p.crowns >= 1)
-        .sort((a, b) => {
-          const da = manhattanDistance(actor.position, a.position);
-          const db = manhattanDistance(actor.position, b.position);
-          if (da !== db) return da - db;
-          if (b.crowns !== a.crowns) return b.crowns - a.crowns;
-          return a.seat - b.seat;
-        });
-
-      if (victims.length > 0) {
-        const victim = victims[0];
-        victim.crowns -= 1;
-        actor.crowns += 1;
-        eventKind = 'steal_crown';
-        eventTargetSeat = victim.seat;
-      } else {
-        actor.truthCoins += 1;
-        eventKind = 'steal_coin';
-      }
-      const reloc = relocateHiddenTile(nextTiles, targetIndex, 'steal', nextCrownTile, nextPlayers, nextSeed);
+      const reloc = relocateHiddenTile(
+        nextTiles,
+        targetIndex,
+        'treasure',
+        nextCrownTile,
+        nextPlayers,
+        nextSeed,
+      );
       nextTiles = reloc.tiles;
       nextSeed = reloc.seed;
     }
@@ -693,6 +607,7 @@ export function applyMirageMove(
       players: nextPlayers,
       pins: nextPins,
       extraMovePending: false,
+      bonusMovesQueued: 0,
       xrayUsedThisTurn: false,
       lastReveal,
       lastEvent: {
@@ -708,8 +623,8 @@ export function applyMirageMove(
     };
   }
 
-  // 4. Consume free extra move (from catching a liar) or advance turn
-  if (state.extraMovePending) {
+  // 4. Consume a queued free bonus move (from Gold Treasure or catching a liar) and stay on turn
+  if (!bouncedByTrap && bonusMovesQueued > 0) {
     return {
       ...state,
       stateVersion: state.stateVersion + 1,
@@ -717,7 +632,8 @@ export function applyMirageMove(
       crownTile: nextCrownTile,
       players: nextPlayers,
       pins: nextPins,
-      extraMovePending: false,
+      extraMovePending: true,
+      bonusMovesQueued: bonusMovesQueued - 1,
       lastReveal,
       lastEvent: {
         seq: state.lastEvent.seq + 1,
@@ -731,7 +647,7 @@ export function applyMirageMove(
     };
   }
 
-  // Advance turn & expire actor's 1-turn shield if they survived their own turn without needing it
+  // 5. Advance turn & expire actor's 1-turn shield if they survived their own turn without needing it
   if (actor.shieldTurns > 0 && landedLayer !== 'trap') {
     actor.shieldTurns = Math.max(0, actor.shieldTurns - 1);
   }
@@ -744,7 +660,7 @@ export function applyMirageMove(
   let nextVisionOffset = state.visionOffset;
   let nextMirageFlipSeq = state.mirageFlipSeq;
   if (wrappedRound && (nextRound - 1) % MIRAGE_FLIP_EVERY_ROUNDS === 0) {
-    nextVisionOffset = (state.visionOffset + 1) % 4;
+    nextVisionOffset = (state.visionOffset + 1) % 2;
     nextMirageFlipSeq = state.mirageFlipSeq + 1;
     eventKind = 'mirage_flip';
   }
@@ -760,6 +676,7 @@ export function applyMirageMove(
     players: nextPlayers,
     currentTurnIndex: nextTurnIndex,
     extraMovePending: false,
+    bonusMovesQueued: 0,
     xrayUsedThisTurn: false,
     pins: nextPins,
     lastReveal,
@@ -815,8 +732,8 @@ export interface MirageAiDecision {
 }
 
 /**
- * Smart AI decision maker using ONLY the AI player's own Split-Reality vision layer(s)
- * and public board Promise Pins (never cheats!).
+ * Smart AI decision maker using ONLY the AI player's own Split-Vision layer (Coral Traps OR Gold Treasures)
+ * and public Promise Pins (never cheats!).
  */
 export function chooseMirageAiDecision(state: MirageState, aiOrderIndex: number): MirageAiDecision | null {
   if (state.phase !== 'PLAYING') return null;
@@ -826,16 +743,10 @@ export function chooseMirageAiDecision(state: MirageState, aiOrderIndex: number)
   const legal = getAdjacentTiles(ai.position);
   if (legal.length === 0) return null;
 
-  const aiVision = getPlayerVisionLayers(
-    state.players.length,
-    aiOrderIndex,
-    state.round,
-    state.visionOffset,
-  );
-  const canSee = (layer: MirageTileType): boolean =>
-    layer !== 'empty' && aiVision.includes(layer);
+  const aiVision = getPlayerVisionLayer(aiOrderIndex, state.visionOffset);
+  const canSee = (layer: MirageTileType): boolean => layer === aiVision;
 
-  // 1. Consider X-Ray if AI sees a blatant lie on an opponent's Promise Pin!
+  // 1. Consider X-Ray if AI sees a blatant bluff on an opponent's Promise Pin
   let xrayTile: number | undefined;
   if (ai.truthCoins > 0 && !state.xrayUsedThisTurn) {
     for (const pin of state.pins) {
@@ -845,7 +756,7 @@ export function chooseMirageAiDecision(state: MirageState, aiOrderIndex: number)
         xrayTile = pin.tileIndex;
         break;
       }
-      if (pin.kind === 'danger' && canSee(actual) && actual === 'portal') {
+      if (pin.kind === 'danger' && canSee(actual) && actual === 'treasure') {
         xrayTile = pin.tileIndex;
         break;
       }
@@ -853,42 +764,30 @@ export function chooseMirageAiDecision(state: MirageState, aiOrderIndex: number)
   }
 
   // 2. Score each legal orthogonal step using only what AI can see + Crown distance
-  const anyOpponentHasCrown = state.players.some((p) => p.seat !== ai.seat && p.crowns >= 1);
   let bestTile = legal[0];
   let bestScore = -Infinity;
 
   for (const tile of legal) {
-    let score = -manhattanDistance(tile, state.crownTile) * 12;
+    let score = -manhattanDistance(tile, state.crownTile) * 14;
 
     if (tile === state.crownTile) {
-      score += 200;
+      score += 220;
     }
 
     const actual = state.tiles[tile];
     if (canSee(actual)) {
       if (actual === 'trap') {
-        score += ai.shieldTurns > 0 ? 4 : -140;
-      } else if (actual === 'portal') {
-        score += manhattanDistance(tile, state.crownTile) >= 2 ? 32 : 8;
-      } else if (actual === 'steal') {
-        score += anyOpponentHasCrown ? 85 : 18;
-      } else if (actual === 'freeze') {
-        // Check if freeze slide goes closer to crown
-        const fRC = tileToRowCol(ai.position);
-        const tRC = tileToRowCol(tile);
-        const dr = tRC.row - fRC.row;
-        const dc = tRC.col - fRC.col;
-        const endR = Math.max(0, Math.min(MIRAGE_GRID_SIZE - 1, tRC.row + dr * 2));
-        const endC = Math.max(0, Math.min(MIRAGE_GRID_SIZE - 1, tRC.col + dc * 2));
-        const endTile = rowColToTile(endR, endC);
-        score += (manhattanDistance(tile, state.crownTile) - manhattanDistance(endTile, state.crownTile)) * 11;
+        score += ai.shieldTurns > 0 ? 4 : -160;
+      } else if (actual === 'treasure') {
+        // Free instant bonus move is huge!
+        score += 36;
       }
     }
 
-    // Mild caution around opponent's Danger pin (human-like mind games!)
+    // Human-like respect / curiosity around opponent's Promise Pin when tile is hidden to AI
     const oppPin = state.pins.find((p) => p.tileIndex === tile && p.seat !== ai.seat);
     if (oppPin && !canSee(actual)) {
-      score += oppPin.kind === 'danger' ? -6 : 4;
+      score += oppPin.kind === 'danger' ? -7 : 5;
     }
 
     // Deterministic tie-break using seed + tile
@@ -901,21 +800,24 @@ export function chooseMirageAiDecision(state: MirageState, aiOrderIndex: number)
     }
   }
 
-  // 3. Occasionally drop a truthful or playful bluff Promise Pin (~40% of turns)
+  // 3. Drop believable truthful or playful bluff Promise Pins (~40% of turns)
   let optionalPin: MirageAiDecision['optionalPin'];
   const pinRoll = ((state.rngSeed + state.round * 31 + aiOrderIndex * 17) >>> 0) % 10;
   if (pinRoll < 4) {
-    // Look for a tile AI can see near an opponent or near the Crown
     const visibleSpecials: { idx: number; layer: MirageLayerType }[] = [];
     for (let i = 0; i < MIRAGE_TILE_COUNT; i += 1) {
       const t = state.tiles[i];
-      if (t !== 'empty' && aiVision.includes(t)) {
+      if (t === aiVision) {
         visibleSpecials.push({ idx: i, layer: t });
       }
     }
 
     if (visibleSpecials.length > 0) {
-      const pick = visibleSpecials[(state.round + aiOrderIndex) % visibleSpecials.length];
+      // Prefer specials close to the Crown or close to rivals so pins feel super relevant
+      visibleSpecials.sort(
+        (a, b) => manhattanDistance(a.idx, state.crownTile) - manhattanDistance(b.idx, state.crownTile),
+      );
+      const pick = visibleSpecials[(state.round + aiOrderIndex) % Math.min(3, visibleSpecials.length)];
       const doBluff = pinRoll === 0; // 1 in 4 pins is a playful bluff!
       if (pick.layer === 'trap') {
         optionalPin = {
@@ -923,17 +825,12 @@ export function chooseMirageAiDecision(state: MirageState, aiOrderIndex: number)
           kind: doBluff ? 'safe' : 'danger',
           isBluff: doBluff,
         };
-      } else if (pick.layer === 'portal') {
+      } else {
+        // treasure
         optionalPin = {
           tileIndex: pick.idx,
           kind: doBluff ? 'danger' : 'safe',
           isBluff: doBluff,
-        };
-      } else {
-        optionalPin = {
-          tileIndex: pick.idx,
-          kind: doBluff ? 'danger' : 'safe',
-          isBluff: false,
         };
       }
     }

@@ -25,7 +25,7 @@ service cloud.firestore {
     }
 
     function isValidActiveGame(val) {
-      return val == null || (val is string && val in ['parcheesi', 'monopoly', 'mirage']);
+      return val == null || (val is string && val in ['parcheesi', 'monopoly', 'mirage', 'pool']);
     }
 
     function isValidGameMode(val) {
@@ -280,6 +280,76 @@ service cloud.firestore {
       );
     }
 
+    // Exact 22-key 8-Ball Pool PoolState validation (lightweight resting snapshots + single shot event)
+    function isValidPoolState(ps) {
+      return ps == null || (
+        ps is map &&
+        ps.size() == 22 &&
+        ps.keys().hasOnly([
+          'matchId',
+          'stateVersion',
+          'phase',
+          'guideEnabled',
+          'tableSkin',
+          'playerSeats',
+          'playerNames',
+          'playerIsAi',
+          'turnSeat',
+          'groups',
+          'isBreakShot',
+          'ballInHand',
+          'ballInHandBehindHeadString',
+          'balls',
+          'pocketedOrder',
+          'aim',
+          'lastShot',
+          'lastEvent',
+          'winnerSeat',
+          'winReason',
+          'shotCount',
+          'updatedAt'
+        ]) &&
+        ps.matchId is string &&
+        ps.matchId.size() >= 1 &&
+        ps.matchId.size() <= 64 &&
+        ps.stateVersion is int &&
+        ps.stateVersion >= 0 &&
+        ps.stateVersion <= 100000 &&
+        ps.phase is string &&
+        ps.phase in ['AIMING', 'BALL_IN_HAND', 'SHOOTING', 'GAME_OVER'] &&
+        ps.guideEnabled is bool &&
+        ps.tableSkin is string &&
+        ps.tableSkin in ['classic', 'girly', 'golden'] &&
+        ps.playerSeats is list &&
+        ps.playerSeats.size() == 2 &&
+        ps.playerNames is list &&
+        ps.playerNames.size() == 2 &&
+        ps.playerIsAi is list &&
+        ps.playerIsAi.size() == 2 &&
+        ps.turnSeat is int &&
+        ps.turnSeat >= 0 &&
+        ps.turnSeat <= 3 &&
+        ps.groups is map &&
+        ps.groups.size() <= 4 &&
+        ps.isBreakShot is bool &&
+        ps.ballInHand is bool &&
+        ps.ballInHandBehindHeadString is bool &&
+        ps.balls is list &&
+        ps.balls.size() == 16 &&
+        ps.pocketedOrder is list &&
+        ps.pocketedOrder.size() <= 16 &&
+        (ps.aim == null || (ps.aim is map && ps.aim.size() <= 6)) &&
+        (ps.lastShot == null || (ps.lastShot is map && ps.lastShot.size() <= 9)) &&
+        (ps.lastEvent == null || (ps.lastEvent is map && ps.lastEvent.size() <= 6)) &&
+        (ps.winnerSeat == null || (ps.winnerSeat is int && ps.winnerSeat >= 0 && ps.winnerSeat <= 3)) &&
+        (ps.winReason == null || (ps.winReason is string && ps.winReason in ['eight_pocketed', 'opponent_early_eight', 'opponent_scratch_on_eight'])) &&
+        ps.shotCount is int &&
+        ps.shotCount >= 0 &&
+        ps.shotCount <= 10000 &&
+        ps.updatedAt is int
+      );
+    }
+
     function isMonotonicGameState(prev, next) {
       return next == null ||
         prev == null ||
@@ -327,6 +397,7 @@ service cloud.firestore {
           'gameState',
           'monopolyState',
           'mirageState',
+          'poolState',
           'voice',
           'voicePairs',
           'latestReaction',
@@ -440,6 +511,7 @@ service cloud.firestore {
         (!('gameState' in data) || isValidGameState(data.gameState, data.diceCount)) &&
         (!('monopolyState' in data) || isValidMonopolyState(data.monopolyState)) &&
         (!('mirageState' in data) || isValidMirageState(data.mirageState)) &&
+        (!('poolState' in data) || isValidPoolState(data.poolState)) &&
         (!('voice' in data) || isValidVoiceField(data.voice)) &&
         (!('voicePairs' in data) || isValidVoicePairs(data.voicePairs)) &&
         (!('latestReaction' in data) || isValidLatestReaction(data.latestReaction)) &&
@@ -458,6 +530,7 @@ service cloud.firestore {
         (!changed.hasAny(['gameState', 'diceCount']) || !('gameState' in next) || isValidGameState(next.gameState, next.diceCount)) &&
         (!changed.hasAny(['monopolyState']) || !('monopolyState' in next) || isValidMonopolyState(next.monopolyState)) &&
         (!changed.hasAny(['mirageState']) || !('mirageState' in next) || isValidMirageState(next.mirageState)) &&
+        (!changed.hasAny(['poolState']) || !('poolState' in next) || isValidPoolState(next.poolState)) &&
         (!changed.hasAny(['voice']) || !('voice' in next) || isValidVoiceField(next.voice)) &&
         (!changed.hasAny(['voicePairs']) || !('voicePairs' in next) || isValidVoicePairs(next.voicePairs)) &&
         (!changed.hasAny(['latestReaction']) || !('latestReaction' in next) || isValidLatestReaction(next.latestReaction)) &&
@@ -504,9 +577,22 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
+          // Action 2C-P: Active 8-Ball Pool state sync (throttled aim, single shot trigger, and resting state)
+          (
+            prev.activeGame == 'pool' &&
+            next.activeGame == 'pool' &&
+            next.status == 'playing' &&
+            next.guestName == prev.guestName &&
+            (!('poolState' in prev) || !('poolState' in next) || isMonotonicGameState(prev.poolState, next.poolState)) &&
+            changed.hasOnly([
+              'poolState',
+              'scores',
+              'updatedAt'
+            ])
+          ) ||
           // Action 1: Guest joins the room (seats 1..3) into Room Menu (or rejoins active game) without mutating activeGame or settings
           (
-            next.status == (prev.activeGame in ['parcheesi', 'monopoly', 'mirage'] ? 'playing' : 'connected') &&
+            next.status == (prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool'] ? 'playing' : 'connected') &&
             next.activeGame == prev.activeGame &&
             (next.guestName.size() >= 1 || ('players' in next && next.players.size() >= 2)) &&
             changed.hasOnly([
@@ -572,21 +658,36 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
-          // Action 2D: Host returns players from Parcheesi, Monopoly, or MIRAGE back to Room Menu
+          // Action 2B-P: Host launches 8-Ball Pool from Room Menu with initial poolState
           (
-            prev.activeGame in ['parcheesi', 'monopoly', 'mirage'] &&
+            prev.activeGame == null &&
+            next.activeGame == 'pool' &&
+            next.status == 'playing' &&
+            next.guestName == prev.guestName &&
+            changed.hasOnly([
+              'activeGame',
+              'status',
+              'poolState',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2D: Host returns players from Parcheesi, Monopoly, MIRAGE, or 8-Ball Pool back to Room Menu
+          (
+            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool'] &&
             next.activeGame == null &&
             next.status in ['waiting', 'connected'] &&
             next.guestName == prev.guestName &&
             (!('gameState' in next) || next.gameState == null) &&
             (!('monopolyState' in next) || next.monopolyState == null) &&
             (!('mirageState' in next) || next.mirageState == null) &&
+            (!('poolState' in next) || next.poolState == null) &&
             changed.hasOnly([
               'activeGame',
               'status',
               'gameState',
               'monopolyState',
               'mirageState',
+              'poolState',
               'updatedAt'
             ])
           ) ||
@@ -664,12 +765,14 @@ service cloud.firestore {
             (!('gameState' in next) || next.gameState == null) &&
             (!('monopolyState' in next) || next.monopolyState == null) &&
             (!('mirageState' in next) || next.mirageState == null) &&
+            (!('poolState' in next) || next.poolState == null) &&
             changed.hasOnly([
               'status',
               'activeGame',
               'gameState',
               'monopolyState',
               'mirageState',
+              'poolState',
               'updatedAt'
             ])
           )
@@ -781,6 +884,7 @@ service cloud.firestore {
         (!('gameState' in incoming()) || incoming().gameState == null) &&
         (!('monopolyState' in incoming()) || incoming().monopolyState == null) &&
         (!('mirageState' in incoming()) || incoming().mirageState == null) &&
+        (!('poolState' in incoming()) || incoming().poolState == null) &&
         (!('voice' in incoming()) || incoming().voice == null) &&
         (!('voicePairs' in incoming()) || incoming().voicePairs == null) &&
         (!('offer' in incoming()) || incoming().offer == null) &&

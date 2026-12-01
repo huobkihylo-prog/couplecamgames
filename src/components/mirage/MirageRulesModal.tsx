@@ -6,6 +6,7 @@ import {
   MiragePinBadge,
   MirageTruthCoinSvg,
 } from './MirageArtwork';
+import { MirageChibiFaceIcon } from './MirageChibiArtwork';
 
 interface MirageRulesModalProps {
   open: boolean;
@@ -26,10 +27,10 @@ export function MirageRulesModal({ open, onClose }: MirageRulesModalProps) {
     >
       <div className="w-full max-w-md rounded-3xl bg-[#FFFDF9] border border-[#EAE4DC] border-b-4 border-b-[#DDD3C5] shadow-[0_24px_60px_rgba(31,36,45,0.22)] overflow-hidden">
         {/* Header */}
-        <div className="px-5 py-4 bg-gradient-to-r from-[#FFF6EC] via-[#FFFDF9] to-[#F5EEFC] border-b border-[#EAE4DC] flex items-center justify-between gap-3">
+        <div className="px-5 py-4 bg-gradient-to-r from-[#FFF5EA] via-[#FFFDF9] to-[#FEF7DC] border-b border-[#EAE4DC] flex items-center justify-between gap-3">
           <div className="flex items-center gap-2.5 min-w-0">
             <span className="w-10 h-10 rounded-2xl bg-white border border-[#EAE4DC] shadow-2xs flex items-center justify-center shrink-0">
-              <MirageCrownSvg className="w-6 h-6" />
+              <MirageCrownSvg className="w-7 h-7" />
             </span>
             <div className="min-w-0">
               <h2 className="text-base sm:text-lg font-extrabold text-[#1F242D] leading-tight truncate">
@@ -51,24 +52,18 @@ export function MirageRulesModal({ open, onClose }: MirageRulesModalProps) {
           </button>
         </div>
 
-        {/* 3 Illustrated Visual Steps */}
+        {/* 3 Illustrated Visual Steps: 1. Split Vision · 2. Move & Bluff · 3. Golden X-Ray */}
         <div className="p-4 sm:p-5 space-y-3 max-h-[68dvh] overflow-y-auto">
-          {/* Step 1: Split Vision */}
+          {/* Step 1: Split Vision (Coral Traps vs Gold Treasures) */}
           <div className="rounded-2xl bg-white border border-[#EAE4DC] p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold text-[#1F242D]">{t.mirageRulesStep1Title}</h3>
-              <div className="flex items-center gap-1 shrink-0">
-                <span className="w-6 h-6 rounded-lg bg-[#FFE8E3] border border-[#FFB8AC] flex items-center justify-center">
+              <div className="flex items-center gap-1.5 shrink-0">
+                <span className="w-7 h-7 rounded-xl bg-[#FFE8E3] border border-[#FFB8AC] flex items-center justify-center">
                   <MirageLayerIcon layer="trap" className="w-4 h-4" />
                 </span>
-                <span className="w-6 h-6 rounded-lg bg-[#FEF5D6] border border-[#F3D67B] flex items-center justify-center">
-                  <MirageLayerIcon layer="portal" className="w-4 h-4" />
-                </span>
-                <span className="w-6 h-6 rounded-lg bg-[#E3F1FD] border border-[#A7D0F5] flex items-center justify-center">
-                  <MirageLayerIcon layer="freeze" className="w-4 h-4" />
-                </span>
-                <span className="w-6 h-6 rounded-lg bg-[#E3F5EA] border border-[#A6DBB9] flex items-center justify-center">
-                  <MirageLayerIcon layer="steal" className="w-4 h-4" />
+                <span className="w-7 h-7 rounded-xl bg-[#FEF5D6] border border-[#F3D67B] flex items-center justify-center">
+                  <MirageLayerIcon layer="treasure" className="w-4 h-4" />
                 </span>
               </div>
             </div>
@@ -77,11 +72,12 @@ export function MirageRulesModal({ open, onClose }: MirageRulesModalProps) {
             </p>
           </div>
 
-          {/* Step 2: Promise Pins */}
+          {/* Step 2: Move & Bluff */}
           <div className="rounded-2xl bg-white border border-[#EAE4DC] p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold text-[#1F242D]">{t.mirageRulesStep2Title}</h3>
               <div className="flex items-center gap-1.5 shrink-0">
+                <MirageChibiFaceIcon seat={0} className="w-6 h-6" />
                 <MiragePinBadge kind="safe" ownerColor="sage" />
                 <MiragePinBadge kind="danger" ownerColor="coral" />
               </div>
@@ -91,7 +87,7 @@ export function MirageRulesModal({ open, onClose }: MirageRulesModalProps) {
             </p>
           </div>
 
-          {/* Step 3: Truth Coins (X-Ray) */}
+          {/* Step 3: Golden X-Ray */}
           <div className="rounded-2xl bg-white border border-[#EAE4DC] p-3.5 space-y-2">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-sm font-extrabold text-[#1F242D]">{t.mirageRulesStep3Title}</h3>

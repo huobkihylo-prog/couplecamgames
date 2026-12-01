@@ -128,6 +128,21 @@ export function SessionToolbar({
             <span>{t.lobbyShort}</span>
           </button>
 
+          {/* CENTER (MIRAGE ONLY): Compact TitritGames + small MIRAGE sub-pill (ZERO room code) */}
+          {screen === 'mirage' && (
+            <div
+              data-testid="mirage-topbar-brand"
+              className="flex items-center justify-center gap-1.5 min-w-0"
+            >
+              <span className="font-extrabold tracking-tight text-sm sm:text-[15px] text-[#1F242D] whitespace-nowrap">
+                Titrit<span className="text-[#FF6B57]">Games</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[#FFE8E2] border border-[#FFC7BC] text-[10px] font-black tracking-wider text-[#C83B28] whitespace-nowrap">
+                MIRAGE
+              </span>
+            </div>
+          )}
+
           {/* RIGHT: Compact Voice/Mute pill + Rules (+ Monopoly Trade) icon pills */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <div

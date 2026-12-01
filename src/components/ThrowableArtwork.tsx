@@ -160,25 +160,68 @@ export function ThrowableSvg({ item, className = 'w-7 h-7' }: ThrowableSvgProps)
     case 'tomato':
       return (
         <svg viewBox="0 0 48 48" className={className} fill="none" aria-hidden="true">
-          {/* Plump comic tomato body */}
+          <defs>
+            <radialGradient id="tgTomatoBody3d" cx="34%" cy="32%" r="68%">
+              <stop offset="0%" stopColor="#FF7A7A" />
+              <stop offset="32%" stopColor="#E63946" />
+              <stop offset="76%" stopColor="#D90429" />
+              <stop offset="100%" stopColor="#99061E" />
+            </radialGradient>
+            <linearGradient id="tgTomatoLeaf3d" x1="24" y1="7" x2="24" y2="23" gradientUnits="userSpaceOnUse">
+              <stop offset="0%" stopColor="#4ADE80" />
+              <stop offset="55%" stopColor="#16A34A" />
+              <stop offset="100%" stopColor="#14532D" />
+            </linearGradient>
+          </defs>
+          {/* Soft underside contact depth */}
+          <ellipse cx="24" cy="41.2" rx="11.5" ry="2.4" fill="#7F1D1D" opacity="0.22" />
+          {/* Plump twin-lobed 3D ripe tomato body */}
           <path
-            d="M24 14C14.5 14 8.5 20.5 8.5 28.5C8.5 36.8 15 41.5 24 41.5C33 41.5 39.5 36.8 39.5 28.5C39.5 20.5 33.5 14 24 14Z"
-            fill="#EF4444"
-            stroke="#B91C1C"
-            strokeWidth="2"
-          />
-          {/* Glossy highlight */}
-          <ellipse cx="17.2" cy="23.5" rx="4.2" ry="2.2" transform="rotate(-32 17.2 23.5)" fill="#FCA5A5" opacity="0.85" />
-          <circle cx="13.5" cy="29" r="1.4" fill="#FEE2E2" opacity="0.8" />
-          {/* Starry green calyx & stem */}
-          <path
-            d="M24 15L20 11L22.5 16L15.5 16.5L21 19L19.5 23L24 19.5L28.5 23L27 19L32.5 16.5L25.5 16L28 11L24 15Z"
-            fill="#16A34A"
-            stroke="#14532D"
-            strokeWidth="1.3"
+            d="M24 13.5C18.5 13 13 15.2 10 19.6C7.5 23.3 7.5 28.8 9.2 33.4C11.3 39 17.2 42 24 41.6C30.8 42 36.7 39 38.8 33.4C40.5 28.8 40.5 23.3 38 19.6C35 15.2 29.5 13 24 13.5Z"
+            fill="url(#tgTomatoBody3d)"
+            stroke="#9B111E"
+            strokeWidth="1.9"
             strokeLinejoin="round"
           />
-          <path d="M24 15C24 11 25.5 8.5 28 7.5" stroke="#15803D" strokeWidth="2.4" strokeLinecap="round" />
+          {/* Subtle lower-right rim reflection */}
+          <path
+            d="M34.5 34.5C32.2 37.8 28.2 39.4 23.8 39.2"
+            stroke="#FF8FA3"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            opacity="0.55"
+          />
+          {/* Big curved juicy specular highlight */}
+          <path
+            d="M13.6 25.4C13.8 20.8 16.8 17.7 20.6 17"
+            stroke="#FFF1F2"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+            opacity="0.88"
+          />
+          <circle cx="13.5" cy="29.6" r="1.5" fill="#FFE4E6" opacity="0.85" />
+          {/* Vivid starry 3D green calyx leaves */}
+          <path
+            d="M24 14.8L19.6 10.6L22.3 15.8L14.8 16.4L20.8 19.2L19 23.5L24 19.7L29 23.5L27.2 19.2L33.2 16.4L25.7 15.8L28.4 10.6L24 14.8Z"
+            fill="url(#tgTomatoLeaf3d)"
+            stroke="#14532D"
+            strokeWidth="1.35"
+            strokeLinejoin="round"
+          />
+          {/* Curled juicy green stem */}
+          <path
+            d="M24 14.8C24 10.8 25.8 8 28.6 7.2"
+            stroke="#15803D"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          />
+          <path
+            d="M24.4 12.6C24.8 10.5 26 9.1 27.5 8.5"
+            stroke="#86EFAC"
+            strokeWidth="1.1"
+            strokeLinecap="round"
+            opacity="0.8"
+          />
         </svg>
       );
   }

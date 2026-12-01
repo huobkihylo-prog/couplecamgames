@@ -8,12 +8,15 @@ import {
   chooseMirageAiDecision,
   createInitialMirageState,
   getAdjacentTiles,
+  getPlayerVisionLayer,
   getPlayerVisionLayers,
+  getValidXRayTiles,
   getVisibleTileForPlayer,
   isPinALie,
   MIRAGE_CROWNS_TO_WIN,
   MIRAGE_TILE_COUNT,
 } from './mirageLogic';
+import { getIsoDiamondBounds, projectIsoTileCenter } from './mirageIso';
 import type { MirageParticipantInit, MirageState } from './mirageTypes';
 
 const TWO_PLAYERS: MirageParticipantInit[] = [
@@ -28,7 +31,7 @@ const FOUR_PLAYERS: MirageParticipantInit[] = [
   { seat: 3, name: 'Leo', color: 'gold', isAi: true },
 ];
 
-test('createInitialMirageState builds a valid 5x5 board with corners, center Crown, and 2 Truth Coins', () => {
+test('createInitialMirageState builds a valid 5x5 island with 4 Traps, 4 Treasures, center Crown, and 2 Truth Coins', () => {
   const state = createInitialMirageState(FOUR_PLAYERS, 1000, 42);
   assert.equal(state.tiles.length, MIRAGE_TILE_COUNT);
   assert.equal(state.crownTile, 12);
@@ -47,53 +50,44 @@ test('createInitialMirageState builds a valid 5x5 board with corners, center Cro
     acc[t] = (acc[t] ?? 0) + 1;
     return acc;
   }, {});
-  assert.equal(counts.trap, 3);
-  assert.equal(counts.portal, 2);
-  assert.equal(counts.freeze, 2);
-  assert.equal(counts.steal, 2);
+  assert.equal(counts.trap, 4);
+  assert.equal(counts.treasure, 4);
+  assert.equal(counts.empty, 17);
 });
 
-test('Split-Reality vision filters obey 2P, 3P, and 4P rules and rotate on Mirage Flip', () => {
-  // 2P: P1 sees trap+freeze, P2 sees portal+steal; swaps on visionOffset=1
-  assert.deepEqual(getPlayerVisionLayers(2, 0, 1, 0), ['trap', 'freeze']);
-  assert.deepEqual(getPlayerVisionLayers(2, 1, 1, 0), ['portal', 'steal']);
-  assert.deepEqual(getPlayerVisionLayers(2, 0, 5, 1), ['portal', 'steal']);
-  assert.deepEqual(getPlayerVisionLayers(2, 1, 5, 1), ['trap', 'freeze']);
+test('Simplified 2-layer Split-Vision assigns Coral Traps / Gold Treasures cleanly for 2P, 3P, 4P and swaps on Mirage Flip', () => {
+  // 2P: P1 sees trap, P2 sees treasure; swaps on visionOffset=1
+  assert.equal(getPlayerVisionLayer(0, 0), 'trap');
+  assert.equal(getPlayerVisionLayer(1, 0), 'treasure');
+  assert.equal(getPlayerVisionLayer(0, 1), 'treasure');
+  assert.equal(getPlayerVisionLayer(1, 1), 'trap');
+  assert.deepEqual(getPlayerVisionLayers(2, 0, 1, 0), ['trap']);
+  assert.deepEqual(getPlayerVisionLayers(2, 1, 1, 0), ['treasure']);
 
-  // 3P: each sees 1 primary + 1 distinct rotating bonus layer each round
-  for (let round = 1; round <= 6; round += 1) {
-    for (let i = 0; i < 3; i += 1) {
-      const layers = getPlayerVisionLayers(3, i, round, 0);
-      assert.equal(layers.length, 2);
-      assert.notEqual(layers[0], layers[1]);
-    }
-  }
-  assert.notDeepEqual(
-    getPlayerVisionLayers(3, 0, 1, 0),
-    getPlayerVisionLayers(3, 0, 2, 0),
+  // 4P: half see Coral Traps (0, 2), half see Gold Treasures (1, 3)
+  assert.deepEqual(
+    [0, 1, 2, 3].map((i) => getPlayerVisionLayer(i, 0)),
+    ['trap', 'treasure', 'trap', 'treasure'],
   );
-
-  // 4P: each sees 1 exclusive layer; all 4 layers covered uniquely
-  const r1 = [0, 1, 2, 3].map((i) => getPlayerVisionLayers(4, i, 1, 0)[0]);
-  assert.equal(new Set(r1).size, 4);
-  const r5 = [0, 1, 2, 3].map((i) => getPlayerVisionLayers(4, i, 5, 1)[0]);
-  assert.equal(new Set(r5).size, 4);
-  assert.notEqual(r1[0], r5[0]);
+  assert.deepEqual(
+    [0, 1, 2, 3].map((i) => getPlayerVisionLayer(i, 1)),
+    ['treasure', 'trap', 'treasure', 'trap'],
+  );
 
   // Privacy filter hides non-vision tiles unless revealed
   const state = createInitialMirageState(TWO_PLAYERS, 1000, 99);
-  const portalIdx = state.tiles.indexOf('portal');
-  assert.ok(portalIdx >= 0);
-  assert.equal(getVisibleTileForPlayer(state, 0, portalIdx, null), 'empty');
-  assert.equal(getVisibleTileForPlayer(state, 1, portalIdx, null), 'portal');
-  assert.equal(getVisibleTileForPlayer(state, 0, portalIdx, portalIdx), 'portal');
+  const treasureIdx = state.tiles.indexOf('treasure');
+  assert.ok(treasureIdx >= 0);
+  assert.equal(getVisibleTileForPlayer(state, 0, treasureIdx, null), 'empty');
+  assert.equal(getVisibleTileForPlayer(state, 1, treasureIdx, null), 'treasure');
+  assert.equal(getVisibleTileForPlayer(state, 0, treasureIdx, treasureIdx), 'treasure');
 });
 
-test('Hidden tile effects: Trap (with & without Shield), Portal, Freeze border clamp, and Steal', () => {
+test('Secret tile effects: Trap bounces back to corner (unless Shielded) and Treasure grants an instant free bonus move', () => {
   const base = createInitialMirageState(TWO_PLAYERS, 2000, 123);
   const clearTiles = () => new Array(25).fill('empty') as MirageState['tiles'];
 
-  // 1. Trap without shield sends pawn back to corner startTile (0)
+  // 1. Trap without shield bounces figurine back to starting corner (0)
   const trapState: MirageState = {
     ...base,
     tiles: clearTiles(),
@@ -107,8 +101,9 @@ test('Hidden tile effects: Trap (with & without Shield), Portal, Freeze border c
   assert.equal(afterTrap.players[0].position, 0);
   assert.equal(afterTrap.lastReveal?.tileType, 'trap');
   assert.equal(afterTrap.lastEvent.kind, 'trap');
+  assert.equal(afterTrap.currentTurnIndex, 1);
 
-  // 2. Trap WITH Shield absorbs hit and keeps pawn on tile
+  // 2. Trap WITH Shield absorbs hit and keeps figurine on tile
   const shieldedState: MirageState = {
     ...trapState,
     players: [
@@ -120,9 +115,10 @@ test('Hidden tile effects: Trap (with & without Shield), Portal, Freeze border c
   assert.equal(afterShield.players[0].position, 7);
   assert.equal(afterShield.players[0].shieldTurns, 0);
   assert.equal(afterShield.lastEvent.kind, 'trap_shielded');
+  assert.equal(afterShield.currentTurnIndex, 1);
 
-  // 3. Portal teleports closer to Crown (12)
-  const portalState: MirageState = {
+  // 3. Gold Treasure grants an instant free bonus move (same player keeps turn!)
+  const treasureState: MirageState = {
     ...base,
     crownTile: 12,
     tiles: clearTiles(),
@@ -131,52 +127,19 @@ test('Hidden tile effects: Trap (with & without Shield), Portal, Freeze border c
       { ...base.players[1], position: 24 },
     ],
   };
-  portalState.tiles[1] = 'portal';
-  const afterPortal = applyMirageMove(portalState, 0, 1, 2300);
-  assert.ok(afterPortal.players[0].position !== 1);
-  assert.ok(afterPortal.lastEvent.kind === 'portal');
-  assert.ok([7, 11, 13, 17].includes(afterPortal.players[0].position));
+  treasureState.tiles[1] = 'treasure';
+  const afterTreasure = applyMirageMove(treasureState, 0, 1, 2300);
+  assert.equal(afterTreasure.players[0].position, 1);
+  assert.equal(afterTreasure.lastReveal?.tileType, 'treasure');
+  assert.equal(afterTreasure.lastEvent.kind, 'treasure');
+  assert.equal(afterTreasure.currentTurnIndex, 0);
+  assert.equal(afterTreasure.extraMovePending, true);
 
-  // 4. Freeze slides up to 2 extra tiles and stops cleanly at board border
-  const freezeState: MirageState = {
-    ...base,
-    crownTile: 20,
-    tiles: clearTiles(),
-    players: [
-      { ...base.players[0], position: 2 },
-      { ...base.players[1], position: 24 },
-    ],
-  };
-  freezeState.tiles[3] = 'freeze'; // moving right (col 2 -> col 3): +2 would be col 5 -> clamps at col 4 (tile 4)
-  const afterFreeze = applyMirageMove(freezeState, 0, 3, 2400);
-  assert.equal(afterFreeze.players[0].position, 4);
-  assert.equal(afterFreeze.lastEvent.kind, 'freeze');
-
-  // 5. Steal takes 1 Crown from nearest opponent with >= 1 Crown, or +1 Truth Coin if none
-  const stealCoinState: MirageState = {
-    ...base,
-    tiles: clearTiles(),
-    players: [
-      { ...base.players[0], position: 0, truthCoins: 2, crowns: 0 },
-      { ...base.players[1], position: 24, crowns: 0 },
-    ],
-  };
-  stealCoinState.tiles[1] = 'steal';
-  const afterStealCoin = applyMirageMove(stealCoinState, 0, 1, 2500);
-  assert.equal(afterStealCoin.players[0].truthCoins, 3);
-  assert.equal(afterStealCoin.lastEvent.kind, 'steal_coin');
-
-  const stealCrownState: MirageState = {
-    ...stealCoinState,
-    players: [
-      { ...base.players[0], position: 0, crowns: 1 },
-      { ...base.players[1], position: 24, crowns: 2 },
-    ],
-  };
-  const afterStealCrown = applyMirageMove(stealCrownState, 0, 1, 2600);
-  assert.equal(afterStealCrown.players[0].crowns, 2);
-  assert.equal(afterStealCrown.players[1].crowns, 1);
-  assert.equal(afterStealCrown.lastEvent.kind, 'steal_crown');
+  // Taking the bonus move onto an empty tile advances turn cleanly to Player 1
+  const afterBonus = applyMirageMove(afterTreasure, 0, 2, 2350);
+  assert.equal(afterBonus.players[0].position, 2);
+  assert.equal(afterBonus.currentTurnIndex, 1);
+  assert.equal(afterBonus.extraMovePending, false);
 });
 
 test('Crown collection spawns a new Crown and 3 Crowns triggers immediate Victory', () => {
@@ -197,7 +160,6 @@ test('Crown collection spawns a new Crown and 3 Crowns triggers immediate Victor
   assert.notEqual(after1.crownTile, 12);
   assert.equal(after1.phase, 'PLAYING');
 
-  // Place player 0 adjacent to final winning crown
   const adj = getAdjacentTiles(after1.crownTile)[0];
   const preWin: MirageState = {
     ...after1,
@@ -213,11 +175,11 @@ test('Crown collection spawns a new Crown and 3 Crowns triggers immediate Victor
   assert.equal(won.players[0].crowns, MIRAGE_CROWNS_TO_WIN);
 });
 
-test('Promise Pins enforce max 1 per player and work off-turn; X-Ray punishes liars and rewards truth-tellers', () => {
+test('Promise Pins & X-Ray: full-board scan, catching bluffs bounces liar back 2 + free bonus move, honest pin grants Shield', () => {
   const base = createInitialMirageState(TWO_PLAYERS, 4000, 77);
   const emptyTiles = new Array(25).fill('empty') as MirageState['tiles'];
   emptyTiles[6] = 'trap';
-  emptyTiles[8] = 'empty';
+  emptyTiles[8] = 'treasure';
 
   let state: MirageState = {
     ...base,
@@ -229,46 +191,54 @@ test('Promise Pins enforce max 1 per player and work off-turn; X-Ray punishes li
     ],
   };
 
-  // Player 1 drops a pin off-turn (lying: 'safe' on a 'trap'), then moves their pin
-  state = applyMiragePin(state, 1, 10, 'danger', 4010);
-  assert.equal(state.pins.length, 1);
+  assert.equal(getValidXRayTiles(state, 0).length, 25);
+
+  // Pin lie matrix
+  assert.equal(isPinALie('safe', 'trap'), true);
+  assert.equal(isPinALie('safe', 'empty'), false);
+  assert.equal(isPinALie('safe', 'treasure'), false);
+  assert.equal(isPinALie('danger', 'trap'), false);
+  assert.equal(isPinALie('danger', 'empty'), true);
+  assert.equal(isPinALie('danger', 'treasure'), true);
+
+  // Player 1 drops a bluff pin ('safe' on a 'trap') off-turn
   state = applyMiragePin(state, 1, 6, 'safe', 4020);
   assert.equal(state.pins.length, 1);
-  assert.equal(state.pins[0].tileIndex, 6);
-  assert.equal(isPinALie('safe', 'trap'), true);
-  assert.equal(isPinALie('danger', 'empty'), true);
-  assert.equal(isPinALie('danger', 'trap'), false);
 
-  // Player 0 uses X-Ray on tile 6 -> Caught Lying!
+  // Player 0 uses X-Ray on tile 6 -> Bluff Caught!
   const afterLiar = applyMirageXRay(state, 0, 6, 4050);
   assert.equal(afterLiar.lastXRay?.verdict, 'caught_lying');
   assert.equal(afterLiar.pins.length, 0); // pin shattered
-  assert.equal(afterLiar.extraMovePending, true); // free extra move earned!
-  assert.equal(afterLiar.players[0].truthCoins, 2); // coin kept on successful catch
-  // Liar bounced 2 steps from 12 toward corner 24 -> 12 -> 17 -> 22 or 12 -> 18 -> 24
+  assert.equal(afterLiar.extraMovePending, true);
+  assert.equal(afterLiar.bonusMovesQueued, 1);
+  assert.equal(afterLiar.players[0].truthCoins, 2); // Truth Coin kept on bluff catch
+  // Liar bounced 2 steps from tile 12 toward corner 24
   assert.equal(
     Math.abs(Math.floor(afterLiar.players[1].position / 5) - 4) +
       Math.abs((afterLiar.players[1].position % 5) - 4),
     2,
   );
 
-  // Move once -> stays Player 0's turn due to extraMovePending!
-  const afterExtra1 = applyMirageMove(afterLiar, 0, 0, 4060);
-  assert.equal(afterExtra1.currentTurnIndex, 0);
-  assert.equal(afterExtra1.extraMovePending, false);
-  // Second move advances turn to Player 1
-  const afterExtra2 = applyMirageMove(afterExtra1, 0, 1, 4070);
-  assert.equal(afterExtra2.currentTurnIndex, 1);
+  // First move stays on Player 0's turn due to bonus move
+  const afterMove1 = applyMirageMove(afterLiar, 0, 0, 4060);
+  assert.equal(afterMove1.currentTurnIndex, 0);
+  assert.equal(afterMove1.extraMovePending, true);
+  assert.equal(afterMove1.bonusMovesQueued, 0);
 
-  // Now test Told the Truth: Player 1 truthfully pins tile 6 as 'danger'
+  // Second move finishes bonus and advances to Player 1
+  const afterMove2 = applyMirageMove(afterMove1, 0, 1, 4070);
+  assert.equal(afterMove2.currentTurnIndex, 1);
+  assert.equal(afterMove2.extraMovePending, false);
+
+  // Honest pin test: Player 1 truthfully marks tile 6 as 'danger'
   const truthBase = applyMiragePin(state, 1, 6, 'danger', 4100);
   const afterTruth = applyMirageXRay(truthBase, 0, 6, 4120);
   assert.equal(afterTruth.lastXRay?.verdict, 'told_truth');
-  assert.equal(afterTruth.players[0].truthCoins, 1); // challenger spent 1 Truth Coin
-  assert.equal(afterTruth.players[1].shieldTurns, 1); // honest player rewarded with 1-turn Shield
+  assert.equal(afterTruth.players[0].truthCoins, 1);
+  assert.equal(afterTruth.players[1].shieldTurns, 1);
 });
 
-test('Mirage Flip triggers every 4 full rounds and rotates visionOffset', () => {
+test('Mirage Flip triggers every 4 full rounds and swaps Trap <-> Treasure vision', () => {
   const base = createInitialMirageState(TWO_PLAYERS, 5000, 11);
   let state: MirageState = {
     ...base,
@@ -280,7 +250,6 @@ test('Mirage Flip triggers every 4 full rounds and rotates visionOffset', () => 
     ],
   };
 
-  // Play 4 full rounds (8 moves: 0,1,0,1,0,1,0,1)
   const p0Moves = [1, 0, 1, 0];
   const p1Moves = [3, 4, 3, 4];
   for (let r = 0; r < 4; r += 1) {
@@ -293,12 +262,41 @@ test('Mirage Flip triggers every 4 full rounds and rotates visionOffset', () => 
   assert.equal(state.lastEvent.kind, 'mirage_flip');
 });
 
-test('chooseMirageAiDecision produces legal moves and detects lies within its own vision layer', () => {
+test('chooseMirageAiDecision produces legal moves with simplified 2-layer rules', () => {
   const state = createInitialMirageState(FOUR_PLAYERS, 6000, 321);
   const decision = chooseMirageAiDecision(state, 0);
   assert.ok(decision);
   assert.ok(getAdjacentTiles(state.players[0].position).includes(decision.moveTile));
 
   const next = applyMirageAction(state, 0, { type: 'MOVE', tileIndex: decision.moveTile }, 6100);
-  assert.equal(next.currentTurnIndex, 1);
+  assert.ok(next.stateVersion > state.stateVersion);
+});
+
+test('Isometric projection aligns diamond corners and depth ordering accurately', () => {
+  const center = projectIsoTileCenter(2, 2, 300, 8);
+  assert.equal(Math.round(center.x), 0);
+  assert.equal(Math.round(center.y), 0);
+  assert.equal(center.depth, 4);
+
+  const topCorner = projectIsoTileCenter(0, 4, 300, 8);
+  const bottomCorner = projectIsoTileCenter(4, 0, 300, 8);
+  const leftCorner = projectIsoTileCenter(0, 0, 300, 8);
+  const rightCorner = projectIsoTileCenter(4, 4, 300, 8);
+
+  assert.equal(Math.round(topCorner.x), 0);
+  assert.ok(topCorner.y < 0);
+  assert.equal(topCorner.depth, 0);
+
+  assert.equal(Math.round(bottomCorner.x), 0);
+  assert.ok(bottomCorner.y > 0);
+  assert.equal(bottomCorner.depth, 8);
+
+  assert.ok(leftCorner.x < 0);
+  assert.equal(Math.round(leftCorner.y), 0);
+  assert.ok(rightCorner.x > 0);
+  assert.equal(Math.round(rightCorner.y), 0);
+
+  const bounds = getIsoDiamondBounds(300);
+  assert.ok(bounds.width > 420 && bounds.width < 430);
+  assert.ok(bounds.height > 240 && bounds.height < 250);
 });

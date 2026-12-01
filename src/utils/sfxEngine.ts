@@ -10,7 +10,8 @@ export const REACTION_SFX_MUTE_STORAGE_KEY = 'titritgames_reaction_sfx_muted_v1'
  * - NEVER touches `remoteAudioRef`, NEVER attaches to WebRTC `MediaStream`,
  *   and caps master gain strictly at `<= 0.25` (`MAX_MASTER_GAIN = 0.22`) so voice calls stay crystal clear.
  */
-const MAX_MASTER_GAIN = 0.22;
+export const MAX_REACTION_MASTER_GAIN = 0.22;
+const MAX_MASTER_GAIN = MAX_REACTION_MASTER_GAIN;
 
 let sharedCtx: AudioContext | null = null;
 let noiseBufferCache: AudioBuffer | null = null;
@@ -410,9 +411,173 @@ function synthEvilLaugh(ctx: AudioContext): void {
 }
 
 /**
+ * Realistic, wet, comical 3-stage 3D cartoon TOMATO SPLAT synthesized via Web Audio API
+ * (strictly capped <= 0.25 gain, completely isolated from WebRTC voice audio, respects mute).
+ *
+ * 1. Attack / Slap (0–15ms): low-mid thud (220 Hz bandpass noise + pitch-dropped sine 260 -> 80 Hz)
+ * 2. Wet Burst & Splat (15–220ms): juicy squelch (FM-modulated bandpass noise 600–1800 Hz + pulpy tear)
+ * 3. Droplet Scatter (100–350ms): 7 randomized high-frequency popping micro-droplets (2000–3500 Hz)
+ */
+export function playTomatoSplat(overrideCtx?: AudioContext): void {
+  const ctx = overrideCtx ?? getAudioContext();
+  if (!ctx) return;
+
+  try {
+    const now = ctx.currentTime;
+    const noise = getNoiseBuffer(ctx);
+    const master = createMasterBus(ctx);
+
+    // 1) ATTACK / SLAP (0–15ms): Percussive low-mid slap + meaty fruit impact thud
+    const slapNoise = ctx.createBufferSource();
+    slapNoise.buffer = noise;
+    const slapBp = ctx.createBiquadFilter();
+    slapBp.type = 'bandpass';
+    slapBp.frequency.setValueAtTime(220, now);
+    slapBp.Q.setValueAtTime(1.5, now);
+
+    const slapNoiseGain = ctx.createGain();
+    slapNoiseGain.gain.setValueAtTime(0.0001, now);
+    slapNoiseGain.gain.linearRampToValueAtTime(0.95, now + 0.003);
+    slapNoiseGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.022);
+
+    slapNoise.connect(slapBp);
+    slapBp.connect(slapNoiseGain);
+    slapNoiseGain.connect(master);
+    slapNoise.start(now, 0.02, 0.03);
+
+    const thudOsc = ctx.createOscillator();
+    thudOsc.type = 'sine';
+    thudOsc.frequency.setValueAtTime(260, now);
+    thudOsc.frequency.exponentialRampToValueAtTime(80, now + 0.048);
+
+    const thudGain = ctx.createGain();
+    thudGain.gain.setValueAtTime(0.0001, now);
+    thudGain.gain.linearRampToValueAtTime(0.92, now + 0.004);
+    thudGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+
+    thudOsc.connect(thudGain);
+    thudGain.connect(master);
+    thudOsc.start(now);
+    thudOsc.stop(now + 0.06);
+
+    // 2) WET BURST & SPLAT (15–220ms): Juicy FM-modulated squelch tearing open ripe pulp
+    const wetStart = now + 0.015;
+    const wetEnd = now + 0.22;
+
+    const wetNoise = ctx.createBufferSource();
+    wetNoise.buffer = noise;
+
+    const wetBp = ctx.createBiquadFilter();
+    wetBp.type = 'bandpass';
+    wetBp.frequency.setValueAtTime(1650, wetStart);
+    wetBp.frequency.exponentialRampToValueAtTime(720, wetStart + 0.065);
+    wetBp.frequency.exponentialRampToValueAtTime(1420, wetStart + 0.12);
+    wetBp.frequency.exponentialRampToValueAtTime(600, wetEnd);
+    wetBp.Q.setValueAtTime(3.1, wetStart);
+
+    // Rapid liquid squelch FM modulation on the bandpass center frequency
+    const squelchLfo = ctx.createOscillator();
+    squelchLfo.type = 'sine';
+    squelchLfo.frequency.setValueAtTime(38, wetStart);
+    squelchLfo.frequency.exponentialRampToValueAtTime(19, wetEnd);
+    const squelchLfoDepth = ctx.createGain();
+    squelchLfoDepth.gain.setValueAtTime(420, wetStart);
+    squelchLfoDepth.gain.exponentialRampToValueAtTime(95, wetEnd);
+    squelchLfo.connect(squelchLfoDepth);
+    squelchLfoDepth.connect(wetBp.frequency);
+
+    const wetGain = ctx.createGain();
+    wetGain.gain.setValueAtTime(0.0001, wetStart);
+    wetGain.gain.linearRampToValueAtTime(0.95, wetStart + 0.018);
+    wetGain.gain.setValueAtTime(0.76, wetStart + 0.085);
+    wetGain.gain.exponentialRampToValueAtTime(0.0001, wetEnd + 0.025);
+
+    wetNoise.connect(wetBp);
+    wetBp.connect(wetGain);
+    wetGain.connect(master);
+
+    squelchLfo.start(wetStart);
+    wetNoise.start(wetStart, 0.14, 0.24);
+    squelchLfo.stop(wetEnd + 0.03);
+
+    // Secondary wet skin-rip harmonic layer (600–1800 Hz sticky burst)
+    const tearNoise = ctx.createBufferSource();
+    tearNoise.buffer = noise;
+    const tearBp = ctx.createBiquadFilter();
+    tearBp.type = 'bandpass';
+    tearBp.frequency.setValueAtTime(920, wetStart + 0.01);
+    tearBp.frequency.exponentialRampToValueAtTime(1780, wetStart + 0.075);
+    tearBp.frequency.exponentialRampToValueAtTime(640, wetEnd);
+    tearBp.Q.setValueAtTime(4.2, wetStart);
+
+    const tearGain = ctx.createGain();
+    tearGain.gain.setValueAtTime(0.0001, wetStart + 0.008);
+    tearGain.gain.linearRampToValueAtTime(0.55, wetStart + 0.032);
+    tearGain.gain.exponentialRampToValueAtTime(0.0001, wetEnd);
+
+    tearNoise.connect(tearBp);
+    tearBp.connect(tearGain);
+    tearGain.connect(master);
+    tearNoise.start(wetStart + 0.008, 0.42, 0.21);
+
+    // 3) DROPLET SCATTER (100–350ms): Randomized high-frequency wet splatter micro-pops (2000–3500 Hz)
+    const dropletOffsets = [0.1, 0.132, 0.168, 0.205, 0.242, 0.285, 0.326];
+    dropletOffsets.forEach((baseOffset, idx) => {
+      const jitter = (Math.random() - 0.5) * 0.014;
+      const t = now + Math.max(0.1, Math.min(0.34, baseOffset + jitter));
+      const freq = 2050 + Math.random() * 1400; // 2050–3450 Hz
+      const fadeProgress = idx / (dropletOffsets.length - 1);
+      const peak = (0.42 - fadeProgress * 0.26) * (0.85 + Math.random() * 0.3);
+
+      // Tiny crisp wet splatter noise pop
+      const dropSrc = ctx.createBufferSource();
+      dropSrc.buffer = noise;
+      const dropBp = ctx.createBiquadFilter();
+      dropBp.type = 'bandpass';
+      dropBp.frequency.setValueAtTime(freq, t);
+      dropBp.Q.setValueAtTime(5.4, t);
+
+      const dropGain = ctx.createGain();
+      dropGain.gain.setValueAtTime(0.0001, t);
+      dropGain.gain.exponentialRampToValueAtTime(Math.max(0.06, peak), t + 0.004);
+      dropGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.022);
+
+      dropSrc.connect(dropBp);
+      dropBp.connect(dropGain);
+      dropGain.connect(master);
+      dropSrc.start(t, (idx * 0.11) % 0.9, 0.028);
+
+      // Micro bubble-blip accent on alternating droplets for juicy comic realism
+      if (idx % 2 === 0) {
+        const blip = ctx.createOscillator();
+        blip.type = 'sine';
+        blip.frequency.setValueAtTime(freq * 0.72, t);
+        blip.frequency.exponentialRampToValueAtTime(Math.min(3500, freq * 0.96), t + 0.016);
+        const blipGain = ctx.createGain();
+        blipGain.gain.setValueAtTime(0.0001, t);
+        blipGain.gain.exponentialRampToValueAtTime(Math.max(0.04, peak * 0.55), t + 0.003);
+        blipGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.018);
+        blip.connect(blipGain);
+        blipGain.connect(master);
+        blip.start(t);
+        blip.stop(t + 0.022);
+      }
+    });
+  } catch {
+    // Ignore synth errors on locked audio devices
+  }
+}
+
+/**
  * Soft whoosh/pop when a throwable impacts an opponent avatar pill.
+ * Tomato uses the full realistic 3-stage wet squish synthesis (`playTomatoSplat`).
  */
 export function playThrowableImpactSfx(item: ThrowableItemId): void {
+  if (item === 'tomato') {
+    playTomatoSplat();
+    return;
+  }
+
   const ctx = getAudioContext();
   if (!ctx) return;
   const now = ctx.currentTime;
@@ -420,13 +585,7 @@ export function playThrowableImpactSfx(item: ThrowableItemId): void {
   try {
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
-    if (item === 'tomato') {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(220, now);
-      osc.frequency.exponentialRampToValueAtTime(75, now + 0.14);
-      gain.gain.setValueAtTime(0.16, now);
-      gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
-    } else if (item === 'crown' || item === 'rose') {
+    if (item === 'crown' || item === 'rose') {
       osc.type = 'sine';
       osc.frequency.setValueAtTime(660, now);
       osc.frequency.exponentialRampToValueAtTime(1180, now + 0.16);
@@ -478,3 +637,311 @@ export function playSoundboardSfx(item: SoundboardItemId): void {
     // Ignore audio context edge errors
   }
 }
+
+/**
+ * Helper for billiards audio context that respects local game SFX mute (passed in)
+ * while staying strictly isolated from WebRTC remoteAudioRef and capped <= 0.22.
+ */
+function getPoolAudioContext(muted: boolean): AudioContext | null {
+  if (muted || typeof window === 'undefined') return null;
+  const AudioCtx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+  if (!AudioCtx) return null;
+  try {
+    if (!sharedCtx || sharedCtx.state === 'closed') {
+      sharedCtx = new AudioCtx();
+      noiseBufferCache = null;
+    }
+    if (sharedCtx.state === 'suspended') {
+      void sharedCtx.resume().catch(() => {});
+    }
+    return sharedCtx;
+  } catch {
+    return null;
+  }
+}
+
+/** Soft leather cue-tip strike scaled by normalized shot power (0..1). */
+export function playPoolCueStrike(power: number, muted = false): void {
+  const ctx = getPoolAudioContext(muted);
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const p = Math.max(0.08, Math.min(1, power));
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(Math.min(MAX_MASTER_GAIN, 0.08 + p * 0.13), now);
+    master.connect(ctx.destination);
+
+    // Crisp woody leather transient
+    const noise = ctx.createBufferSource();
+    noise.buffer = getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(920 + p * 520, now);
+    bp.Q.setValueAtTime(2.6, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, now);
+    ng.gain.exponentialRampToValueAtTime(0.85, now + 0.003);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.048);
+    noise.connect(bp);
+    bp.connect(ng);
+    ng.connect(master);
+    noise.start(now, 0.02, 0.055);
+
+    // Warm shaft thump
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(210 + p * 85, now);
+    osc.frequency.exponentialRampToValueAtTime(86, now + 0.055);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.exponentialRampToValueAtTime(0.6, now + 0.004);
+    og.gain.exponentialRampToValueAtTime(0.0001, now + 0.062);
+    osc.connect(og);
+    og.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.07);
+  } catch {
+    // Ignore locked audio context errors
+  }
+}
+
+let lastClackAtMs = 0;
+
+/** Crisp ivory ball-to-ball clack with pitch & loudness dynamically scaled by collision velocity. */
+export function playPoolBallClack(speed: number, muted = false): void {
+  const ctx = getPoolAudioContext(muted);
+  if (!ctx) return;
+  const nowMs = Date.now();
+  if (nowMs - lastClackAtMs < 18) return;
+  lastClackAtMs = nowMs;
+
+  try {
+    const now = ctx.currentTime;
+    const norm = Math.max(0.06, Math.min(1, speed / 900));
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(Math.min(MAX_MASTER_GAIN, 0.03 + norm * 0.18), now);
+    master.connect(ctx.destination);
+
+    // High resonant phenolic/ivory click harmonic pair
+    const freqs = [2450 + norm * 720, 4120 + norm * 940];
+    freqs.forEach((f, idx) => {
+      const osc = ctx.createOscillator();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(f, now);
+      osc.frequency.exponentialRampToValueAtTime(f * 0.72, now + 0.028);
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, now);
+      g.gain.exponentialRampToValueAtTime(idx === 0 ? 0.85 : 0.45, now + 0.0015);
+      g.gain.exponentialRampToValueAtTime(0.0001, now + 0.032);
+      osc.connect(g);
+      g.connect(master);
+      osc.start(now);
+      osc.stop(now + 0.036);
+    });
+
+    // Micro impact crack noise burst
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+    const hp = ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(3100, now);
+    hp.Q.setValueAtTime(1.8, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, now);
+    ng.gain.exponentialRampToValueAtTime(0.55, now + 0.0015);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.018);
+    src.connect(hp);
+    hp.connect(ng);
+    ng.connect(master);
+    src.start(now, (nowMs % 100) * 0.005, 0.025);
+  } catch {
+    // Ignore locked audio errors
+  }
+}
+
+let lastCushionAtMs = 0;
+
+/** Dull muted rubber cushion bounce scaled by impact speed. */
+export function playPoolCushionThud(speed: number, muted = false): void {
+  const ctx = getPoolAudioContext(muted);
+  if (!ctx) return;
+  const nowMs = Date.now();
+  if (nowMs - lastCushionAtMs < 32) return;
+  lastCushionAtMs = nowMs;
+
+  try {
+    const now = ctx.currentTime;
+    const norm = Math.max(0.06, Math.min(1, speed / 820));
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(Math.min(MAX_MASTER_GAIN, 0.025 + norm * 0.14), now);
+    master.connect(ctx.destination);
+
+    const osc = ctx.createOscillator();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(132 + norm * 42, now);
+    osc.frequency.exponentialRampToValueAtTime(58, now + 0.065);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, now);
+    g.gain.exponentialRampToValueAtTime(0.9, now + 0.005);
+    g.gain.exponentialRampToValueAtTime(0.0001, now + 0.075);
+    osc.connect(g);
+    g.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.085);
+  } catch {
+    // Ignore locked audio errors
+  }
+}
+
+let lastJawAtMs = 0;
+
+/** Crisp pocket jaw knuckle knock when a ball rattles off the rounded rail entry jaws. */
+export function playPoolJawRattle(speed: number, muted = false): void {
+  const ctx = getPoolAudioContext(muted);
+  if (!ctx) return;
+  const nowMs = Date.now();
+  if (nowMs - lastJawAtMs < 24) return;
+  lastJawAtMs = nowMs;
+
+  try {
+    const now = ctx.currentTime;
+    const norm = Math.max(0.08, Math.min(1, speed / 760));
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(Math.min(MAX_MASTER_GAIN, 0.04 + norm * 0.16), now);
+    master.connect(ctx.destination);
+
+    // Dense rubber-backed hardwood jaw knock
+    const osc = ctx.createOscillator();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(265 + norm * 95, now);
+    osc.frequency.exponentialRampToValueAtTime(98, now + 0.048);
+    const og = ctx.createGain();
+    og.gain.setValueAtTime(0.0001, now);
+    og.gain.exponentialRampToValueAtTime(0.88, now + 0.003);
+    og.gain.exponentialRampToValueAtTime(0.0001, now + 0.055);
+    osc.connect(og);
+    og.connect(master);
+    osc.start(now);
+    osc.stop(now + 0.06);
+
+    // Crisp rim click transient
+    const src = ctx.createBufferSource();
+    src.buffer = getNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1450 + norm * 500, now);
+    bp.Q.setValueAtTime(2.6, now);
+    const ng = ctx.createGain();
+    ng.gain.setValueAtTime(0.0001, now);
+    ng.gain.exponentialRampToValueAtTime(0.55, now + 0.002);
+    ng.gain.exponentialRampToValueAtTime(0.0001, now + 0.026);
+    src.connect(bp);
+    bp.connect(ng);
+    ng.connect(master);
+    src.start(now, (nowMs % 70) * 0.007, 0.032);
+  } catch {
+    // Ignore locked audio errors
+  }
+}
+
+/**
+ * Lifelike 3-stage pocket drop sequence (strictly capped <= 0.22 gain, isolated from WebRTC):
+ * 1. 0ms: Soft wood/rubber pocket rim knock as the ball tips over the slate lip
+ * 2. ~140ms: Muffled leather-net thud as it hits the pocket cup
+ * 3. ~260ms: Subtle hollow wooden return-rail rattle taps
+ */
+export function playPoolPocketDrop(muted = false, entrySpeed = 360): void {
+  const ctx = getPoolAudioContext(muted);
+  if (!ctx) return;
+  try {
+    const now = ctx.currentTime;
+    const norm = Math.max(0.25, Math.min(1, entrySpeed / 700));
+    const master = ctx.createGain();
+    master.gain.setValueAtTime(Math.min(MAX_MASTER_GAIN, 0.14 + norm * 0.08), now);
+    master.connect(ctx.destination);
+
+    // 1) 0ms: Soft wood/rubber pocket rim knock
+    const rimNoise = ctx.createBufferSource();
+    rimNoise.buffer = getNoiseBuffer(ctx);
+    const rimBp = ctx.createBiquadFilter();
+    rimBp.type = 'bandpass';
+    rimBp.frequency.setValueAtTime(860 + norm * 240, now);
+    rimBp.Q.setValueAtTime(2.1, now);
+    const rimNg = ctx.createGain();
+    rimNg.gain.setValueAtTime(0.0001, now);
+    rimNg.gain.exponentialRampToValueAtTime(0.62, now + 0.003);
+    rimNg.gain.exponentialRampToValueAtTime(0.0001, now + 0.042);
+    rimNoise.connect(rimBp);
+    rimBp.connect(rimNg);
+    rimNg.connect(master);
+    rimNoise.start(now, 0.05, 0.05);
+
+    const rimOsc = ctx.createOscillator();
+    rimOsc.type = 'triangle';
+    rimOsc.frequency.setValueAtTime(240 + norm * 45, now);
+    rimOsc.frequency.exponentialRampToValueAtTime(118, now + 0.045);
+    const rimOg = ctx.createGain();
+    rimOg.gain.setValueAtTime(0.0001, now);
+    rimOg.gain.exponentialRampToValueAtTime(0.54, now + 0.004);
+    rimOg.gain.exponentialRampToValueAtTime(0.0001, now + 0.052);
+    rimOsc.connect(rimOg);
+    rimOg.connect(master);
+    rimOsc.start(now);
+    rimOsc.stop(now + 0.06);
+
+    // 2) ~140ms: Muffled leather-net cup thud
+    const netT = now + 0.14;
+    const cup = ctx.createOscillator();
+    cup.type = 'sine';
+    cup.frequency.setValueAtTime(148 + norm * 24, netT);
+    cup.frequency.exponentialRampToValueAtTime(56, netT + 0.115);
+    const cg = ctx.createGain();
+    cg.gain.setValueAtTime(0.0001, netT);
+    cg.gain.exponentialRampToValueAtTime(0.92, netT + 0.008);
+    cg.gain.exponentialRampToValueAtTime(0.0001, netT + 0.13);
+    cup.connect(cg);
+    cg.connect(master);
+    cup.start(netT);
+    cup.stop(netT + 0.14);
+
+    const leatherNoise = ctx.createBufferSource();
+    leatherNoise.buffer = getNoiseBuffer(ctx);
+    const leatherLp = ctx.createBiquadFilter();
+    leatherLp.type = 'lowpass';
+    leatherLp.frequency.setValueAtTime(480, netT);
+    const lng = ctx.createGain();
+    lng.gain.setValueAtTime(0.0001, netT);
+    lng.gain.exponentialRampToValueAtTime(0.55, netT + 0.006);
+    lng.gain.exponentialRampToValueAtTime(0.0001, netT + 0.075);
+    leatherNoise.connect(leatherLp);
+    leatherLp.connect(lng);
+    lng.connect(master);
+    leatherNoise.start(netT, 0.22, 0.09);
+
+    // 3) ~260ms: Hollow wooden drop & return-rail rattle taps
+    [
+      { offset: 0.26, f0: 440, f1: 210, vol: 0.46 },
+      { offset: 0.345, f0: 350, f1: 180, vol: 0.32 },
+    ].forEach(({ offset, f0, f1, vol }) => {
+      const t = now + offset;
+      const tap = ctx.createOscillator();
+      tap.type = 'triangle';
+      tap.frequency.setValueAtTime(f0, t);
+      tap.frequency.exponentialRampToValueAtTime(f1, t + 0.048);
+      const tg = ctx.createGain();
+      tg.gain.setValueAtTime(0.0001, t);
+      tg.gain.exponentialRampToValueAtTime(vol, t + 0.004);
+      tg.gain.exponentialRampToValueAtTime(0.0001, t + 0.056);
+      tap.connect(tg);
+      tg.connect(master);
+      tap.start(t);
+      tap.stop(t + 0.062);
+    });
+  } catch {
+    // Ignore locked audio errors
+  }
+}
+
+

@@ -1,6 +1,7 @@
 import type { RoomSeatColor, RoomSeatIndex } from '../types/duoplay';
 
-export type MirageLayerType = 'trap' | 'portal' | 'freeze' | 'steal';
+/** Simplified 2-layer Split-Reality secret tile types */
+export type MirageLayerType = 'trap' | 'treasure';
 export type MirageTileType = 'empty' | MirageLayerType;
 export type MiragePinKind = 'safe' | 'danger';
 export type MiragePhase = 'PLAYING' | 'GAME_OVER';
@@ -12,10 +13,7 @@ export type MirageEventKind =
   | 'crown'
   | 'trap'
   | 'trap_shielded'
-  | 'portal'
-  | 'freeze'
-  | 'steal_crown'
-  | 'steal_coin'
+  | 'treasure'
   | 'pin'
   | 'xray_liar'
   | 'xray_truth'
@@ -75,7 +73,7 @@ export interface MirageState {
   stateVersion: number;
   phase: MiragePhase;
   round: number;
-  /** Rotates player vision lenses on every 4-round Mirage Flip */
+  /** Swaps player vision (trap <-> treasure) on every 4-round Mirage Flip */
   visionOffset: number;
   mirageFlipSeq: number;
   /** 25-tile 5x5 hidden grid */
@@ -83,8 +81,10 @@ export interface MirageState {
   crownTile: number;
   players: MiragePlayerState[];
   currentTurnIndex: number;
-  /** True when challenger caught a liar via X-Ray and gets 1 free extra move */
+  /** True when active player is taking a free bonus move (from Treasure or catching a liar via X-Ray) */
   extraMovePending: boolean;
+  /** Queued free bonus moves remaining after the current move completes */
+  bonusMovesQueued: number;
   /** Prevents double X-Ray spam in a single turn */
   xrayUsedThisTurn: boolean;
   pins: MiragePin[];

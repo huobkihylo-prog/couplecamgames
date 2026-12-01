@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Eye, RotateCcw, Shield, Sparkles } from 'lucide-react';
+import { RotateCcw, Shield, Sparkles } from 'lucide-react';
 import {
-  ROOM_SEAT_HEX,
   type ConnectionMode,
   type PeerMessage,
   type RoomPlayerSlot,
@@ -15,11 +14,9 @@ import {
   createInitialMirageState,
   findPlayerIndexBySeat,
   getLegalMoveTiles,
-  getPlayerVisionLayers,
+  getPlayerVisionLayer,
   getValidXRayTiles,
-  getVisibleTileForPlayer,
   MIRAGE_CROWNS_TO_WIN,
-  MIRAGE_FLIP_EVERY_ROUNDS,
   tileToRowCol,
 } from '../../game/mirageLogic';
 import type {
@@ -29,17 +26,25 @@ import type {
   MirageTileType,
 } from '../../game/mirageTypes';
 import { useI18n } from '../../i18n/LanguageContext';
-import { getLocalizedMirageLayerName, getMirageAiBluffLines } from '../../i18n/i18n';
+import {
+  getLocalizedMirageLayerName,
+  getLocalizedMirageWaitingText,
+  getMirageAiBluffLines,
+} from '../../i18n/i18n';
 import { ThrowablePopover } from '../ThrowableArtwork';
 import { MirageRulesModal } from './MirageRulesModal';
 import {
   MIRAGE_LAYER_THEME,
   MirageCrownSvg,
   MirageLayerIcon,
-  MiragePawnSvg,
-  MiragePinBadge,
   MirageTruthCoinSvg,
 } from './MirageArtwork';
+import {
+  getChibiMetaForSeat,
+  MirageChibiFaceIcon,
+  MirageChibiFigurineSvg,
+} from './MirageChibiArtwork';
+import { MirageIsometricBoard, type MirageDockMode } from './MirageIsometricBoard';
 
 interface MirageGameViewProps {
   connectionMode: ConnectionMode;
@@ -49,6 +54,8 @@ interface MirageGameViewProps {
   roomMirageState: MirageState | null;
   sfxMuted: boolean;
   rulesOpen: boolean;
+  localSpeaking?: boolean;
+  remoteSpeakingBySeat?: Record<number, boolean>;
   onCloseRules: () => void;
   onCommitMirageState: (state: MirageState, scores?: Record<string, number>) => Promise<void>;
   onSendPeerMessage: (msg: PeerMessage) => void;
@@ -64,9 +71,10 @@ interface MirageGameViewProps {
   onBackToRoomMenu: () => void;
 }
 
-type DockMode = 'move' | 'pin_safe' | 'pin_danger' | 'xray';
-
-function playMirageTone(kind: 'tap' | 'crown' | 'trap' | 'portal' | 'xray' | 'flip' | 'win', muted: boolean) {
+function playMirageTone(
+  kind: 'tap' | 'crown' | 'trap' | 'treasure' | 'xray' | 'flip' | 'win',
+  muted: boolean,
+) {
   if (muted || typeof window === 'undefined') return;
   try {
     const AudioCtx =
@@ -75,7 +83,13 @@ function playMirageTone(kind: 'tap' | 'crown' | 'trap' | 'portal' | 'xray' | 'fl
     if (!AudioCtx) return;
     const ctx = new AudioCtx();
     const now = ctx.currentTime;
-    const playNote = (freq: number, start: number, dur: number, type: OscillatorType = 'sine', vol = 0.08) => {
+    const playNote = (
+      freq: number,
+      start: number,
+      dur: number,
+      type: OscillatorType = 'sine',
+      vol = 0.08,
+    ) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = type;
@@ -90,20 +104,20 @@ function playMirageTone(kind: 'tap' | 'crown' | 'trap' | 'portal' | 'xray' | 'fl
     };
 
     if (kind === 'tap') {
-      playNote(520, 0, 0.09, 'triangle', 0.06);
+      playNote(540, 0, 0.085, 'triangle', 0.06);
     } else if (kind === 'crown') {
       playNote(587.3, 0, 0.14, 'triangle', 0.09);
       playNote(784, 0.08, 0.16, 'triangle', 0.09);
       playNote(1046.5, 0.16, 0.24, 'sine', 0.1);
     } else if (kind === 'trap') {
-      playNote(310, 0, 0.14, 'sawtooth', 0.05);
-      playNote(210, 0.11, 0.18, 'sawtooth', 0.05);
-    } else if (kind === 'portal') {
-      playNote(440, 0, 0.12, 'sine', 0.07);
-      playNote(660, 0.07, 0.14, 'sine', 0.08);
-      playNote(880, 0.14, 0.16, 'sine', 0.07);
+      playNote(320, 0, 0.13, 'sawtooth', 0.05);
+      playNote(205, 0.11, 0.18, 'sawtooth', 0.05);
+    } else if (kind === 'treasure') {
+      playNote(523.25, 0, 0.11, 'sine', 0.075);
+      playNote(659.25, 0.07, 0.13, 'triangle', 0.08);
+      playNote(987.77, 0.14, 0.18, 'sine', 0.08);
     } else if (kind === 'xray') {
-      playNote(740, 0, 0.18, 'sine', 0.07);
+      playNote(740, 0, 0.17, 'sine', 0.07);
       playNote(988, 0.09, 0.22, 'triangle', 0.08);
     } else if (kind === 'flip') {
       playNote(392, 0, 0.12, 'sine', 0.06);
@@ -132,6 +146,8 @@ export function MirageGameView({
   roomMirageState,
   sfxMuted,
   rulesOpen,
+  localSpeaking = false,
+  remoteSpeakingBySeat = {},
   onCloseRules,
   onCommitMirageState,
   onSendPeerMessage,
@@ -163,7 +179,7 @@ export function MirageGameView({
     return createInitialMirageState(fallbackPlayers, Date.now());
   });
 
-  const [dockMode, setDockMode] = useState<DockMode>('move');
+  const [dockMode, setDockMode] = useState<MirageDockMode>('move');
   const [activeFlipTile, setActiveFlipTile] = useState<{
     tileIndex: number;
     tileType: MirageTileType;
@@ -176,7 +192,9 @@ export function MirageGameView({
     seq: number;
   } | null>(null);
   const [waveFlipActive, setWaveFlipActive] = useState(false);
-  const [microPill, setMicroPill] = useState<{ id: number; text: string; tone: string } | null>(null);
+  const [microPill, setMicroPill] = useState<{ id: number; text: string; tone: string } | null>(
+    null,
+  );
   const [throwTarget, setThrowTarget] = useState<{
     seat: RoomSeatIndex;
     name: string;
@@ -235,7 +253,7 @@ export function MirageGameView({
     };
   }, [isHost, isSolo, registerPeerHandler, commitState]);
 
-  // Format whisper-thin micro-pill message for mid-game events
+  // Whisper-thin non-blocking top micro-toast for mid-game events
   const showMicroPill = useCallback((text: string, tone: string, seq: number) => {
     setMicroPill({ id: seq, text, tone });
     if (microPillTimerRef.current !== null) {
@@ -247,22 +265,21 @@ export function MirageGameView({
     }, 2200);
   }, []);
 
-  // React to state events (3D tile reveal flip, 1s X-Ray scan, 4-round Mirage Flip wave, sounds, micro-pill)
+  // 1. Tile reveal 3D crack/flip (~520ms)
   useEffect(() => {
-    // 1. Tile reveal 3D flip (~600ms)
     if (state.lastReveal && state.lastReveal.seq > lastRevealSeqRef.current) {
       lastRevealSeqRef.current = state.lastReveal.seq;
       const rev = state.lastReveal;
       setActiveFlipTile({ tileIndex: rev.tileIndex, tileType: rev.tileType, seq: rev.seq });
       const timer = window.setTimeout(() => {
         setActiveFlipTile((cur) => (cur && cur.seq === rev.seq ? null : cur));
-      }, 650);
+      }, 560);
       return () => window.clearTimeout(timer);
     }
   }, [state.lastReveal]);
 
+  // 2. X-Ray 1-second golden scan ring
   useEffect(() => {
-    // 2. X-Ray 1-second golden scan ring
     if (state.lastXRay && state.lastXRay.seq > lastXRaySeqRef.current) {
       lastXRaySeqRef.current = state.lastXRay.seq;
       const xr = state.lastXRay;
@@ -275,26 +292,26 @@ export function MirageGameView({
       playMirageTone('xray', sfxMuted);
       const timer = window.setTimeout(() => {
         setActiveXRayFx((cur) => (cur && cur.seq === xr.seq ? null : cur));
-      }, 1050);
+      }, 1100);
       return () => window.clearTimeout(timer);
     }
   }, [state.lastXRay, sfxMuted]);
 
+  // 3. Mirage Flip 4-round gentle island ripple (~600ms)
   useEffect(() => {
-    // 3. Mirage Flip 4-round wave ripple (~650ms)
     if (state.mirageFlipSeq > lastFlipSeqRef.current) {
       lastFlipSeqRef.current = state.mirageFlipSeq;
       setWaveFlipActive(true);
       playMirageTone('flip', sfxMuted);
       const timer = window.setTimeout(() => {
         setWaveFlipActive(false);
-      }, 720);
+      }, 680);
       return () => window.clearTimeout(timer);
     }
   }, [state.mirageFlipSeq, sfxMuted]);
 
+  // 4. Micro-toast & Web Audio feedback for game events
   useEffect(() => {
-    // 4. Micro-pill & audio feedback for major events
     if (state.lastEvent.seq <= lastEventSeqRef.current) return;
     lastEventSeqRef.current = state.lastEvent.seq;
     const ev = state.lastEvent;
@@ -311,24 +328,12 @@ export function MirageGameView({
         showMicroPill(`💥 ${actorName} ${t.mirageEventTrap}`, 'coral', ev.seq);
         break;
       case 'trap_shielded':
-        playMirageTone('portal', sfxMuted);
+        playMirageTone('treasure', sfxMuted);
         showMicroPill(`🛡️ ${actorName} ${t.mirageEventTrapShielded}`, 'sky', ev.seq);
         break;
-      case 'portal':
-        playMirageTone('portal', sfxMuted);
-        showMicroPill(`✨ ${actorName} ${t.mirageEventPortal}`, 'gold', ev.seq);
-        break;
-      case 'freeze':
-        playMirageTone('tap', sfxMuted);
-        showMicroPill(`❄️ ${actorName} ${t.mirageEventFreeze}`, 'sky', ev.seq);
-        break;
-      case 'steal_crown':
-        playMirageTone('crown', sfxMuted);
-        showMicroPill(`🧲 ${actorName} ${t.mirageEventStealCrown}`, 'sage', ev.seq);
-        break;
-      case 'steal_coin':
-        playMirageTone('portal', sfxMuted);
-        showMicroPill(`🪙 ${actorName} ${t.mirageEventStealCoin}`, 'sage', ev.seq);
+      case 'treasure':
+        playMirageTone('treasure', sfxMuted);
+        showMicroPill(`✨ ${actorName} ${t.mirageEventTreasure}`, 'gold', ev.seq);
         break;
       case 'xray_liar':
         showMicroPill(`🚨 ${t.mirageEventXRayLiar}`, 'coral', ev.seq);
@@ -383,7 +388,7 @@ export function MirageGameView({
     [isAuthoritative, localSeat, commitState, onSendPeerMessage],
   );
 
-  // Smart Solo AI turn loop (moves strategically, drops occasional pins, sends brief localized bluff lines)
+  // Smooth Solo AI turn loop (plays simplified 2-layer rules, drops believable pins, sends brief localized bluff lines)
   useEffect(() => {
     if (!isSolo || state.phase !== 'PLAYING') return;
     const activePlayer = state.players[state.currentTurnIndex];
@@ -402,7 +407,7 @@ export function MirageGameView({
       let working = cur;
       const now = Date.now();
 
-      // 1. Optional Promise Pin + brief localized bluff chat line
+      // 1. Optional Promise Pin + brief localized bluff line in chat
       if (decision.optionalPin) {
         working = applyMirageAction(
           working,
@@ -414,7 +419,6 @@ export function MirageGameView({
           },
           now,
         );
-        // Send a brief localized bluff chat message occasionally
         if ((working.round + aiIdx) % 2 === 0) {
           const lines = getMirageAiBluffLines(lang);
           const line = lines[(working.round + ai.seat) % lines.length];
@@ -422,7 +426,7 @@ export function MirageGameView({
         }
       }
 
-      // 2. Optional X-Ray expose when AI spots a clear lie
+      // 2. Optional X-Ray expose if AI spots a clear bluff
       if (decision.xrayTile !== undefined) {
         working = applyMirageAction(
           working,
@@ -432,7 +436,7 @@ export function MirageGameView({
         );
       }
 
-      // 3. Legal orthogonal move
+      // 3. Legal orthogonal step
       working = applyMirageAction(
         working,
         ai.seat,
@@ -463,16 +467,11 @@ export function MirageGameView({
   const activePlayer = state.players[state.currentTurnIndex] ?? state.players[0];
   const isMyTurn = state.phase === 'PLAYING' && activePlayer.seat === localPlayer.seat;
 
-  const localVisionLayers = useMemo(
-    () =>
-      getPlayerVisionLayers(
-        state.players.length,
-        localPlayerOrderIndex,
-        state.round,
-        state.visionOffset,
-      ),
-    [state.players.length, localPlayerOrderIndex, state.round, state.visionOffset],
+  const localVisionLayer = useMemo(
+    () => getPlayerVisionLayer(localPlayerOrderIndex, state.visionOffset),
+    [localPlayerOrderIndex, state.visionOffset],
   );
+  const visionTheme = MIRAGE_LAYER_THEME[localVisionLayer];
 
   const legalMoveSet = useMemo(
     () => new Set(isMyTurn ? getLegalMoveTiles(state, localPlayer.seat) : []),
@@ -484,7 +483,8 @@ export function MirageGameView({
     [isMyTurn, state, localPlayer.seat],
   );
 
-  const canUseXRay = isMyTurn && localPlayer.truthCoins > 0 && !state.xrayUsedThisTurn && validXRaySet.size > 0;
+  const canUseXRay =
+    isMyTurn && localPlayer.truthCoins > 0 && !state.xrayUsedThisTurn && validXRaySet.size > 0;
 
   // Auto-exit X-Ray mode if no longer usable
   useEffect(() => {
@@ -493,31 +493,53 @@ export function MirageGameView({
     }
   }, [dockMode, canUseXRay]);
 
-  const handleTileClick = (tileIndex: number) => {
-    if (state.phase !== 'PLAYING') return;
+  const handleTileClick = useCallback(
+    (tileIndex: number) => {
+      if (state.phase !== 'PLAYING') return;
 
-    if (dockMode === 'pin_safe' || dockMode === 'pin_danger') {
-      const kind: MiragePinKind = dockMode === 'pin_safe' ? 'safe' : 'danger';
-      dispatchAction({ type: 'PIN', tileIndex, kind });
-      playMirageTone('tap', sfxMuted);
-      setDockMode('move');
-      return;
-    }
+      if (dockMode === 'pin_safe' || dockMode === 'pin_danger') {
+        const kind: MiragePinKind = dockMode === 'pin_safe' ? 'safe' : 'danger';
+        dispatchAction({ type: 'PIN', tileIndex, kind });
+        playMirageTone('tap', sfxMuted);
+        setDockMode('move');
+        return;
+      }
 
-    if (dockMode === 'xray') {
-      if (!validXRaySet.has(tileIndex)) return;
-      dispatchAction({ type: 'XRAY', tileIndex });
-      setDockMode('move');
-      return;
-    }
+      if (dockMode === 'xray') {
+        if (!validXRaySet.has(tileIndex)) return;
+        dispatchAction({ type: 'XRAY', tileIndex });
+        setDockMode('move');
+        return;
+      }
 
-    // Normal Move mode: tap an orthogonally adjacent tile on your turn
-    if (isMyTurn && legalMoveSet.has(tileIndex)) {
-      dispatchAction({ type: 'MOVE', tileIndex });
-    }
-  };
+      if (isMyTurn && legalMoveSet.has(tileIndex)) {
+        dispatchAction({ type: 'MOVE', tileIndex });
+      }
+    },
+    [state.phase, dockMode, dispatchAction, sfxMuted, validXRaySet, isMyTurn, legalMoveSet],
+  );
 
-  const handleToggleDock = (mode: DockMode) => {
+  const getTileAriaLabel = useCallback(
+    (
+      tileIndex: number,
+      visibleLayer: MirageTileType,
+      isMoveTarget: boolean,
+      isXRayTarget: boolean,
+    ) => {
+      const { row, col } = tileToRowCol(tileIndex);
+      const parts = [`${row + 1}-${col + 1}`];
+      if (state.crownTile === tileIndex) parts.push('👑');
+      if (visibleLayer !== 'empty') parts.push(getLocalizedMirageLayerName(visibleLayer, lang));
+      const occupants = state.players.filter((p) => p.position === tileIndex);
+      if (occupants.length > 0) parts.push(occupants.map((p) => p.name).join(', '));
+      if (isMoveTarget) parts.push(t.mirageYourTurn);
+      if (isXRayTarget) parts.push(t.mirageXRayBtn);
+      return parts.join(' · ');
+    },
+    [state.crownTile, state.players, lang, t.mirageYourTurn, t.mirageXRayBtn],
+  );
+
+  const handleToggleDock = (mode: MirageDockMode) => {
     setDockMode((prev) => (prev === mode ? 'move' : mode));
   };
 
@@ -538,47 +560,66 @@ export function MirageGameView({
       ? state.players.find((p) => p.seat === state.winnerSeat) ?? null
       : null;
 
-  const roundsIntoFlipCycle = ((state.round - 1) % MIRAGE_FLIP_EVERY_ROUNDS) + 1;
+  // Dynamic 1-line Live Guide Pill copy directly below the floating island
+  const liveGuideText = useMemo(() => {
+    if (dockMode === 'pin_safe' || dockMode === 'pin_danger') {
+      return t.miragePinModeHint;
+    }
+    if (dockMode === 'xray') {
+      return t.mirageXRayModeHint;
+    }
+    if (isMyTurn) {
+      return state.extraMovePending ? t.mirageBonusGuide : t.mirageYourTurn;
+    }
+    return getLocalizedMirageWaitingText(activePlayer.name, lang);
+  }, [
+    dockMode,
+    isMyTurn,
+    state.extraMovePending,
+    activePlayer.name,
+    lang,
+    t.miragePinModeHint,
+    t.mirageXRayModeHint,
+    t.mirageBonusGuide,
+    t.mirageYourTurn,
+  ]);
+
+  const liveGuideTone =
+    dockMode === 'pin_safe'
+      ? 'sage'
+      : dockMode === 'pin_danger'
+        ? 'coral'
+        : dockMode === 'xray'
+          ? 'gold'
+          : isMyTurn
+            ? 'active'
+            : 'waiting';
 
   return (
     <div
       data-testid="mirage-game-view"
-      className="relative flex-1 min-h-0 w-full flex flex-col items-center justify-between overflow-hidden px-2.5 sm:px-4 pt-1.5 pb-2.5 select-none"
+      className="relative flex-1 min-h-0 w-full flex flex-col items-center justify-between overflow-hidden px-2.5 sm:px-5 pt-1.5 pb-2 select-none"
+      style={{
+        backgroundImage:
+          'radial-gradient(680px 420px at 14% 8%, rgba(255, 232, 224, 0.52), transparent 68%), radial-gradient(620px 420px at 88% 18%, rgba(254, 245, 214, 0.56), transparent 68%), radial-gradient(540px 360px at 50% 92%, rgba(227, 244, 235, 0.45), transparent 72%)',
+      }}
     >
-      {/* Whisper-thin non-blocking top micro-pill for mid-game events */}
-      {microPill && (
-        <div
-          key={microPill.id}
-          data-testid="mirage-micro-pill"
-          className="pointer-events-none fixed top-[48px] left-1/2 -translate-x-1/2 z-40 mirage-micro-pill"
-        >
-          <div
-            className={`px-3.5 py-1 rounded-full text-xs font-extrabold shadow-[0_10px_24px_rgba(31,36,45,0.12)] border backdrop-blur-md whitespace-nowrap ${
-              microPill.tone === 'coral'
-                ? 'bg-[#FFF1EE]/95 border-[#FFB8AC] text-[#C83B28]'
-                : microPill.tone === 'sage'
-                  ? 'bg-[#E9F9EF]/95 border-[#A6DBB9] text-[#1D703E]'
-                  : microPill.tone === 'sky'
-                    ? 'bg-[#EAF4FE]/95 border-[#A7D0F5] text-[#1D63A8]'
-                    : 'bg-[#FFF9E6]/95 border-[#F3D67B] text-[#9A6A08]'
-            }`}
-          >
-            {microPill.text}
-          </div>
-        </div>
-      )}
-
-      {/* TOP SECTION: Compact 2-4 Player Strip + Vision Lens Pill */}
-      <div className="w-full max-w-xl flex flex-col items-center gap-1.5 shrink-0">
-        {/* 2-4P Horizontal Strip */}
+      {/* TOP SECTION: 4 Compact Chibi Player Pills + Crystal-Clear Vision Lens Pill */}
+      <div className="w-full max-w-2xl flex flex-col items-center gap-1.5 shrink-0 z-10">
+        {/* Compact Chibi Player Strip (clean 2x2 grid on mobile for 3-4P so zero pills ever clip; single centered row on desktop) */}
         <div
           data-testid="mirage-player-strip"
-          className="w-full flex items-center justify-center gap-1.5 sm:gap-2 overflow-x-auto no-scrollbar py-0.5"
+          className={
+            state.players.length > 2
+              ? 'w-full max-w-[366px] sm:max-w-2xl grid grid-cols-2 sm:flex sm:flex-wrap sm:items-center sm:justify-center gap-1.5 sm:gap-2 py-0.5'
+              : 'w-full flex items-center justify-center gap-2 py-0.5'
+          }
         >
           {state.players.map((p) => {
-            const hex = ROOM_SEAT_HEX[p.color] ?? ROOM_SEAT_HEX.coral;
+            const chibiMeta = getChibiMetaForSeat(p.seat);
             const isCurrent = state.phase === 'PLAYING' && activePlayer.seat === p.seat;
             const isMe = p.seat === localPlayer.seat;
+            const isSpeaking = isMe ? localSpeaking : Boolean(remoteSpeakingBySeat[p.seat]);
 
             return (
               <div key={p.seat} className="relative shrink-0">
@@ -595,383 +636,233 @@ export function MirageGameView({
                       });
                     }
                   }}
-                  aria-label={
-                    isMe ? p.name : `${t.reactionTapToThrowAria} ${p.name}`
-                  }
-                  className={`relative flex items-center gap-1.5 px-2.5 py-1 rounded-2xl bg-white border transition-all touch-manipulation ${
-                    isCurrent
-                      ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/30 shadow-[0_6px_14px_rgba(255,107,87,0.18)]'
-                      : 'border-[#EAE4DC] shadow-2xs'
-                  } ${!isMe ? 'cursor-pointer hover:border-[#FF6B57]/50' : 'cursor-default'}`}
+                  aria-label={isMe ? p.name : `${t.reactionTapToThrowAria} ${p.name}`}
+                  style={{
+                    borderColor: isCurrent ? chibiMeta.ring : '#EAE4DC',
+                    boxShadow: isCurrent
+                      ? `0 0 0 2.5px ${chibiMeta.ring}44, 0 6px 14px rgba(31,36,45,0.1)`
+                      : '0 2px 6px rgba(31,36,45,0.05)',
+                  }}
+                  className={`relative flex items-center justify-between sm:justify-start gap-1.5 ps-1.5 pe-2 sm:pe-2.5 py-0.5 sm:py-1 rounded-full bg-white border transition-all touch-manipulation ${
+                    state.players.length > 2 ? 'w-full sm:w-auto' : ''
+                  } ${!isMe ? 'cursor-pointer hover:brightness-[0.99]' : 'cursor-default'}`}
                 >
-                  <span
-                    className="w-2.5 h-2.5 rounded-full shrink-0 border border-white shadow-2xs"
-                    style={{ backgroundColor: hex.dot }}
-                  />
-                  <span className="text-[11px] sm:text-xs font-extrabold text-[#1F242D] max-w-[68px] sm:max-w-[92px] truncate">
-                    {p.name}
-                  </span>
-                  <span
-                    className="inline-flex items-center gap-0.5 text-[11px] font-black text-[#B47808] tabular-nums"
-                    title={`${p.crowns}/${MIRAGE_CROWNS_TO_WIN}`}
-                  >
-                    <span aria-hidden="true">👑</span>
-                    <span>
-                      {p.crowns}/{MIRAGE_CROWNS_TO_WIN}
-                    </span>
-                  </span>
-                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-[#6B7280] tabular-nums">
-                    <MirageTruthCoinSvg className="w-3.5 h-3.5" />
-                    <span>{p.truthCoins}</span>
-                  </span>
-                  {p.shieldTurns > 0 && (
+                  <span className="inline-flex items-center gap-1.5 min-w-0">
+                    {/* Matching Mini Chibi Animal Face Icon + Live Speaking Ring */}
                     <span
-                      title={t.mirageShieldBadge}
-                      className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#E3F1FD] text-[#1D63A8]"
+                      className={`relative inline-flex items-center justify-center rounded-full shrink-0 ${
+                        isSpeaking ? 'ring-2 ring-[#22C55E] ring-offset-1' : ''
+                      }`}
                     >
-                      <Shield className="w-2.5 h-2.5" />
+                      <MirageChibiFaceIcon seat={p.seat} className="w-5 h-5 sm:w-7 sm:h-7" />
+                      {isSpeaking && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute -bottom-0.5 -end-0.5 w-2 h-2 sm:w-2.5 sm:h-2.5 rounded-full bg-[#22C55E] border border-white"
+                        />
+                      )}
                     </span>
-                  )}
+
+                    <span className="text-[11px] sm:text-xs font-extrabold text-[#1F242D] max-w-[82px] sm:max-w-[92px] truncate">
+                      {p.name}
+                    </span>
+                  </span>
+
+                  {/* Crown Score (`👑 2`) + Optional Shield */}
+                  <span className="inline-flex items-center gap-1 shrink-0">
+                    <span
+                      className="inline-flex items-center gap-0.5 text-[11px] sm:text-xs font-black text-[#B47808] tabular-nums"
+                      title={`${p.crowns}/${MIRAGE_CROWNS_TO_WIN}`}
+                    >
+                      <span aria-hidden="true">👑</span>
+                      <span>{p.crowns}</span>
+                    </span>
+
+                    {p.shieldTurns > 0 && (
+                      <span
+                        title={t.mirageShieldBadge}
+                        className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#E3F1FD] text-[#1D63A8]"
+                      >
+                        <Shield className="w-2.5 h-2.5" />
+                      </span>
+                    )}
+                  </span>
                 </button>
               </div>
             );
           })}
         </div>
 
-        {/* Crystal-Clear Vision Lens Pill + Turn Status */}
+        {/* Crystal-Clear Vision Lens Pill (Directly Above Island) */}
         <div
           data-testid="mirage-vision-pill"
-          className="flex flex-col sm:flex-row items-center justify-center gap-y-1 gap-x-2 px-3.5 py-1.5 sm:py-1 rounded-2xl sm:rounded-full bg-white/95 border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] shadow-2xs text-[11px] sm:text-xs"
+          data-vision-layer={localVisionLayer}
+          style={{
+            background: visionTheme.pillBg,
+            borderColor: visionTheme.pillBorder,
+            color: visionTheme.text,
+          }}
+          className="inline-flex items-center justify-center gap-1.5 px-3.5 py-1.5 rounded-full border border-b-[3px] shadow-[0_6px_16px_-6px_rgba(31,36,45,0.12)] text-xs sm:text-[13px] font-extrabold whitespace-nowrap"
         >
-          <div className="flex items-center justify-center gap-1.5 flex-wrap">
-            <span className="inline-flex items-center gap-1 font-extrabold text-[#1F242D]">
-              <Eye className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
-              <span>{t.mirageVisionLabel}:</span>
-            </span>
-
-            <div className="flex items-center gap-1">
-              {localVisionLayers.map((layer) => {
-                const theme = MIRAGE_LAYER_THEME[layer];
-                return (
-                  <span
-                    key={layer}
-                    data-testid={`mirage-vision-layer-${layer}`}
-                    style={{
-                      backgroundColor: theme.bg,
-                      borderColor: theme.border,
-                      color: theme.text,
-                    }}
-                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-extrabold leading-none"
-                  >
-                    <MirageLayerIcon layer={layer} className="w-3.5 h-3.5" />
-                    <span>{getLocalizedMirageLayerName(layer, lang)}</span>
-                  </span>
-                );
-              })}
-            </div>
-          </div>
-
-          <span className="hidden sm:inline text-[#D5CBBF]" aria-hidden="true">
-            ·
+          <span aria-hidden="true" className="text-sm leading-none">
+            👁️
           </span>
+          <span data-testid={`mirage-vision-layer-${localVisionLayer}`}>
+            {t.mirageVisionLabel}
+            {lang === 'fr' ? ' : ' : ': '}
+            {getLocalizedMirageLayerName(localVisionLayer, lang)}
+          </span>
+          <MirageLayerIcon layer={localVisionLayer} className="w-4 h-4 shrink-0" />
+        </div>
+      </div>
 
-          <div className="flex items-center justify-center gap-1.5">
-            <span
-              data-testid="mirage-turn-status"
-              className={`font-extrabold ${
-                isMyTurn ? 'text-[#FF6B57]' : 'text-[#6B7280]'
+      {/* CENTER: 3D Isometric Floating Island Board + Non-Blocking Sky Micro-Toast */}
+      <div className="relative flex-1 min-h-0 w-full flex flex-col items-center justify-center">
+        {microPill && (
+          <div
+            key={microPill.id}
+            data-testid="mirage-micro-pill"
+            className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 z-40 mirage-micro-pill max-w-[92vw]"
+          >
+            <div
+              className={`px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-extrabold shadow-[0_10px_24px_rgba(31,36,45,0.12)] border backdrop-blur-md truncate ${
+                microPill.tone === 'coral'
+                  ? 'bg-[#FFF1EE]/95 border-[#FFB8AC] text-[#C83B28]'
+                  : microPill.tone === 'sage'
+                    ? 'bg-[#E9F9EF]/95 border-[#A6DBB9] text-[#1D703E]'
+                    : microPill.tone === 'sky'
+                      ? 'bg-[#EAF4FE]/95 border-[#A7D0F5] text-[#1D63A8]'
+                      : 'bg-[#FFF9E6]/95 border-[#F3D67B] text-[#9A6A08]'
               }`}
             >
-              {isMyTurn
-                ? state.extraMovePending
-                  ? `⚡ ${t.mirageExtraMove}`
-                  : t.mirageYourTurn
-                : `${t.mirageWaitingTurn} ${activePlayer.name}`}
-            </span>
-
-            <span className="text-[#D5CBBF]" aria-hidden="true">
-              ·
-            </span>
-            <span className="text-[11px] font-bold text-[#9CA3AF] tabular-nums">
-              {t.mirageRoundLabel} {state.round} ({roundsIntoFlipCycle}/{MIRAGE_FLIP_EVERY_ROUNDS})
-            </span>
+              {microPill.text}
+            </div>
           </div>
-        </div>
-      </div>
-
-      {/* CENTER: Elevated Warm Ivory 5x5 3D Floating Board (Always LTR locked) */}
-      <div className="flex-1 min-h-0 w-full flex items-center justify-center py-1.5">
-        <div
-          dir="ltr"
-          data-testid="mirage-board-frame"
-          className="relative aspect-square w-full max-w-[min(92vw,448px)] max-h-[min(58dvh,448px)] rounded-[28px] bg-[#FFFDF9] border-2 border-[#EAE4DC] border-b-[6px] border-b-[#DDD2C2] shadow-[0_22px_50px_-14px_rgba(31,36,45,0.14),inset_0_2px_0_rgba(255,255,255,0.95)] p-2.5 sm:p-3.5"
-        >
-          <div
-            data-testid="mirage-grid"
-            className="w-full h-full grid grid-cols-5 grid-rows-5 gap-1.5 sm:gap-2"
-          >
-            {state.tiles.map((_, tileIndex) => {
-              const { row, col } = tileToRowCol(tileIndex);
-              const isRevealing = activeFlipTile?.tileIndex === tileIndex;
-              const isXRayScanning = activeXRayFx?.tileIndex === tileIndex;
-
-              // Client-side Split-Reality Privacy Filter:
-              // Only show local player's active vision layers (unless temporarily revealed by step flip or X-Ray)
-              const visibleLayer: MirageTileType = isRevealing
-                ? activeFlipTile.tileType
-                : isXRayScanning
-                  ? activeXRayFx.tileType
-                  : getVisibleTileForPlayer(state, localPlayerOrderIndex, tileIndex, null);
-
-              const layerTheme =
-                visibleLayer !== 'empty' ? MIRAGE_LAYER_THEME[visibleLayer] : null;
-
-              const hasCrown = state.crownTile === tileIndex;
-              const tilePawns = state.players.filter((p) => p.position === tileIndex);
-              const tilePins = state.pins.filter((p) => p.tileIndex === tileIndex);
-
-              const isMoveTarget = dockMode === 'move' && isMyTurn && legalMoveSet.has(tileIndex);
-              const isPinTarget = dockMode === 'pin_safe' || dockMode === 'pin_danger';
-              const isXRayTarget = dockMode === 'xray' && validXRaySet.has(tileIndex);
-              const isClickable =
-                state.phase === 'PLAYING' && (isMoveTarget || isPinTarget || isXRayTarget);
-
-              const tileLabelParts = [`${row + 1}-${col + 1}`];
-              if (hasCrown) tileLabelParts.push('👑');
-              if (visibleLayer !== 'empty') tileLabelParts.push(getLocalizedMirageLayerName(visibleLayer, lang));
-              if (tilePawns.length > 0) tileLabelParts.push(tilePawns.map((p) => p.name).join(', '));
-              if (isMoveTarget) tileLabelParts.push(t.mirageYourTurn);
-              if (isXRayTarget) tileLabelParts.push(t.mirageXRayBtn);
-
-              return (
-                <button
-                  key={tileIndex}
-                  type="button"
-                  aria-label={tileLabelParts.join(' · ')}
-                  data-testid={`mirage-tile-${tileIndex}`}
-                  data-tile-index={tileIndex}
-                  data-visible-layer={visibleLayer}
-                  data-legal-move={isMoveTarget ? 'true' : 'false'}
-                  data-xray-target={isXRayTarget ? 'true' : 'false'}
-                  onClick={() => handleTileClick(tileIndex)}
-                  style={{
-                    backgroundColor: layerTheme ? layerTheme.tileTint : '#FFFFFF',
-                    borderColor: isXRayScanning
-                      ? '#E8B931'
-                      : isMoveTarget
-                        ? '#FF8E7E'
-                        : isXRayTarget
-                          ? '#E8B931'
-                          : layerTheme
-                            ? layerTheme.border
-                            : '#EAE4DC',
-                    borderBottomColor: isXRayScanning
-                      ? '#C58E10'
-                      : isMoveTarget
-                        ? '#FF6B57'
-                        : isXRayTarget
-                          ? '#D09B16'
-                          : layerTheme
-                            ? layerTheme.bottomBorder
-                            : '#DDD3C5',
-                    animationDelay: waveFlipActive ? `${(row + col) * 42}ms` : undefined,
-                  }}
-                  className={`relative rounded-2xl border border-b-4 flex items-center justify-center transition-all duration-150 touch-manipulation overflow-visible ${
-                    isClickable
-                      ? 'cursor-pointer hover:-translate-y-0.5 active:translate-y-0.5'
-                      : 'cursor-default'
-                  } ${isRevealing ? 'mirage-tile-flip-3d' : ''} ${
-                    waveFlipActive ? 'mirage-wave-ripple' : ''
-                  }`}
-                >
-                  {/* Soft pulsing pastel ring for valid tap-to-move tiles */}
-                  {isMoveTarget && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-1 rounded-xl border-2 border-[#FF6B57]/75 mirage-move-pulse"
-                    />
-                  )}
-
-                  {/* X-Ray selectable halo */}
-                  {isXRayTarget && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute inset-1 rounded-xl border-2 border-[#E8B931] bg-[#FEF5D6]/35 mirage-move-pulse"
-                    />
-                  )}
-
-                  {/* Active 1-second Golden X-Ray Scan Ring */}
-                  {isXRayScanning && (
-                    <span
-                      aria-hidden="true"
-                      className="pointer-events-none absolute -inset-1 rounded-2xl border-2 border-[#E8B931] mirage-xray-ring z-20"
-                    />
-                  )}
-
-                  {/* Hidden Layer Subtle Symbol (ONLY visible to matching vision lens or during reveal/X-Ray) */}
-                  {visibleLayer !== 'empty' && (
-                    <span
-                      className={`pointer-events-none transition-opacity duration-200 ${
-                        tilePawns.length > 0 || hasCrown ? 'opacity-45 scale-90' : 'opacity-90'
-                      }`}
-                    >
-                      <MirageLayerIcon layer={visibleLayer} className="w-6 h-6 sm:w-7 sm:h-7" />
-                    </span>
-                  )}
-
-                  {/* Hovering 3D Golden Crown */}
-                  {hasCrown && (
-                    <span
-                      data-testid="mirage-crown-token"
-                      className="pointer-events-none absolute inset-0 flex items-center justify-center z-10 mirage-crown-hover"
-                    >
-                      <MirageCrownSvg className="w-8 h-8 sm:w-9 sm:h-9 drop-shadow-[0_6px_10px_rgba(232,185,49,0.45)]" />
-                    </span>
-                  )}
-
-                  {/* Sculpted 3D Pastel Pawns (clean side-by-side offset if sharing tile) */}
-                  {tilePawns.length > 0 && (
-                    <div className="pointer-events-none absolute inset-0 flex items-center justify-center z-20">
-                      {tilePawns.map((pawn, pIdx) => {
-                        const offsetClass =
-                          tilePawns.length === 1
-                            ? ''
-                            : tilePawns.length === 2
-                              ? pIdx === 0
-                                ? '-translate-x-2 -translate-y-0.5 scale-90'
-                                : 'translate-x-2 translate-y-0.5 scale-90'
-                              : pIdx === 0
-                                ? '-translate-x-2 -translate-y-1.5 scale-75'
-                                : pIdx === 1
-                                  ? 'translate-x-2 -translate-y-1.5 scale-75'
-                                  : pIdx === 2
-                                    ? '-translate-x-2 translate-y-1.5 scale-75'
-                                    : 'translate-x-2 translate-y-1.5 scale-75';
-
-                        return (
-                          <span
-                            key={pawn.seat}
-                            data-testid={`mirage-pawn-${pawn.seat}`}
-                            className={`transition-transform duration-200 ${offsetClass} ${
-                              activePlayer.seat === pawn.seat ? '-translate-y-0.5' : ''
-                            }`}
-                          >
-                            <MiragePawnSvg
-                              color={pawn.color}
-                              shielded={pawn.shieldTurns > 0}
-                              isActive={activePlayer.seat === pawn.seat}
-                              className="w-8 h-9 sm:w-9 sm:h-10 drop-shadow-[0_4px_6px_rgba(31,36,45,0.2)]"
-                            />
-                          </span>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Floating 3D Promise Pins (top-end corner of tile) */}
-                  {tilePins.length > 0 && (
-                    <div
-                      data-testid={`mirage-tile-pins-${tileIndex}`}
-                      className="pointer-events-none absolute -top-1.5 -right-1 flex flex-col items-end gap-0.5 z-30"
-                    >
-                      {tilePins.slice(0, 2).map((pin) => {
-                        const owner = state.players.find((pl) => pl.seat === pin.seat);
-                        return (
-                          <MiragePinBadge
-                            key={pin.seat}
-                            kind={pin.kind}
-                            ownerColor={owner?.color ?? 'coral'}
-                            compact={tilePins.length > 1}
-                          />
-                        );
-                      })}
-                    </div>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
-
-      {/* BOTTOM SECTION: Centered Ergonomic 3-Button Dock (with right clearance for FloatingChatHead) */}
-      <div className="pwa-safe-bottom w-full max-w-md flex flex-col items-center gap-1 shrink-0 pe-12 sm:pe-0">
-        {dockMode !== 'move' && (
-          <p
-            data-testid="mirage-dock-hint"
-            className="text-[11px] font-extrabold text-[#FF6B57] text-center leading-tight"
-          >
-            {dockMode === 'xray' ? t.mirageXRayModeHint : t.miragePinModeHint}
-          </p>
         )}
 
+        <MirageIsometricBoard
+          state={state}
+          localPlayerOrderIndex={localPlayerOrderIndex}
+          activeSeat={activePlayer.seat}
+          isMyTurn={isMyTurn}
+          dockMode={dockMode}
+          legalMoveSet={legalMoveSet}
+          validXRaySet={validXRaySet}
+          activeFlipTile={activeFlipTile}
+          activeXRayFx={activeXRayFx}
+          waveFlipActive={waveFlipActive}
+          onTileClick={handleTileClick}
+          getTileAriaLabel={getTileAriaLabel}
+        />
+      </div>
+
+      {/* BOTTOM SECTION: Dynamic 1-Line Live Guide Pill + Ergonomic 3-Button Action Bar */}
+      <div className="pwa-safe-bottom w-full max-w-xl flex flex-col items-center gap-2 shrink-0 z-10">
+        {/* Dynamic 1-Line Live Guide Pill (Directly Below Island) */}
         <div
-          data-testid="mirage-bottom-dock"
-          className="inline-flex items-center justify-center gap-2 p-1.5 rounded-2xl bg-white/95 border border-[#EAE4DC] border-b-4 border-b-[#DDD3C5] shadow-[0_10px_24px_rgba(31,36,45,0.08)]"
+          data-testid="mirage-live-guide"
+          role="status"
+          aria-live="polite"
+          className={`px-4 py-1.5 rounded-full border text-xs sm:text-[13px] font-extrabold tracking-tight shadow-2xs transition-colors max-w-full truncate ${
+            liveGuideTone === 'active'
+              ? 'bg-[#ECFDF3] border-[#86DFB0] text-[#146C3C]'
+              : liveGuideTone === 'sage'
+                ? 'bg-[#E9F8EF] border-[#78C796] text-[#186E3B]'
+                : liveGuideTone === 'coral'
+                  ? 'bg-[#FFEBE7] border-[#FFA294] text-[#C83B28]'
+                  : liveGuideTone === 'gold'
+                    ? 'bg-[#FEF6DC] border-[#F2CE6B] text-[#946306]'
+                    : 'bg-white/95 border-[#EAE4DC] text-[#5B6370]'
+          }`}
         >
-          {/* ✓ Safe Pin Toggle (Available even off-turn!) */}
-          <button
-            type="button"
-            data-testid="mirage-dock-safe"
-            onClick={() => handleToggleDock('pin_safe')}
-            aria-pressed={dockMode === 'pin_safe'}
-            className={`min-h-[40px] px-3 sm:px-4 rounded-xl border border-b-3 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-all touch-manipulation cursor-pointer ${
-              dockMode === 'pin_safe'
-                ? 'bg-[#68B684] border-[#4A9B68] border-b-[#367E51] text-white shadow-sm'
-                : 'bg-[#E9F8EF] hover:bg-[#DCF3E5] border-[#B4E2C5] border-b-[#8CCEA5] text-[#1D703E]'
-            }`}
-          >
-            <span aria-hidden="true">✓</span>
-            <span>{t.miragePinSafeBtn}</span>
-          </button>
+          <span data-testid="mirage-turn-status">{liveGuideText}</span>
+        </div>
 
-          {/* ✕ Danger Pin Toggle (Available even off-turn!) */}
-          <button
-            type="button"
-            data-testid="mirage-dock-danger"
-            onClick={() => handleToggleDock('pin_danger')}
-            aria-pressed={dockMode === 'pin_danger'}
-            className={`min-h-[40px] px-3 sm:px-4 rounded-xl border border-b-3 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-all touch-manipulation cursor-pointer ${
-              dockMode === 'pin_danger'
-                ? 'bg-[#FF6B57] border-[#E04D39] border-b-[#BA3624] text-white shadow-sm'
-                : 'bg-[#FFEBE7] hover:bg-[#FFDFD9] border-[#FFC2B7] border-b-[#F39A8B] text-[#C83B28]'
-            }`}
+        {/* Ergonomic 3-Button Tactile 3D Dock (centered symmetrically; FloatingChatHead stays safely above bottom 92px band) */}
+        <div className="w-full flex items-center justify-center px-1">
+          <div
+            data-testid="mirage-bottom-dock"
+            className="inline-flex items-center justify-center gap-2 p-1.5 rounded-2xl bg-white/95 border border-[#EAE4DC] border-b-4 border-b-[#DDD3C5] shadow-[0_12px_26px_rgba(31,36,45,0.09)]"
           >
-            <span aria-hidden="true">✕</span>
-            <span>{t.miragePinDangerBtn}</span>
-          </button>
+            {/* 1. ✓ Safe (Cream-Green 3D Tactile Pill) */}
+            <button
+              type="button"
+              data-testid="mirage-dock-safe"
+              onClick={() => handleToggleDock('pin_safe')}
+              aria-pressed={dockMode === 'pin_safe'}
+              className={`min-h-[42px] px-3 sm:px-4 rounded-xl border border-b-[3px] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-all touch-manipulation whitespace-nowrap cursor-pointer ${
+                dockMode === 'pin_safe'
+                  ? 'bg-gradient-to-b from-[#72C38E] to-[#54A871] border-[#3F8D5B] border-b-[#2F7347] text-white shadow-sm'
+                  : 'bg-gradient-to-b from-[#F5FDF7] to-[#E3F6EA] hover:brightness-[0.98] border-[#BCE4CB] border-b-[#8ECFA7] text-[#186E3B]'
+              }`}
+            >
+              <span aria-hidden="true" className="font-black">
+                ✓
+              </span>
+              <span>{t.miragePinSafeBtn}</span>
+            </button>
 
-          {/* 🪙 X-Ray Truth Coin Expose Button */}
-          <button
-            type="button"
-            data-testid="mirage-dock-xray"
-            disabled={!canUseXRay}
-            onClick={() => handleToggleDock('xray')}
-            aria-pressed={dockMode === 'xray'}
-            className={`min-h-[40px] px-3 sm:px-4 rounded-xl border border-b-3 text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-all touch-manipulation ${
-              !canUseXRay
-                ? 'bg-[#F5F2EC] border-[#EAE4DC] border-b-[#DDD3C5] text-[#9CA3AF] cursor-not-allowed'
-                : dockMode === 'xray'
-                  ? 'bg-[#E8B931] border-[#C99614] border-b-[#A57609] text-white shadow-sm cursor-pointer'
-                  : 'bg-[#FEF6DC] hover:bg-[#FDEFC4] border-[#F4D986] border-b-[#DCBA52] text-[#9A6A08] cursor-pointer'
-            }`}
-          >
-            <MirageTruthCoinSvg className="w-4 h-4 shrink-0" />
-            <span>{t.mirageXRayBtn}</span>
-            <span className="tabular-nums opacity-90">({localPlayer.truthCoins})</span>
-          </button>
+            {/* 2. ✕ Danger (Coral 3D Tactile Pill) */}
+            <button
+              type="button"
+              data-testid="mirage-dock-danger"
+              onClick={() => handleToggleDock('pin_danger')}
+              aria-pressed={dockMode === 'pin_danger'}
+              className={`min-h-[42px] px-3 sm:px-4 rounded-xl border border-b-[3px] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-all touch-manipulation whitespace-nowrap cursor-pointer ${
+                dockMode === 'pin_danger'
+                  ? 'bg-gradient-to-b from-[#FF7B69] to-[#F05843] border-[#D6432F] border-b-[#B53120] text-white shadow-sm'
+                  : 'bg-gradient-to-b from-[#FFF5F3] to-[#FFE3DD] hover:brightness-[0.98] border-[#FFC0B5] border-b-[#F39686] text-[#C83B28]'
+              }`}
+            >
+              <span aria-hidden="true" className="font-black">
+                ✕
+              </span>
+              <span>{t.miragePinDangerBtn}</span>
+            </button>
+
+            {/* 3. 🪙 X-Ray (Glossy Metallic Gold 3D Tactile Pill with Remaining Count Badge) */}
+            <button
+              type="button"
+              data-testid="mirage-dock-xray"
+              disabled={!canUseXRay}
+              onClick={() => handleToggleDock('xray')}
+              aria-pressed={dockMode === 'xray'}
+              className={`min-h-[42px] px-3 sm:px-4 rounded-xl border border-b-[3px] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 transition-all touch-manipulation whitespace-nowrap ${
+                !canUseXRay
+                  ? 'bg-[#F5F2EC] border-[#EAE4DC] border-b-[#DDD3C5] text-[#9CA3AF] cursor-not-allowed'
+                  : dockMode === 'xray'
+                    ? 'bg-gradient-to-b from-[#F5CF55] via-[#E8B931] to-[#D49C18] border-[#C48C0E] border-b-[#9E6E06] text-white shadow-[0_6px_14px_rgba(232,185,49,0.4)] cursor-pointer'
+                    : 'bg-gradient-to-b from-[#FFF9DC] via-[#FDEEB3] to-[#F6DA7B] hover:brightness-[0.98] border-[#EFC95C] border-b-[#CFA026] text-[#8B5D04] shadow-[inset_0_1px_0_rgba(255,255,255,0.85)] cursor-pointer'
+              }`}
+            >
+              <MirageTruthCoinSvg className="w-4 h-4 shrink-0" />
+              <span>{t.mirageXRayBtn}</span>
+              <span
+                className={`inline-flex items-center justify-center min-w-[20px] h-5 px-1 rounded-full text-[11px] font-black tabular-nums ${
+                  !canUseXRay
+                    ? 'bg-[#EAE4DC] text-[#6B7280]'
+                    : dockMode === 'xray'
+                      ? 'bg-white/25 text-white'
+                      : 'bg-white/85 text-[#8B5D04] border border-[#EBC65A]'
+                }`}
+              >
+                {localPlayer.truthCoins}
+              </span>
+            </button>
+          </div>
         </div>
       </div>
 
-      {/* Celebratory 3D Pastel Victory Card */}
+      {/* Celebratory 3D Pastel Victory Modal with Winning Chibi Figurine */}
       {state.phase === 'GAME_OVER' && winnerPlayer && (
         <div
           data-testid="mirage-victory-modal"
           className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-[#1F242D]/45 backdrop-blur-xs"
         >
           <div className="w-full max-w-sm rounded-3xl bg-[#FFFDF9] border border-[#EAE4DC] border-b-[5px] border-b-[#DDD2C2] shadow-[0_24px_60px_rgba(31,36,45,0.24)] p-6 text-center space-y-4">
-            <div className="mx-auto w-16 h-16 rounded-3xl bg-[#FEF6DC] border-2 border-[#F4D986] flex items-center justify-center shadow-sm">
-              <MirageCrownSvg className="w-11 h-11" />
+            <div className="mx-auto w-24 h-24 rounded-3xl bg-gradient-to-b from-[#FFF9DF] to-[#FEF1BF] border-2 border-[#F4D986] flex flex-col items-center justify-center shadow-sm relative">
+              <MirageCrownSvg className="w-9 h-8 -mb-2 z-10" />
+              <MirageChibiFigurineSvg seat={winnerPlayer.seat} isActive className="w-14 h-16" />
             </div>
 
             <div className="space-y-1">
@@ -986,26 +877,20 @@ export function MirageGameView({
             <div className="rounded-2xl bg-[#FAF7F2] border border-[#EAE4DC] p-3 space-y-1.5">
               {[...state.players]
                 .sort((a, b) => b.crowns - a.crowns)
-                .map((p) => {
-                  const hex = ROOM_SEAT_HEX[p.color] ?? ROOM_SEAT_HEX.coral;
-                  return (
-                    <div
-                      key={p.seat}
-                      className="flex items-center justify-between text-xs font-bold text-[#1F242D]"
-                    >
-                      <span className="inline-flex items-center gap-2 truncate">
-                        <span
-                          className="w-2.5 h-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: hex.dot }}
-                        />
-                        <span className="truncate">{p.name}</span>
-                      </span>
-                      <span className="font-extrabold text-[#B47808] tabular-nums">
-                        👑 {p.crowns}/{MIRAGE_CROWNS_TO_WIN}
-                      </span>
-                    </div>
-                  );
-                })}
+                .map((p) => (
+                  <div
+                    key={p.seat}
+                    className="flex items-center justify-between text-xs font-bold text-[#1F242D]"
+                  >
+                    <span className="inline-flex items-center gap-2 truncate">
+                      <MirageChibiFaceIcon seat={p.seat} className="w-5 h-5 shrink-0" />
+                      <span className="truncate">{p.name}</span>
+                    </span>
+                    <span className="font-extrabold text-[#B47808] tabular-nums">
+                      👑 {p.crowns}/{MIRAGE_CROWNS_TO_WIN}
+                    </span>
+                  </div>
+                ))}
             </div>
 
             <div className="flex flex-col sm:flex-row gap-2">

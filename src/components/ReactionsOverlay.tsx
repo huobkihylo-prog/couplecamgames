@@ -18,6 +18,18 @@ import {
 } from '../utils/reactionsLogic';
 import { playSoundboardSfx, playThrowableImpactSfx } from '../utils/sfxEngine';
 import { ThrowableSvg } from './ThrowableArtwork';
+import {
+  TomatoFlightOverlay,
+  TomatoSplatImpact,
+  type TomatoFlightData,
+  type TomatoSplatData,
+} from './TomatoSplatEffect';
+import {
+  TOMATO_SHAKE_DURATION_MS,
+  TOMATO_SPLAT_HOLD_MS,
+  TOMATO_SPLAT_TOTAL_MS,
+} from '../utils/tomatoSplatPhysics';
+import { useI18n } from '../i18n/LanguageContext';
 
 interface ActiveThrowFlight {
   id: string;
@@ -61,12 +73,18 @@ const IMPACT_DURATION_MS = 520;
 const TRAIL_DURATION_MS = 2250;
 const SFX_CHIP_DURATION_MS = 1800;
 
-function getElementCenter(selector: string): { x: number; y: number } | null {
+function getElementRect(selector: string): DOMRect | null {
   if (typeof document === 'undefined') return null;
   const el = document.querySelector(selector);
   if (!el) return null;
   const rect = el.getBoundingClientRect();
   if (rect.width === 0 && rect.height === 0) return null;
+  return rect;
+}
+
+function getElementCenter(selector: string): { x: number; y: number } | null {
+  const rect = getElementRect(selector);
+  if (!rect) return null;
   return {
     x: rect.left + rect.width / 2,
     y: rect.top + rect.height / 2,
@@ -84,6 +102,43 @@ function triggerTargetPillWiggle(targetPlayerId: string): void {
   window.setTimeout(() => {
     el.classList.remove('reaction-pill-wiggle');
   }, 540);
+}
+
+const tomatoJuiceTimerMap = new WeakMap<Element, number>();
+const tomatoShakeTimerMap = new WeakMap<Element, number>();
+
+/**
+ * Applies the comically violent 350ms tomato impact wobble + subtle translucent red juice tint
+ * directly to the struck player's avatar card/pill, cleanly removing both after fade-out.
+ */
+function triggerTomatoTargetImpact(targetPlayerId: string): DOMRect | null {
+  if (typeof document === 'undefined') return null;
+  const el = document.querySelector(`[data-reaction-target="${targetPlayerId}"]`);
+  if (!el) return null;
+
+  // 1) Sudden violent wobble/vibration over 350ms
+  const prevShake = tomatoShakeTimerMap.get(el);
+  if (prevShake !== undefined) window.clearTimeout(prevShake);
+  el.classList.remove('tomato-pill-impact-shake');
+  void (el as HTMLElement).offsetWidth;
+  el.classList.add('tomato-pill-impact-shake');
+  const shakeTimer = window.setTimeout(() => {
+    el.classList.remove('tomato-pill-impact-shake');
+    tomatoShakeTimerMap.delete(el);
+  }, TOMATO_SHAKE_DURATION_MS + 30);
+  tomatoShakeTimerMap.set(el, shakeTimer);
+
+  // 2) Subtle translucent red juice tint coating the pill, fading cleanly after 1.8s
+  const prevJuice = tomatoJuiceTimerMap.get(el);
+  if (prevJuice !== undefined) window.clearTimeout(prevJuice);
+  el.classList.add('tomato-pill-juiced');
+  const juiceTimer = window.setTimeout(() => {
+    el.classList.remove('tomato-pill-juiced');
+    tomatoJuiceTimerMap.delete(el);
+  }, TOMATO_SPLAT_HOLD_MS + 250);
+  tomatoJuiceTimerMap.set(el, juiceTimer);
+
+  return el.getBoundingClientRect();
 }
 
 /**
@@ -208,8 +263,10 @@ export function ReactionsOverlay({
   roomPlayers,
   sfxMuted,
 }: ReactionsOverlayProps) {
+  const { t } = useI18n();
   const [flights, setFlights] = useState<ActiveThrowFlight[]>([]);
   const [impacts, setImpacts] = useState<ActiveImpactBurst[]>([]);
+  const [tomatoSplats, setTomatoSplats] = useState<TomatoSplatData[]>([]);
   const [trails, setTrails] = useState<ActiveTrailBatch[]>([]);
   const [sfxBanners, setSfxBanners] = useState<ActiveSfxBanner[]>([]);
 
@@ -296,6 +353,27 @@ export function ReactionsOverlay({
     }
   }, [latestReaction]);
 
+  const handleTomatoImpact = (flight: TomatoFlightData) => {
+    setFlights((prev) => prev.filter((f) => f.id !== flight.id));
+    const liveRect = triggerTomatoTargetImpact(flight.targetPlayerId);
+    if (!sfxMutedRef.current) {
+      playThrowableImpactSfx('tomato');
+    }
+
+    const splat: TomatoSplatData = {
+      id: `${flight.id}-splat`,
+      x: liveRect ? liveRect.left + liveRect.width / 2 : flight.endX,
+      y: liveRect ? liveRect.top + liveRect.height / 2 : flight.endY,
+      targetWidth: liveRect ? liveRect.width : 116,
+      targetHeight: liveRect ? liveRect.height : 44,
+      targetPlayerId: flight.targetPlayerId,
+    };
+    setTomatoSplats((prev) => [...prev.slice(-4), splat]);
+    window.setTimeout(() => {
+      setTomatoSplats((prev) => prev.filter((s) => s.id !== splat.id));
+    }, TOMATO_SPLAT_TOTAL_MS);
+  };
+
   const handleFlightImpact = (flight: ActiveThrowFlight) => {
     setFlights((prev) => prev.filter((f) => f.id !== flight.id));
     triggerTargetPillWiggle(flight.targetPlayerId);
@@ -304,15 +382,13 @@ export function ReactionsOverlay({
     }
 
     const impactColor =
-      flight.item === 'tomato'
-        ? '#EF4444'
-        : flight.item === 'crown'
-          ? '#E8B931'
-          : flight.item === 'rose'
-            ? '#F43F5E'
-            : flight.item === 'pillow'
-              ? '#FB7185'
-              : '#FF6B57';
+      flight.item === 'crown'
+        ? '#E8B931'
+        : flight.item === 'rose'
+          ? '#F43F5E'
+          : flight.item === 'pillow'
+            ? '#FB7185'
+            : '#FF6B57';
 
     const burst: ActiveImpactBurst = {
       id: `${flight.id}-impact`,
@@ -333,18 +409,35 @@ export function ReactionsOverlay({
       aria-hidden="true"
       className="fixed inset-0 pointer-events-none z-50 overflow-hidden"
     >
-      {/* 1. Parabolic Avatar Throwables */}
-      {flights.map((flight) => (
-        <ParabolicThrowableFlight
-          key={flight.id}
-          flight={flight}
-          onImpact={handleFlightImpact}
-        />
-      ))}
+      {/* 1. Parabolic Avatar Throwables (Tomato gets dedicated 3D arc + streak + leaf sparks) */}
+      {flights.map((flight) =>
+        flight.item === 'tomato' ? (
+          <TomatoFlightOverlay
+            key={flight.id}
+            flight={flight}
+            onImpact={handleTomatoImpact}
+          />
+        ) : (
+          <ParabolicThrowableFlight
+            key={flight.id}
+            flight={flight}
+            onImpact={handleFlightImpact}
+          />
+        ),
+      )}
 
       {/* 2. Target Pill Impact Bursts */}
       {impacts.map((burst) => (
         <ImpactBurst key={burst.id} burst={burst} />
+      ))}
+
+      {/* 2b. Dramatic Juicy 3D Tomato Splats (irregular splatter, 15 physics droplets/pulp/seeds, drips, 800ms comic pop) */}
+      {tomatoSplats.map((splat) => (
+        <TomatoSplatImpact
+          key={splat.id}
+          splat={splat}
+          popLabel={t.reactionTomatoSplatPop}
+        />
       ))}
 
       {/* 3. Floating Reaction Trails along Side Edge (right-4) */}

@@ -28,8 +28,8 @@
         },
         "activeGame": {
           "type": ["string", "null"],
-          "enum": [null, "parcheesi", "monopoly", "mirage"],
-          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', or 'mirage' only when Host launches that game."
+          "enum": [null, "parcheesi", "monopoly", "mirage", "pool"],
+          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', 'mirage', or 'pool' only when Host launches that game."
         },
         "scores": {
           "type": "object",
@@ -56,6 +56,10 @@
         "mirageState": {
           "type": ["object", "null"],
           "description": "Authoritative 2-4 player MIRAGE Split-Reality 5x5 board state with monotonic stateVersion, hidden tiles, pins, and events."
+        },
+        "poolState": {
+          "type": ["object", "null"],
+          "description": "Authoritative 8-Ball Pool match snapshot (resting ball positions, turn, groups, throttled aim, and single shot event) with monotonic stateVersion."
         },
         "voice": {
           "type": ["object", "null"],

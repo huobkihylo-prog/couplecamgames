@@ -7,6 +7,8 @@ export interface TranslationDictionary {
   dir: 'ltr' | 'rtl';
   // Global / Brand / Toolbar
   brandName: string;
+  splashPlayersBadge: string;
+  splashLoading: string;
   roomLabel: string;
   lobbyShort: string;
   copyShort: string;
@@ -137,6 +139,7 @@ export interface TranslationDictionary {
   reactionSfxMuteAria: string;
   reactionSfxUnmuteAria: string;
   reactionSoundboardLabel: string;
+  reactionTomatoSplatPop: string;
   throwableRose: string;
   throwableConfetti: string;
   throwablePillow: string;
@@ -266,7 +269,7 @@ export interface TranslationDictionary {
   monoRailroadRent4: string;
   monoUtilityDesc1: string;
   monoUtilityDesc2: string;
-  // MIRAGE Split-Reality Board Game
+  // MIRAGE Split-Reality 3D Island Game
   roomMenuMirageBadge: string;
   roomMenuMirageTitle: string;
   roomMenuMirageDesc: string;
@@ -274,10 +277,9 @@ export interface TranslationDictionary {
   roomMenuPlayersBadge: string;
   mirageVisionLabel: string;
   mirageLayerTrap: string;
-  mirageLayerPortal: string;
-  mirageLayerFreeze: string;
-  mirageLayerSteal: string;
+  mirageLayerTreasure: string;
   mirageYourTurn: string;
+  mirageBonusGuide: string;
   mirageExtraMove: string;
   mirageWaitingTurn: string;
   mirageRoundLabel: string;
@@ -289,10 +291,7 @@ export interface TranslationDictionary {
   mirageEventCrown: string;
   mirageEventTrap: string;
   mirageEventTrapShielded: string;
-  mirageEventPortal: string;
-  mirageEventFreeze: string;
-  mirageEventStealCrown: string;
-  mirageEventStealCoin: string;
+  mirageEventTreasure: string;
   mirageEventXRayLiar: string;
   mirageEventXRayTruth: string;
   mirageEventXRayScan: string;
@@ -310,6 +309,53 @@ export interface TranslationDictionary {
   mirageRulesStep3Body: string;
   mirageGotItBtn: string;
   mirageShieldBadge: string;
+  // 8-Ball Pool
+  roomMenuPoolBadge: string;
+  roomMenuPoolTitle: string;
+  roomMenuPoolDesc: string;
+  roomMenuPoolPlayBtn: string;
+  roomMenuPoolPlayersBadge: string;
+  poolGuideLabel: string;
+  poolGuideOn: string;
+  poolGuideOff: string;
+  poolGuideBadgeOn: string;
+  poolGuideBadgeOff: string;
+  poolSkinLabel: string;
+  poolSkinClassic: string;
+  poolSkinGirly: string;
+  poolSkinGolden: string;
+  poolSolids: string;
+  poolStripes: string;
+  poolOpenTable: string;
+  poolEightBallShot: string;
+  poolBallInHand: string;
+  poolBallInHandHint: string;
+  poolFoul: string;
+  poolScratch: string;
+  poolYourTurn: string;
+  poolBreakShot: string;
+  poolWaitingTurn: string;
+  poolSpinTitle: string;
+  poolSpinReset: string;
+  poolSpinAria: string;
+  poolPowerPullHint: string;
+  poolFineAimLeftAria: string;
+  poolFineAimRightAria: string;
+  poolSpectatorBadge: string;
+  poolSwapPlayersBtn: string;
+  poolRematchBtn: string;
+  poolWinTitle: string;
+  poolWinSubEight: string;
+  poolWinSubEarlyEight: string;
+  poolWinSubScratchEight: string;
+  poolRulesTitle: string;
+  poolRulesSubtitle: string;
+  poolRulesStep1Title: string;
+  poolRulesStep1Body: string;
+  poolRulesStep2Title: string;
+  poolRulesStep2Body: string;
+  poolRulesStep3Title: string;
+  poolRulesStep3Body: string;
   // PWA Install Banner & Shareable Invite Links
   pwaBannerTitle: string;
   pwaBannerSub: string;
@@ -335,6 +381,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     langName: 'Français',
     dir: 'ltr',
     brandName: 'TitritGames',
+    splashPlayersBadge: '2 à 4 Joueurs',
+    splashLoading: 'Chargement...',
     roomLabel: 'Salon',
     lobbyShort: 'Salon',
     copyShort: 'Copier',
@@ -459,6 +507,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     reactionSfxMuteAria: 'Couper les sons de réaction',
     reactionSfxUnmuteAria: 'Activer les sons de réaction',
     reactionSoundboardLabel: 'Sons',
+    reactionTomatoSplatPop: 'SPLATCH ! 🍅💦',
     throwableRose: 'Rose',
     throwableConfetti: 'Confettis',
     throwablePillow: 'Oreiller',
@@ -585,49 +634,91 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     monoRailroadRent4: '4 gares possédées',
     monoUtilityDesc1: '1 compagnie : 4 × la somme des dés.',
     monoUtilityDesc2: '2 compagnies : 10 × la somme des dés.',
-    roomMenuMirageBadge: 'BLUFF & RÉALITÉ DIVISÉE · 5×5',
+    roomMenuMirageBadge: 'ÎLE 3D & BLUFF · 5×5',
     roomMenuMirageTitle: 'MIRAGE',
-    roomMenuMirageDesc: 'Chacun voit un plateau différent. Bluffe, pose des repères et décroche 3 Couronnes !',
+    roomMenuMirageDesc: 'Pièges Corail ou Trésors Or : chacun ne voit qu’une moitié de l’île. Bluffe et attrape 3 Couronnes !',
     roomMenuMiragePlayBtn: 'Lancer MIRAGE',
     roomMenuPlayersBadge: '2–4 Joueurs',
     mirageVisionLabel: 'Ta vision',
-    mirageLayerTrap: 'Pièges',
-    mirageLayerPortal: 'Portails',
-    mirageLayerFreeze: 'Glace',
-    mirageLayerSteal: 'Vol',
-    mirageYourTurn: 'À toi ! Touche une case',
+    mirageLayerTrap: 'Pièges Corail',
+    mirageLayerTreasure: 'Trésors Or',
+    mirageYourTurn: 'Touche une case lumineuse pour avancer',
+    mirageBonusGuide: 'Coup bonus ! Touche une case lumineuse',
     mirageExtraMove: 'Coup bonus gratuit !',
-    mirageWaitingTurn: 'Tour de',
+    mirageWaitingTurn: 'Au tour de',
     mirageRoundLabel: 'Manche',
     miragePinSafeBtn: 'Sûr',
     miragePinDangerBtn: 'Danger',
     mirageXRayBtn: 'Rayon X',
-    miragePinModeHint: 'Touche une case pour poser ton repère',
-    mirageXRayModeHint: 'Touche un repère ou une case voisine',
-    mirageEventCrown: 'a capturé une Couronne !',
-    mirageEventTrap: 'est tombé dans un Piège !',
+    miragePinModeHint: 'Touche une case pour poser ton indice',
+    mirageXRayModeHint: 'Touche une case pour utiliser le Rayon X',
+    mirageEventCrown: 'a attrapé une Couronne !',
+    mirageEventTrap: 'a fissuré un Piège Corail !',
     mirageEventTrapShielded: 'a bloqué le Piège grâce au Bouclier !',
-    mirageEventPortal: 's’est téléporté via un Portail !',
-    mirageEventFreeze: 'a glissé sur une case Glace !',
-    mirageEventStealCrown: 'a volé une Couronne !',
-    mirageEventStealCoin: 'a gagné +1 Pièce de Vérité !',
-    mirageEventXRayLiar: 'Menteur démasqué ! Coup bonus !',
-    mirageEventXRayTruth: 'C’était vrai ! Bouclier gagné !',
-    mirageEventXRayScan: 'Scan Rayon X révélé !',
-    mirageEventFlip: 'Mirage Flip ! Vos visions tournent !',
+    mirageEventTreasure: 'a trouvé un Trésor Or ! Coup bonus !',
+    mirageEventXRayLiar: 'Bluff démasqué ! Coup bonus !',
+    mirageEventXRayTruth: 'Indice honnête ! Bouclier gagné !',
+    mirageEventXRayScan: 'Case révélée par Rayon X !',
+    mirageEventFlip: 'Mirage Flip ! Vos visions s’échangent !',
     mirageWinnerTitle: 'Victoire MIRAGE !',
-    mirageWinnerSubtitle: '3 Couronnes Dorées réunies sur le plateau !',
+    mirageWinnerSubtitle: '3 Couronnes Dorées réunies sur l’île flottante !',
     miragePlayAgain: 'Rejouer',
     mirageRulesTitle: 'Règles de MIRAGE',
-    mirageRulesSubtitle: '3 étapes pour bluffer et décrocher 3 Couronnes Dorées.',
+    mirageRulesSubtitle: 'Compris en 5 secondes : bluffe et récolte 3 Couronnes Dorées.',
     mirageRulesStep1Title: '1. Vision Divisée',
-    mirageRulesStep1Body: 'Chaque joueur ne voit qu’une partie des cases cachées (Pièges, Portails, Glace, Vol). Tous les 4 tours, les visions tournent !',
-    mirageRulesStep2Title: '2. Repères de Promesse',
-    mirageRulesStep2Body: 'Pose à tout moment un repère Sûr ou Danger sur une case — pour aider… ou tendre un piège.',
-    mirageRulesStep3Title: '3. Pièces de Vérité (Rayon X)',
-    mirageRulesStep3Body: 'Scanne un repère suspect ! Si l’adversaire mentait, il recule de 2 cases et tu gagnes un coup gratuit. S’il disait vrai, il gagne un Bouclier !',
+    mirageRulesStep1Body: 'La moitié des joueurs voit les Pièges Corail (qui te renvoient au coin) et l’autre voit les Trésors Or (qui offrent un coup bonus). Tous les 4 tours, vos visions s’échangent !',
+    mirageRulesStep2Title: '2. Avance & Bluffe',
+    mirageRulesStep2Body: 'Touche une case lumineuse pour avancer vers la Couronne. Pose ton indice Sûr (✓) ou Danger (✕) sur n’importe quelle case pour aider ou bluffer !',
+    mirageRulesStep3Title: '3. Rayon X Doré',
+    mirageRulesStep3Body: 'Tu as 2 Pièces de Vérité. Scanne un indice suspect : si c’était un bluff, le menteur recule de 2 cases et tu gagnes un coup bonus ! Sinon il reçoit un Bouclier.',
     mirageGotItBtn: 'C’est parti !',
     mirageShieldBadge: 'Bouclier',
+    roomMenuPoolBadge: 'BILLARD 3D · 60 FPS',
+    roomMenuPoolTitle: 'Billard 8-Ball',
+    roomMenuPoolDesc: 'Table bois & feutre pastel, effets de bille blanche, guide de visée au choix et vraies règles 8-Ball.',
+    roomMenuPoolPlayBtn: 'Lancer Billard 8-Ball',
+    roomMenuPoolPlayersBadge: '2 Joueurs',
+    poolGuideLabel: 'Guide de visée',
+    poolGuideOn: 'Activé',
+    poolGuideOff: 'Désactivé',
+    poolGuideBadgeOn: 'Guide : ON',
+    poolGuideBadgeOff: 'Guide : OFF',
+    poolSkinLabel: 'Table & Queue',
+    poolSkinClassic: 'Classique',
+    poolSkinGirly: 'Girly',
+    poolSkinGolden: 'Doré',
+    poolSolids: 'Pleines',
+    poolStripes: 'Rayées',
+    poolOpenTable: 'Table ouverte',
+    poolEightBallShot: 'Coup de la 8 !',
+    poolBallInHand: 'Bille en main',
+    poolBallInHandHint: 'Glisse la bille blanche où tu veux sur le tapis',
+    poolFoul: 'Faute',
+    poolScratch: 'Bille blanche empochée !',
+    poolYourTurn: 'À toi de jouer',
+    poolBreakShot: 'Casse d’ouverture !',
+    poolWaitingTurn: 'Au tour de',
+    poolSpinTitle: 'Effet bille blanche',
+    poolSpinReset: 'Centrer',
+    poolSpinAria: 'Régler l’effet de la bille blanche',
+    poolPowerPullHint: 'Tire pour doser',
+    poolFineAimLeftAria: 'Visée fine gauche',
+    poolFineAimRightAria: 'Visée fine droite',
+    poolSpectatorBadge: 'Mode spectateur en direct',
+    poolSwapPlayersBtn: 'Changer les joueurs',
+    poolRematchBtn: 'Revanche',
+    poolWinTitle: 'Victoire 8-Ball !',
+    poolWinSubEight: 'Bille 8 empochée avec maîtrise !',
+    poolWinSubEarlyEight: 'L’adversaire a empoché la 8 trop tôt !',
+    poolWinSubScratchEight: 'Faute adverse sur la bille 8 !',
+    poolRulesTitle: 'Règles du Billard 8-Ball',
+    poolRulesSubtitle: 'Précision, effets et stratégie : vide ton groupe puis empoche la 8.',
+    poolRulesStep1Title: '1. Casse & Choix du groupe',
+    poolRulesStep1Body: 'Après la casse, la table reste ouverte. Le premier joueur qui empoche légalement une bille Pleine (1–7) ou Rayée (9–15) verrouille son groupe.',
+    poolRulesStep2Title: '2. Enchaînement & Fautes',
+    poolRulesStep2Body: 'Empoche une de tes billes pour rejouer. Empocher la blanche, toucher la mauvaise bille en premier ou ne toucher aucune bande donne « Bille en main » à l’adversaire.',
+    poolRulesStep3Title: '3. Victoire sur la Bille 8',
+    poolRulesStep3Body: 'Une fois tes 7 billes empochées, empoche proprement la 8 pour gagner ! L’empocher trop tôt ou faire faute en même temps fait perdre immédiatement.',
     pwaBannerTitle: 'Installer TitritGames',
     pwaBannerSub: 'Joue en plein écran comme une vraie application.',
     pwaInstallBtn: 'Installer l’app',
@@ -649,6 +740,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     langName: 'English',
     dir: 'ltr',
     brandName: 'TitritGames',
+    splashPlayersBadge: '2–4 Players',
+    splashLoading: 'Loading...',
     roomLabel: 'Room',
     lobbyShort: 'Lobby',
     copyShort: 'Copy',
@@ -773,6 +866,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     reactionSfxMuteAria: 'Mute reaction sounds',
     reactionSfxUnmuteAria: 'Unmute reaction sounds',
     reactionSoundboardLabel: 'Sounds',
+    reactionTomatoSplatPop: 'SPLAT ! 🍅💦',
     throwableRose: 'Rose',
     throwableConfetti: 'Confetti',
     throwablePillow: 'Pillow',
@@ -899,49 +993,91 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     monoRailroadRent4: '4 railroads owned',
     monoUtilityDesc1: '1 utility owned: 4× dice roll.',
     monoUtilityDesc2: '2 utilities owned: 10× dice roll.',
-    roomMenuMirageBadge: 'SPLIT-REALITY BLUFFING · 5×5',
+    roomMenuMirageBadge: '3D FLOATING ISLAND · 5×5',
     roomMenuMirageTitle: 'MIRAGE',
-    roomMenuMirageDesc: 'Every player sees different hidden tiles. Bluff, drop pins, and claim 3 Golden Crowns!',
+    roomMenuMirageDesc: 'Coral Traps vs. Gold Treasures: everyone sees half the secret island. Bluff and claim 3 Crowns!',
     roomMenuMiragePlayBtn: 'Play MIRAGE',
     roomMenuPlayersBadge: '2–4 Players',
     mirageVisionLabel: 'Your Vision',
-    mirageLayerTrap: 'Traps',
-    mirageLayerPortal: 'Portals',
-    mirageLayerFreeze: 'Freeze',
-    mirageLayerSteal: 'Steal',
-    mirageYourTurn: 'Your turn! Tap a tile',
-    mirageExtraMove: 'Free extra move!',
+    mirageLayerTrap: 'Coral Traps',
+    mirageLayerTreasure: 'Gold Treasures',
+    mirageYourTurn: 'Tap a glowing tile to move',
+    mirageBonusGuide: 'Bonus move! Tap a glowing tile',
+    mirageExtraMove: 'Free bonus move!',
     mirageWaitingTurn: 'Turn:',
     mirageRoundLabel: 'Round',
     miragePinSafeBtn: 'Safe',
     miragePinDangerBtn: 'Danger',
     mirageXRayBtn: 'X-Ray',
-    miragePinModeHint: 'Tap any tile to drop your Promise Pin',
-    mirageXRayModeHint: 'Tap a pinned or adjacent tile to expose it',
+    miragePinModeHint: 'Tap any tile to place your pin',
+    mirageXRayModeHint: 'Tap a tile to scan with X-Ray',
     mirageEventCrown: 'claimed a Golden Crown!',
-    mirageEventTrap: 'triggered a Trap!',
+    mirageEventTrap: 'cracked a Coral Trap!',
     mirageEventTrapShielded: 'blocked a Trap with Shield!',
-    mirageEventPortal: 'warped through a Portal!',
-    mirageEventFreeze: 'slid across Freeze ice!',
-    mirageEventStealCrown: 'stole a Golden Crown!',
-    mirageEventStealCoin: 'gained +1 Truth Coin!',
-    mirageEventXRayLiar: 'Caught lying! Free extra move!',
-    mirageEventXRayTruth: 'Told the truth! Shield granted!',
-    mirageEventXRayScan: 'X-Ray exposed tile!',
-    mirageEventFlip: 'Mirage Flip! Vision lenses shifted!',
+    mirageEventTreasure: 'found Gold Treasure! Bonus move!',
+    mirageEventXRayLiar: 'Bluff caught! Free bonus move!',
+    mirageEventXRayTruth: 'Honest pin! Shield granted!',
+    mirageEventXRayScan: 'Tile revealed by X-Ray!',
+    mirageEventFlip: 'Mirage Flip! Visions swapped!',
     mirageWinnerTitle: 'MIRAGE Victory!',
-    mirageWinnerSubtitle: 'Collected 3 Golden Crowns across Split-Reality!',
+    mirageWinnerSubtitle: 'Collected 3 Golden Crowns on the floating island!',
     miragePlayAgain: 'Play Again',
     mirageRulesTitle: 'How to Play MIRAGE',
-    mirageRulesSubtitle: '3 quick steps to bluff your way to 3 Golden Crowns.',
+    mirageRulesSubtitle: 'Learned in 5 seconds: bluff your way to 3 Golden Crowns.',
     mirageRulesStep1Title: '1. Split Vision',
-    mirageRulesStep1Body: 'Every player sees only their own hidden tile layer (Traps, Portals, Freeze, or Steal). Every 4 rounds, a Mirage Flip rotates everyone’s vision!',
-    mirageRulesStep2Title: '2. Promise Pins',
-    mirageRulesStep2Body: 'Drop a Safe or Danger pin on any tile at any time — guide your friends or set a clever bluff.',
-    mirageRulesStep3Title: '3. Truth Coins (X-Ray)',
-    mirageRulesStep3Body: 'Scan a suspicious pin! Catch a liar to bounce them back 2 tiles and earn a free extra move. Challenge an honest pin and they earn a Shield!',
+    mirageRulesStep1Body: 'Half the players see Coral Traps (bounce back to corner) and the other half see Gold Treasures (instant bonus move). Every 4 rounds, visions swap!',
+    mirageRulesStep2Title: '2. Move & Bluff',
+    mirageRulesStep2Body: 'Tap a glowing adjacent tile to race for the Golden Crown. Place a Safe (✓) or Danger (✕) pin on any tile to guide friends or bluff rivals!',
+    mirageRulesStep3Title: '3. Golden X-Ray',
+    mirageRulesStep3Body: 'Start with 2 Truth Coins. Scan a suspicious pin: catch a bluff to bounce the liar back 2 tiles and earn a free bonus move! Honest pins earn a Shield.',
     mirageGotItBtn: 'Let’s Play!',
     mirageShieldBadge: 'Shield',
+    roomMenuPoolBadge: '3D BILLIARDS · 60 FPS',
+    roomMenuPoolTitle: '8-Ball Pool',
+    roomMenuPoolDesc: 'Luxury oak & pastel felt table, cue spin physics, optional aiming guide, and official 8-Ball rules.',
+    roomMenuPoolPlayBtn: 'Play 8-Ball Pool',
+    roomMenuPoolPlayersBadge: '2 Players',
+    poolGuideLabel: 'Aiming Guide',
+    poolGuideOn: 'ON',
+    poolGuideOff: 'OFF',
+    poolGuideBadgeOn: 'Guide: ON',
+    poolGuideBadgeOff: 'Guide: OFF',
+    poolSkinLabel: 'Table & Cue',
+    poolSkinClassic: 'Classic',
+    poolSkinGirly: 'Girly',
+    poolSkinGolden: 'Golden',
+    poolSolids: 'Solids',
+    poolStripes: 'Stripes',
+    poolOpenTable: 'Open Table',
+    poolEightBallShot: '8-Ball Shot!',
+    poolBallInHand: 'Ball in Hand',
+    poolBallInHandHint: 'Drag the cue ball anywhere on the table',
+    poolFoul: 'Foul',
+    poolScratch: 'Cue ball scratched!',
+    poolYourTurn: 'Your Turn',
+    poolBreakShot: 'Break Shot!',
+    poolWaitingTurn: 'Turn:',
+    poolSpinTitle: 'Cue Ball Spin',
+    poolSpinReset: 'Center',
+    poolSpinAria: 'Adjust cue ball spin',
+    poolPowerPullHint: 'Pull to shoot',
+    poolFineAimLeftAria: 'Fine aim left',
+    poolFineAimRightAria: 'Fine aim right',
+    poolSpectatorBadge: 'Live Spectator Mode',
+    poolSwapPlayersBtn: 'Swap Players',
+    poolRematchBtn: 'Rematch',
+    poolWinTitle: '8-Ball Victory!',
+    poolWinSubEight: 'Sunk the 8-ball cleanly for the win!',
+    poolWinSubEarlyEight: 'Opponent pocketed the 8-ball early!',
+    poolWinSubScratchEight: 'Opponent scratched on the 8-ball!',
+    poolRulesTitle: '8-Ball Pool Rules',
+    poolRulesSubtitle: 'Precision, English spin, and strategy: clear your group, then sink the 8.',
+    poolRulesStep1Title: '1. Break & Open Table',
+    poolRulesStep1Body: 'The table stays open after the break. Legally pocketing a Solid (1–7) or Stripe (9–15) locks your group for the match.',
+    poolRulesStep2Title: '2. Keep Turning & Fouls',
+    poolRulesStep2Body: 'Pocket one of your own balls to shoot again. Scratching, hitting an opponent’s ball first, or missing a rail gives Ball in Hand.',
+    poolRulesStep3Title: '3. Sink the 8-Ball to Win',
+    poolRulesStep3Body: 'Once all 7 of your balls are pocketed, sink the 8-ball cleanly to win! Pocketing it early or scratching on the 8 loses immediately.',
     pwaBannerTitle: 'Install TitritGames',
     pwaBannerSub: 'Play full-screen like a native mobile game.',
     pwaInstallBtn: 'Install App',
@@ -963,6 +1099,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     langName: 'العربية',
     dir: 'rtl',
     brandName: 'TitritGames',
+    splashPlayersBadge: '2–4 لاعبين',
+    splashLoading: 'جاري التحميل...',
     roomLabel: 'الغرفة',
     lobbyShort: 'الغرفة',
     copyShort: 'نسخ',
@@ -1087,6 +1225,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     reactionSfxMuteAria: 'كتم أصوات التفاعل',
     reactionSfxUnmuteAria: 'تشغيل أصوات التفاعل',
     reactionSoundboardLabel: 'أصوات',
+    reactionTomatoSplatPop: 'طاخ ! 🍅💦',
     throwableRose: 'وردة',
     throwableConfetti: 'قصاصات احتفال',
     throwablePillow: 'وسادة',
@@ -1213,49 +1352,91 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     monoRailroadRent4: '4 محطات',
     monoUtilityDesc1: 'شركة واحدة: 4 × مجموع النرد.',
     monoUtilityDesc2: 'شركتان: 10 × مجموع النرد.',
-    roomMenuMirageBadge: 'خداع ورؤية منقسمة · 5×5',
+    roomMenuMirageBadge: 'جزيرة ثلاثية الأبعاد · 5×5',
     roomMenuMirageTitle: 'MIRAGE',
-    roomMenuMirageDesc: 'كل لاعب يرى طبقة مخفية مختلفة. اخدع خصومك، ضع علاماتك واجمع 3 تيجان ذهبية!',
+    roomMenuMirageDesc: 'فخاخ مرجانية أم كنوز ذهبية؟ كل لاعب يرى نصف أسرار الجزيرة. اخدع خصومك واجمع 3 تيجان!',
     roomMenuMiragePlayBtn: 'ابدأ MIRAGE',
     roomMenuPlayersBadge: '2–4 لاعبين',
     mirageVisionLabel: 'رؤيتك',
-    mirageLayerTrap: 'الفخاخ',
-    mirageLayerPortal: 'البوابات',
-    mirageLayerFreeze: 'الجليد',
-    mirageLayerSteal: 'السرقة',
-    mirageYourTurn: 'دورك! اضغط على خانة',
+    mirageLayerTrap: 'فخاخ مرجانية',
+    mirageLayerTreasure: 'كنوز ذهبية',
+    mirageYourTurn: 'المس مربعاً مضيئاً للتحرك',
+    mirageBonusGuide: 'حركة إضافية! المس مربعاً مضيئاً',
     mirageExtraMove: 'حركة إضافية مجانية!',
     mirageWaitingTurn: 'دور',
     mirageRoundLabel: 'الجولة',
     miragePinSafeBtn: 'آمن',
     miragePinDangerBtn: 'خطر',
     mirageXRayBtn: 'أشعة X',
-    miragePinModeHint: 'اضغط على أي خانة لوضع علامتك',
-    mirageXRayModeHint: 'اضغط على خانة بها علامة أو مجاورة لك',
+    miragePinModeHint: 'المس أي مربع لوضع علامتك',
+    mirageXRayModeHint: 'المس مربعاً لفحصه بالأشعة',
     mirageEventCrown: 'حصل على تاج ذهبي!',
-    mirageEventTrap: 'وقع في فخ!',
+    mirageEventTrap: 'وقع في فخ مرجاني!',
     mirageEventTrapShielded: 'صدّ الفخ بالدرع الواقي!',
-    mirageEventPortal: 'انتقل عبر بوابة ذهبية!',
-    mirageEventFreeze: 'انزلق على خانة الجليد!',
-    mirageEventStealCrown: 'سرق تاجاً ذهبياً!',
-    mirageEventStealCoin: 'حصل على عملة حقيقة إضافية!',
-    mirageEventXRayLiar: 'تم كشف الكذب! حركة إضافية!',
-    mirageEventXRayTruth: 'كان صادقاً! حصل على درع!',
-    mirageEventXRayScan: 'تم فحص الخانة بالأشعة!',
+    mirageEventTreasure: 'وجد كنزاً ذهبياً! حركة إضافية!',
+    mirageEventXRayLiar: 'تم كشف الخداع! حركة إضافية!',
+    mirageEventXRayTruth: 'علامة صادقة! حصل على درع!',
+    mirageEventXRayScan: 'تم كشف المربع بالأشعة!',
     mirageEventFlip: 'انقلاب ميراج! تبدلت الرؤية!',
     mirageWinnerTitle: 'فوز في MIRAGE!',
-    mirageWinnerSubtitle: 'جمع 3 تيجان ذهبية بذكاء وخداع!',
+    mirageWinnerSubtitle: 'جمع 3 تيجان ذهبية فوق الجزيرة العائمة!',
     miragePlayAgain: 'العب مجدداً',
     mirageRulesTitle: 'قواعد لعبة MIRAGE',
-    mirageRulesSubtitle: '3 خطوات سريعة للفوز بـ 3 تيجان ذهبية.',
+    mirageRulesSubtitle: 'تُفهم في 5 ثوانٍ: اخدع خصومك واجمع 3 تيجان ذهبية.',
     mirageRulesStep1Title: '1. الرؤية المنقسمة',
-    mirageRulesStep1Body: 'كل لاعب يرى طبقة واحدة فقط من الخانات المخفية (فخاخ، بوابات، جليد، أو سرقة). كل 4 جولات تنقلب الرؤية بين الجميع!',
-    mirageRulesStep2Title: '2. علامات الوعد',
-    mirageRulesStep2Body: 'ضع علامة آمن أو خطر على أي خانة في أي وقت لتساعد الآخرين أو تخدعهم بذكاء.',
-    mirageRulesStep3Title: '3. عملات الحقيقة (أشعة X)',
-    mirageRulesStep3Body: 'افحص أي علامة مشكوك فيها! إذا كذب الخصم يتراجع خطوتين وتكسب حركة مجانية، وإذا صدق يحصل على درع يحميه!',
+    mirageRulesStep1Body: 'نصف اللاعبين يرى الفخاخ المرجانية (تعيدك للزاوية) والنصف الآخر يرى الكنوز الذهبية (تمنحك حركة إضافية). كل 4 جولات تتبدل الرؤية!',
+    mirageRulesStep2Title: '2. تحرك واخدع',
+    mirageRulesStep2Body: 'المس مربعاً مضيئاً مجاوراً لتقترب من التاج. ضع علامة آمن (✓) أو خطر (✕) على أي مربع لمساعدة الأصدقاء أو خداع المنافسين!',
+    mirageRulesStep3Title: '3. الأشعة الذهبية',
+    mirageRulesStep3Body: 'تبدأ بعملتَي حقيقة. افحص أي علامة مشكوك فيها: إذا كانت خدعة يتراجع الكاذب خطوتين وتكسب حركة مجانية، وإذا كانت صادقة يحصل على درع!',
     mirageGotItBtn: 'هيا نلعب!',
     mirageShieldBadge: 'درع',
+    roomMenuPoolBadge: 'بلياردو ثلاثي الأبعاد · 60 إطار',
+    roomMenuPoolTitle: 'بلياردو 8 كرات',
+    roomMenuPoolDesc: 'طاولة فاخرة بخشب البلوط، تحكم بدوران الكرة البيضاء، دليل تصويب اختياري وقواعد 8 كرات الرسمية.',
+    roomMenuPoolPlayBtn: 'ابدأ بلياردو 8 كرات',
+    roomMenuPoolPlayersBadge: 'لاعبان',
+    poolGuideLabel: 'دليل التصويب',
+    poolGuideOn: 'مفعّل',
+    poolGuideOff: 'متوقف',
+    poolGuideBadgeOn: 'الدليل: مفعّل',
+    poolGuideBadgeOff: 'الدليل: متوقف',
+    poolSkinLabel: 'الطاولة والعصا',
+    poolSkinClassic: 'كلاسيكي',
+    poolSkinGirly: 'وردي',
+    poolSkinGolden: 'ذهبي',
+    poolSolids: 'كاملة',
+    poolStripes: 'مخططة',
+    poolOpenTable: 'طاولة مفتوحة',
+    poolEightBallShot: 'ضربة الكرة 8!',
+    poolBallInHand: 'الكرة في اليد',
+    poolBallInHandHint: 'اسحب الكرة البيضاء وضعها في أي مكان',
+    poolFoul: 'خطأ',
+    poolScratch: 'سقطت الكرة البيضاء!',
+    poolYourTurn: 'دورك الآن',
+    poolBreakShot: 'ضربة الافتتاح!',
+    poolWaitingTurn: 'دور',
+    poolSpinTitle: 'دوران الكرة البيضاء',
+    poolSpinReset: 'توسيط',
+    poolSpinAria: 'تعديل دوران الكرة البيضاء',
+    poolPowerPullHint: 'اسحب للتسديد',
+    poolFineAimLeftAria: 'تصويب دقيق يسار',
+    poolFineAimRightAria: 'تصويب دقيق يمين',
+    poolSpectatorBadge: 'مشاهدة مباشرة للمباراة',
+    poolSwapPlayersBtn: 'تبديل اللاعبين',
+    poolRematchBtn: 'مباراة جديدة',
+    poolWinTitle: 'فوز بلياردو 8 كرات!',
+    poolWinSubEight: 'تم إدخال الكرة 8 ببراعة!',
+    poolWinSubEarlyEight: 'أدخل المنافس الكرة 8 مبكراً!',
+    poolWinSubScratchEight: 'ارتكب المنافس خطأ على الكرة 8!',
+    poolRulesTitle: 'قواعد بلياردو 8 كرات',
+    poolRulesSubtitle: 'دقة وتأثير دوران واستراتيجية: أنهِ مجموعتك ثم أدخل الكرة 8.',
+    poolRulesStep1Title: '1. الافتتاح وتحديد المجموعة',
+    poolRulesStep1Body: 'تبقى الطاولة مفتوحة بعد الافتتاح. أول لاعب يدخل كرة كاملة (1–7) أو مخططة (9–15) بشكل قانوني يحجز مجموعته.',
+    poolRulesStep2Title: '2. استمرار الدور والأخطاء',
+    poolRulesStep2Body: 'إدخال إحدى كراتك يمنحك ضربة إضافية. سقوط البيضاء أو لمس كرة الخصم أولاً أو عدم لمس أي حافة يمنح الخصم «الكرة في اليد».',
+    poolRulesStep3Title: '3. الفوز بالكرة 8',
+    poolRulesStep3Body: 'بعد إدخال كراتك السبع، أدخل الكرة 8 بشكل قانوني للفوز! إدخالها مبكراً أو ارتكاب خطأ معها يعني الخسارة فوراً.',
     pwaBannerTitle: 'تثبيت TitritGames',
     pwaBannerSub: 'العب بملء الشاشة تماماً مثل تطبيق أصلي.',
     pwaInstallBtn: 'تثبيت التطبيق',
@@ -1369,16 +1550,13 @@ export function getSoloAiReplies(lang: Language): readonly string[] {
 
 export function getLocalizedMirageLayerName(layer: MirageLayerType, lang: Language): string {
   const dict = TRANSLATIONS[lang];
-  switch (layer) {
-    case 'trap':
-      return dict.mirageLayerTrap;
-    case 'portal':
-      return dict.mirageLayerPortal;
-    case 'freeze':
-      return dict.mirageLayerFreeze;
-    case 'steal':
-      return dict.mirageLayerSteal;
-  }
+  return layer === 'trap' ? dict.mirageLayerTrap : dict.mirageLayerTreasure;
+}
+
+export function getLocalizedMirageWaitingText(name: string, lang: Language): string {
+  if (lang === 'fr') return `Au tour de ${name}...`;
+  if (lang === 'ar') return `دور ${name}...`;
+  return `${name}'s turn...`;
 }
 
 export function getMirageQuickBluffChips(lang: Language): readonly string[] {

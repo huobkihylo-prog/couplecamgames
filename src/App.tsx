@@ -11,12 +11,15 @@ import { RoomMenuView } from './components/RoomMenuView';
 import { ParchisiDuoGameView } from './components/ParchisiDuoGameView';
 import { MonopolyGameView } from './components/monopoly/MonopolyGameView';
 import { MirageGameView } from './components/mirage/MirageGameView';
+import { PoolGameView } from './components/pool/PoolGameView';
 import type { MonopolyTokenId } from './game/monopolyTypes';
+import type { PoolLaunchOptions, PoolTableSkin } from './game/poolTypes';
 import { FloatingChatHead } from './components/FloatingChatHead';
 import { ReactionsOverlay } from './components/ReactionsOverlay';
 import { LeaveRoomModal } from './components/LeaveRoomModal';
 import { ToastStack, type AppToast } from './components/ToastStack';
 import { GameErrorBoundary } from './components/GameErrorBoundary';
+import { SplashScreen } from './components/SplashScreen';
 import { LanguageProvider, useI18n } from './i18n/LanguageContext';
 import { getMirageQuickBluffChips } from './i18n/i18n';
 import { RoomProvider, useRoom } from './context/RoomContext';
@@ -62,12 +65,15 @@ function TitritGamesApp() {
     roomGameState,
     roomMonopolyState,
     roomMirageState,
+    roomPoolState,
     parcheesiWins,
     monopolyWins,
     mirageWins,
+    poolWins,
     recordParchisiVictory,
     recordMonopolyVictory,
     recordMirageVictory,
+    recordPoolVictory,
     localStream,
     micMuted,
     micStatus,
@@ -104,12 +110,14 @@ function TitritGamesApp() {
     startParcheesi,
     startMonopoly,
     startMirage,
+    startPool,
     returnToRoomMenu,
     setDiceCount,
     setGameMode,
     commitRoomGameState,
     commitMonopolyState,
     commitMirageState,
+    commitPoolState,
     appendSoloBotChatMessage,
     toggleMic,
     sendData,
@@ -145,7 +153,9 @@ function TitritGamesApp() {
         ? 'monopoly'
         : activeGame === 'mirage'
           ? 'mirage'
-          : 'room-menu';
+          : activeGame === 'pool'
+            ? 'pool'
+            : 'room-menu';
 
   useEffect(() => {
     setRulesOpen(false);
@@ -224,6 +234,18 @@ function TitritGamesApp() {
       void startMirage();
       return;
     }
+    if (auto === 'pool') {
+      const guideParam = params.get('guide');
+      const skinParam = params.get('skin');
+      const tableSkin: PoolTableSkin =
+        skinParam === 'girly' || skinParam === 'golden' ? skinParam : 'classic';
+      startSoloMode(playerName);
+      void startPool({
+        guideEnabled: guideParam !== 'off',
+        tableSkin,
+      });
+      return;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -278,6 +300,15 @@ function TitritGamesApp() {
     void startMirage();
   }, [startMirage]);
 
+  const handleStartPool = useCallback(
+    (options: PoolLaunchOptions) => {
+      soundFx.click();
+      pendingGameMessagesRef.current = [];
+      void startPool(options);
+    },
+    [startPool],
+  );
+
   const handleReturnToRoomMenu = useCallback(() => {
     soundFx.click();
     setChatOpen(false);
@@ -304,6 +335,8 @@ function TitritGamesApp() {
 
   return (
     <MotionConfig reducedMotion="user">
+      <SplashScreen />
+
       {isRestoringSession && !inRoom && (
         <div
           data-testid="reconnecting-overlay"
@@ -343,26 +376,28 @@ function TitritGamesApp() {
         </motion.div>
       ) : (
         <div className="h-[100dvh] overflow-hidden flex flex-col bg-[#FAF7F2] text-[#1F242D]">
-          <SessionToolbar
-            screen={screen}
-            connectionMode={connectionMode}
-            roomCode={roomCode}
-            isHostOrAi={isHost || isAIMode}
-            micMuted={micMuted}
-            hasLocalMic={hasLocalMic}
-            localAudioLevel={localAudioLevel}
-            voiceStatus={voiceStatus}
-            sfxMuted={sfxMuted}
-            onToggleMic={toggleMic}
-            onRetryVoiceCall={retryVoiceCall}
-            onToggleSfx={handleToggleSfx}
-            onOpenRules={() => setRulesOpen(true)}
-            onOpenTrade={() => setTradeOpen(true)}
-            canOpenTrade={monopolyCanOpenTrade}
-            onReturnToRoomMenu={handleReturnToRoomMenu}
-            onRequestLeaveRoom={() => setLeaveModalOpen(true)}
-            onNotify={pushToast}
-          />
+          {screen !== 'pool' && (
+            <SessionToolbar
+              screen={screen}
+              connectionMode={connectionMode}
+              roomCode={roomCode}
+              isHostOrAi={isHost || isAIMode}
+              micMuted={micMuted}
+              hasLocalMic={hasLocalMic}
+              localAudioLevel={localAudioLevel}
+              voiceStatus={voiceStatus}
+              sfxMuted={sfxMuted}
+              onToggleMic={toggleMic}
+              onRetryVoiceCall={retryVoiceCall}
+              onToggleSfx={handleToggleSfx}
+              onOpenRules={() => setRulesOpen(true)}
+              onOpenTrade={() => setTradeOpen(true)}
+              canOpenTrade={monopolyCanOpenTrade}
+              onReturnToRoomMenu={handleReturnToRoomMenu}
+              onRequestLeaveRoom={() => setLeaveModalOpen(true)}
+              onNotify={pushToast}
+            />
+          )}
 
           {screen === 'room-menu' && (
             <motion.div
@@ -390,6 +425,7 @@ function TitritGamesApp() {
                 parcheesiWins={parcheesiWins}
                 monopolyWins={monopolyWins}
                 mirageWins={mirageWins}
+                poolWins={poolWins}
                 micMuted={micMuted}
                 micStatus={micStatus}
                 micHint={micHint}
@@ -412,6 +448,7 @@ function TitritGamesApp() {
                 onStartParcheesi={handleStartParcheesi}
                 onStartMonopoly={handleStartMonopoly}
                 onStartMirage={handleStartMirage}
+                onStartPool={handleStartPool}
                 onToggleMic={toggleMic}
                 onRetryVoiceCall={retryVoiceCall}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
@@ -449,7 +486,6 @@ function TitritGamesApp() {
                   localSeat={localSeat}
                   roomPlayers={roomPlayers}
                   localDiceSkin={diceSkin}
-                  onSetDiceSkin={setDiceSkin}
                   lockedDiceCount={diceCount}
                   lockedGameMode={gameMode}
                   roomGameState={roomGameState}
@@ -590,6 +626,8 @@ function TitritGamesApp() {
                   roomMirageState={roomMirageState}
                   sfxMuted={sfxMuted}
                   rulesOpen={rulesOpen}
+                  localSpeaking={localSpeaking}
+                  remoteSpeakingBySeat={remoteSpeakingBySeat}
                   onCloseRules={() => setRulesOpen(false)}
                   onCommitMirageState={commitMirageState}
                   onSendPeerMessage={sendData}
@@ -599,6 +637,52 @@ function TitritGamesApp() {
                   onAppendSoloBotChat={appendSoloBotChatMessage}
                   onVictory={recordMirageVictory}
                   onBackToRoomMenu={handleReturnToRoomMenu}
+                />
+              </motion.div>
+            </GameErrorBoundary>
+          )}
+
+          {screen === 'pool' && (
+            <GameErrorBoundary
+              resetKey={`${roomCode}-${screen}`}
+              canReturnToRoomMenu={isHost || isAIMode}
+              onReturnToRoomMenu={handleReturnToRoomMenu}
+              title={t.errorBoundaryTitle}
+              subtitle={t.errorBoundarySub}
+              returnLabel={t.backToRoomMenu}
+            >
+              <motion.div
+                key="pool-screen"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
+              >
+                <PoolGameView
+                  connectionMode={connectionMode}
+                  isHost={isHost}
+                  localSeat={localSeat}
+                  roomPlayers={roomPlayers}
+                  roomPoolState={roomPoolState}
+                  sfxMuted={sfxMuted}
+                  micMuted={micMuted}
+                  hasLocalMic={hasLocalMic}
+                  localAudioLevel={localAudioLevel}
+                  voiceStatus={voiceStatus}
+                  localSpeaking={localSpeaking}
+                  remoteSpeakingBySeat={remoteSpeakingBySeat}
+                  onToggleMic={toggleMic}
+                  onRetryVoiceCall={retryVoiceCall}
+                  onCommitPoolState={commitPoolState}
+                  onStartPool={startPool}
+                  onSendPeerMessage={sendData}
+                  registerPeerHandler={registerPeerHandler}
+                  onThrowReaction={(item, targetSeat) => {
+                    void sendRoomReaction('throw', item, targetSeat);
+                  }}
+                  reactionCooldownActive={reactionCooldownActive}
+                  onRecordVictory={recordPoolVictory}
+                  onReturnToRoomMenu={handleReturnToRoomMenu}
                 />
               </motion.div>
             </GameErrorBoundary>

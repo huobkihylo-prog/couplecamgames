@@ -28,6 +28,7 @@ import {
 import { parseLatestReaction } from '../utils/reactionsLogic';
 import type { MonopolyState } from '../game/monopolyTypes';
 import type { MirageState } from '../game/mirageTypes';
+import type { PoolState } from '../game/poolTypes';
 import {
   db,
   ensureAnonymousAuth,
@@ -64,6 +65,7 @@ export interface FirestoreRoomDoc {
   gameState?: ParchisiState | null;
   monopolyState?: MonopolyState | null;
   mirageState?: MirageState | null;
+  poolState?: PoolState | null;
   latestReaction?: RoomReactionEvent | null;
   offer?: SdpPayload | null;
   answer?: SdpPayload | null;
@@ -116,6 +118,7 @@ export interface RoomStateSummary {
   gameState: ParchisiState | null;
   monopolyState: MonopolyState | null;
   mirageState: MirageState | null;
+  poolState: PoolState | null;
   latestReaction: RoomReactionEvent | null;
   scores: Record<string, number>;
   hostHasAudio: boolean;
@@ -482,12 +485,15 @@ export class FirestoreRoomService {
             ? 'monopoly'
             : room.activeGame === 'mirage'
               ? 'mirage'
-              : null,
+              : room.activeGame === 'pool'
+                ? 'pool'
+                : null,
       diceCount: room.diceCount === 1 ? 1 : 2,
       gameMode: this.normalizeGameMode(room.gameMode),
       gameState: room.gameState ?? null,
       monopolyState: room.monopolyState ?? null,
       mirageState: room.mirageState ?? null,
+      poolState: room.poolState ?? null,
       latestReaction: parseLatestReaction(room.latestReaction),
       scores: room.scores ?? {},
       hostHasAudio: Boolean(room.hostHasAudio),
@@ -613,6 +619,7 @@ export class FirestoreRoomService {
         gameState: null,
         monopolyState: null,
         mirageState: null,
+        poolState: null,
         offer: null,
         answer: null,
         webrtcGen: 0,
@@ -704,7 +711,8 @@ export class FirestoreRoomService {
       const nextStatus: FirestoreRoomDoc['status'] =
         room.activeGame === 'parcheesi' ||
         room.activeGame === 'monopoly' ||
-        room.activeGame === 'mirage'
+        room.activeGame === 'mirage' ||
+        room.activeGame === 'pool'
           ? 'playing'
           : 'connected';
       const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
@@ -840,7 +848,8 @@ export class FirestoreRoomService {
               status:
                 room.activeGame === 'parcheesi' ||
                 room.activeGame === 'monopoly' ||
-                room.activeGame === 'mirage'
+                room.activeGame === 'mirage' ||
+                room.activeGame === 'pool'
                   ? 'playing'
                   : 'connected',
               updatedAt: this.adapter.serverNow(),
@@ -856,7 +865,8 @@ export class FirestoreRoomService {
               status:
                 room.activeGame === 'parcheesi' ||
                 room.activeGame === 'monopoly' ||
-                room.activeGame === 'mirage'
+                room.activeGame === 'mirage' ||
+                room.activeGame === 'pool'
                   ? 'playing'
                   : 'connected',
               guestHasAudio: assignedSeat === 1 ? hasAudio : room.guestHasAudio,
@@ -1499,6 +1509,47 @@ export class FirestoreRoomService {
   }
 
   /**
+   * Host-only: launches 8-Ball Pool simultaneously on all seated players via non-destructive `updateDoc`.
+   */
+  public async startPool(initialPoolState: PoolState): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(initialPoolState);
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        activeGame: 'pool',
+        status: 'playing',
+        poolState: cleanState,
+      };
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      activeGame: 'pool',
+      status: 'playing',
+      poolState: cleanState,
+      updatedAt: this.adapter.serverNow(),
+    });
+  }
+
+  /**
+   * Host-only: persists authoritative 8-Ball Pool `poolState` (and optional `scores`) onto `rooms/{code}`.
+   */
+  public async updatePoolState(
+    state: PoolState,
+    scores?: Record<string, number>,
+  ): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(state);
+    const patch: Record<string, unknown> = {
+      poolState: cleanState,
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (scores) {
+      patch.scores = scores;
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, patch);
+  }
+
+  /**
    * Host-only: returns all players smoothly to the Room Menu WITHOUT closing the room or voice call.
    */
   public async returnToRoomMenu(): Promise<void> {
@@ -1511,6 +1562,7 @@ export class FirestoreRoomService {
         gameState: null,
         monopolyState: null,
         mirageState: null,
+        poolState: null,
         status: hasGuest ? 'connected' : 'waiting',
       };
     }
@@ -1519,6 +1571,7 @@ export class FirestoreRoomService {
       gameState: null,
       monopolyState: null,
       mirageState: null,
+      poolState: null,
       status: hasGuest ? 'connected' : 'waiting',
       updatedAt: this.adapter.serverNow(),
     });
@@ -1640,6 +1693,7 @@ export class FirestoreRoomService {
           gameState: null,
           monopolyState: null,
           mirageState: null,
+          poolState: null,
           updatedAt: this.adapter.serverNow(),
         })
         .catch(() => {});

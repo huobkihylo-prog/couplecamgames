@@ -31,7 +31,6 @@ import { soundFx } from '../utils/soundFx';
 import { ParchisiBoardSvg, type FloatingReactionItem } from './ParchisiBoardSvg';
 import { PARCHISI_DICE_ROLL_MS, ParchisiDice3D } from './ParchisiDice3D';
 import { ParchisiRulesModal } from './ParchisiRulesModal';
-import { DiceSkinQuickPill } from './StyledDie';
 import { ThrowablePopover } from './ThrowableArtwork';
 
 interface ParchisiDuoGameViewProps {
@@ -41,7 +40,6 @@ interface ParchisiDuoGameViewProps {
   localSeat: RoomSeatIndex;
   roomPlayers: RoomPlayerSlot[];
   localDiceSkin: DiceSkin;
-  onSetDiceSkin: (skin: DiceSkin) => void;
   lockedDiceCount: ParchisiDiceCount;
   lockedGameMode: ParchisiMode;
   roomGameState: ParchisiState | null;
@@ -190,7 +188,6 @@ export function ParchisiDuoGameView({
   localSeat,
   roomPlayers,
   localDiceSkin,
-  onSetDiceSkin,
   lockedDiceCount,
   lockedGameMode,
   roomGameState,
@@ -1008,23 +1005,11 @@ export function ParchisiDuoGameView({
         </div>
       </div>
 
-      {/* 3. ERGONOMIC BOTTOM COMMAND BAR (3D DICE SKIN PILL + 3D DICE + ROLL BUTTON AT BOTTOM FOR EVERY PLAYER) */}
+      {/* 3. ERGONOMIC BOTTOM COMMAND BAR (LOCKED 3D DICE + ROLL BUTTON AT BOTTOM FOR EVERY PLAYER) */}
       <div
         data-testid="parchisi-bottom-dock"
         className="pwa-safe-bottom relative z-20 w-full max-w-[680px] px-1.5 sm:px-2 pt-1 pb-3 flex items-center gap-1.5 sm:gap-2 shrink-0"
       >
-        {/* Left: Compact 3D Dice Skin Quick-Switch Pill */}
-        <DiceSkinQuickPill
-          value={localDiceSkin}
-          onChange={onSetDiceSkin}
-          labels={{
-            simple: t.diceSkinSimple,
-            girly: t.diceSkinGirly,
-            golden: t.diceSkinGolden,
-            ariaLabel: t.diceSkinQuickAria,
-          }}
-        />
-
         {/* Center: 3D Styled Dice + Tactile 3D Coral Roll Button + Turn Indicator */}
         <div className="flex-1 min-w-0 flex flex-col items-center gap-1">
           <div
