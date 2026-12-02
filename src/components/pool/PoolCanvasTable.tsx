@@ -48,6 +48,7 @@ export interface PoolCanvasRenderState {
   guideEnabled: boolean;
   tableSkin: PoolTableSkin;
   isPortrait: boolean;
+  isFullscreen: boolean;
   /** Tiny barely-visible pale blue chalk-dust wisp emitted strictly on hard strikes (power > 70%) */
   contactChalkPuff: PoolContactChalkParticle[];
   /** Ultra-subtle damped camera punch (<= 1.5px, 140ms) on high-power Break shots (>= 80%) */
@@ -1108,7 +1109,7 @@ export function PoolCanvasTable({
           (b.pocketing ? 19 : 0) +
           Math.round((b.pocketDropZ ?? b.sinkProgress ?? 0) * 60) * 23;
       }
-      const sig = `${cssW}x${cssH}@${dpr}|${state.tableSkin}|${state.isPortrait ? 1 : 0}|${state.guideEnabled ? 1 : 0}|${state.showCue ? 1 : 0}|${state.aimAngle.toFixed(4)}|${state.cueVisualPower.toFixed(3)}|${state.cueEnglishOffsetY.toFixed(1)}|${state.cueStrikeOffset.toFixed(1)}|${state.cueOpacity.toFixed(2)}|${ballHash}`;
+      const sig = `${cssW}x${cssH}@${dpr}|${state.tableSkin}|${state.isPortrait ? 1 : 0}|${state.isFullscreen ? 1 : 0}|${state.guideEnabled ? 1 : 0}|${state.showCue ? 1 : 0}|${state.aimAngle.toFixed(4)}|${state.cueVisualPower.toFixed(3)}|${state.cueEnglishOffsetY.toFixed(1)}|${state.cueStrikeOffset.toFixed(1)}|${state.cueOpacity.toFixed(2)}|${ballHash}`;
 
       if (!state.ballInHand && !hasActiveEffects && sig === lastFrameSig) {
         rafId = requestAnimationFrame(renderFrame);
@@ -1123,7 +1124,13 @@ export function PoolCanvasTable({
       ctx.fillStyle = '#FAF7F2';
       ctx.fillRect(0, 0, cssW, cssH);
 
-      const pad = state.isPortrait ? 3 : 8;
+      const pad = state.isFullscreen
+        ? state.isPortrait
+          ? 1
+          : 2
+        : state.isPortrait
+          ? 3
+          : 8;
       const availW = Math.max(120, cssW - pad * 2);
       const availH = Math.max(120, cssH - pad * 2);
 

@@ -478,7 +478,7 @@ export function PoolSpinControlPopup({
   return (
     <div
       data-testid="pool-spin-popup"
-      className="fixed top-16 right-3 sm:right-5 z-40 w-52 rounded-3xl bg-[#FFFDF9] border-2 border-[#EAE4DC] shadow-[0_18px_42px_rgba(31,36,45,0.20)] p-3.5 select-none"
+      className="fixed top-14 sm:top-16 right-3 sm:right-5 z-50 w-52 rounded-3xl bg-[#FFFDF9] border-2 border-[#EAE4DC] shadow-[0_18px_42px_rgba(31,36,45,0.20)] p-3.5 select-none"
     >
       <div className="flex items-center justify-between gap-2 mb-2.5">
         <span className="text-xs font-extrabold text-[#1F242D] tracking-tight">
@@ -653,5 +653,55 @@ export function PoolRulesModal({
         </button>
       </div>
     </div>
+  );
+}
+
+/**
+ * Crisp YouTube-style inline SVG icon for 8-Ball Pool Fullscreen toggle:
+ * - Normal mode: 4 outward corner brackets (Enter Fullscreen)
+ * - Fullscreen mode: 4 inward corner brackets (Exit Fullscreen)
+ */
+export function PoolFullscreenIcon({
+  isFullscreen,
+  className = 'w-4 h-4',
+}: {
+  isFullscreen: boolean;
+  className?: string;
+}) {
+  if (isFullscreen) {
+    return (
+      <svg
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2.35"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        className={className}
+        aria-hidden="true"
+      >
+        <path d="M9 4v5H4" />
+        <path d="M15 4v5h5" />
+        <path d="M9 20v-5H4" />
+        <path d="M15 20v-5h5" />
+      </svg>
+    );
+  }
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.35"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <path d="M4 9V4h5" />
+      <path d="M20 9V4h-5" />
+      <path d="M4 15v5h5" />
+      <path d="M20 15v5h-5" />
+    </svg>
   );
 }

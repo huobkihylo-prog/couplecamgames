@@ -72,10 +72,12 @@ import {
   POOL_SKIN_THEMES,
   PoolBallMini,
   PoolChibiAvatar,
+  PoolFullscreenIcon,
   PoolRulesModal,
   PoolSpinControlPopup,
 } from './PoolArtwork';
 import { PoolCanvasTable, type PoolCanvasRenderState } from './PoolCanvasTable';
+import { usePoolFullscreen } from './usePoolFullscreen';
 
 interface PoolGameViewProps {
   connectionMode: ConnectionMode;
@@ -162,6 +164,7 @@ export function PoolGameView({
 }: PoolGameViewProps) {
   const { t } = useI18n();
   const isPortrait = useIsPortraitViewport();
+  const { isPoolFullscreen, togglePoolFullscreen } = usePoolFullscreen();
   const isSolo = connectionMode === 'solo';
   const canAuthoritate = isSolo || isHost;
 
@@ -235,6 +238,7 @@ export function PoolGameView({
     guideEnabled: roomPoolState?.guideEnabled ?? true,
     tableSkin: roomPoolState?.tableSkin ?? 'classic',
     isPortrait,
+    isFullscreen: false,
     contactChalkPuff: [],
     cameraPunch: {
       active: false,
@@ -296,6 +300,7 @@ export function PoolGameView({
   useEffect(() => {
     const rs = renderStateRef.current;
     rs.isPortrait = isPortrait;
+    rs.isFullscreen = isPoolFullscreen;
     if (!roomPoolState) return;
     rs.guideEnabled = roomPoolState.guideEnabled;
     rs.tableSkin = roomPoolState.tableSkin;
@@ -311,7 +316,7 @@ export function PoolGameView({
       rs.cueAnchorX = null;
       rs.cueAnchorY = null;
     }
-  }, [isPortrait, roomPoolState, isMyTurn]);
+  }, [isPortrait, isPoolFullscreen, roomPoolState, isMyTurn]);
 
   // Execute a deterministic shot locally (called by Shooter, Host, Guest, Spectator, or Solo AI)
   const triggerLocalShot = useCallback((shot: PoolShotEvent) => {
@@ -1135,14 +1140,196 @@ export function PoolGameView({
       ? livePocketedIds
       : roomPoolState.pocketedOrder;
 
+  const renderCompactBallStrip = (
+    slots: { allIds: number[]; rem: number[]; onEight: boolean } | null,
+  ) => {
+    if (!slots) {
+      return (
+        <div className="flex items-center gap-0.5" aria-label={t.poolOpenTable}>
+          {[0, 1, 2, 3, 4, 5, 6].map((idx) => (
+            <span
+              key={idx}
+              className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#EFE9E0] border border-[#DFD7CA]"
+            />
+          ))}
+        </div>
+      );
+    }
+    if (slots.onEight) {
+      return <PoolBallMini ballId={8} size={14} />;
+    }
+    return (
+      <div className="flex items-center gap-0.5">
+        {slots.allIds.map((id) => {
+          const isPocketed = !slots.rem.includes(id) || livePocketedIds.includes(id);
+          return <PoolBallMini key={id} ballId={id} size={12} faded={isPocketed} />;
+        })}
+      </div>
+    );
+  };
+
+  const fullscreenTooltip = isPoolFullscreen ? t.poolFullscreenExit : t.poolFullscreenEnter;
+
   return (
     <div
       data-testid="pool-game-view"
       data-orientation={isPortrait ? 'portrait' : 'landscape'}
+      data-fullscreen={isPoolFullscreen ? 'true' : 'false'}
       onPointerDownCapture={unlockPoolAudio}
-      className="h-[100dvh] w-full overflow-hidden select-none overscroll-none bg-[#FAF7F2] text-[#1F242D] flex flex-col"
+      className={`${
+        isPoolFullscreen
+          ? 'fixed inset-0 z-40 h-[100dvh] w-[100dvw]'
+          : 'relative h-[100dvh] w-full'
+      } overflow-hidden select-none overscroll-none bg-[#FAF7F2] text-[#1F242D] flex flex-col`}
     >
-      {/* ==================== BOUTIQUE TOP HUD BAR (Zero Room Code, Zero Footer) ==================== */}
+      {/* ==================== BOUTIQUE TOP HUD / FULLSCREEN FLOATING MINI-HUD ==================== */}
+      {isPoolFullscreen ? (
+        <header
+          data-testid="pool-fullscreen-hud"
+          className="absolute top-0 inset-x-0 z-30 min-h-[40px] sm:min-h-[44px] backdrop-blur-md bg-[#FAF7F2]/85 border-b border-[#EAE4DC]/80 shadow-[0_4px_14px_rgba(31,36,45,0.08)] flex items-center justify-between gap-1.5 px-2 sm:px-3 pt-[env(safe-area-inset-top)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] py-1"
+        >
+          {/* Left: Compact Lobby Back + Slim Player 1 Pill */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            {(isHost || isSolo) && (
+              <button
+                type="button"
+                data-testid="pool-back-lobby-btn"
+                onClick={onReturnToRoomMenu}
+                aria-label={t.backToRoomMenu}
+                className="w-8 h-8 rounded-full bg-white/95 hover:bg-[#FFE8E2] border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-colors"
+              >
+                <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="pool-player1-pill"
+              data-reaction-target={`seat-${seat0}`}
+              onClick={(e) => handlePlayerPillClick(seat0, name0, e)}
+              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/95 border transition-all min-w-0 ${
+                seat0 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
+              } ${
+                p1Active
+                  ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/25 shadow-[0_3px_10px_rgba(255,107,87,0.18)]'
+                  : 'border-[#EAE4DC] opacity-90'
+              }`}
+            >
+              <div className="relative shrink-0 scale-[0.82] -mx-0.5">
+                <PoolChibiAvatar variant="coral" initial={name0} active={p1Active} />
+                {p1Speaking && (
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#22C55E] border border-white" />
+                )}
+              </div>
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span className="text-[11px] font-extrabold text-[#1F242D] truncate max-w-[82px] sm:max-w-[104px] leading-tight">
+                  {name0}
+                </span>
+                <div className="hidden sm:flex items-center">{renderCompactBallStrip(p1Slots)}</div>
+              </div>
+            </button>
+          </div>
+
+          {/* Center: Tiny Guide: ON/OFF Badge Only (Static TitritGames Badge Hidden in Fullscreen) */}
+          <span
+            data-testid="pool-guide-status-pill"
+            className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold tracking-wide border whitespace-nowrap shrink-0 ${
+              roomPoolState.guideEnabled
+                ? 'bg-[#FEF6DC]/95 border-[#E8B931]/60 text-[#9A6A09]'
+                : 'bg-[#F3EFE9]/95 border-[#DFD7CA] text-[#596070]'
+            }`}
+          >
+            {roomPoolState.guideEnabled ? t.poolGuideBadgeOn : t.poolGuideBadgeOff}
+          </span>
+
+          {/* Right: Slim Player 2 Pill + Compact Mic + Glossy Cue Ball Spin + Exit Fullscreen */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              data-testid="pool-player2-pill"
+              data-reaction-target={`seat-${seat1}`}
+              onClick={(e) => handlePlayerPillClick(seat1, name1, e)}
+              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/95 border transition-all min-w-0 ${
+                seat1 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
+              } ${
+                p2Active
+                  ? 'border-[#5BA4E5] ring-2 ring-[#5BA4E5]/25 shadow-[0_3px_10px_rgba(91,164,229,0.20)]'
+                  : 'border-[#EAE4DC] opacity-90'
+              }`}
+            >
+              <div className="flex items-center gap-1.5 min-w-0">
+                <div className="hidden sm:flex items-center">{renderCompactBallStrip(p2Slots)}</div>
+                <span className="text-[11px] font-extrabold text-[#1F242D] truncate max-w-[82px] sm:max-w-[104px] leading-tight">
+                  {name1}
+                </span>
+              </div>
+              <div className="relative shrink-0 scale-[0.82] -mx-0.5">
+                <PoolChibiAvatar variant="sky" initial={name1} active={p2Active} />
+                {p2Speaking && (
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#22C55E] border border-white" />
+                )}
+              </div>
+            </button>
+
+            {!isSolo && (
+              <button
+                type="button"
+                data-testid="pool-mic-btn"
+                onClick={voiceStatus === 'blocked-failed' ? onRetryVoiceCall : onToggleMic}
+                aria-label={micMuted ? t.micMuted : t.micActive}
+                className={`h-8 px-2 rounded-full border shadow-xs inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                  micMuted || !hasLocalMic
+                    ? 'bg-[#FFF0EE] border-[#FFC7BF] text-[#DC2626]'
+                    : 'bg-white/95 border-[#EAE4DC] text-[#15803D]'
+                }`}
+              >
+                {micMuted || !hasLocalMic ? (
+                  <MicOff className="w-3.5 h-3.5" />
+                ) : (
+                  <Mic className="w-3.5 h-3.5" />
+                )}
+              </button>
+            )}
+
+            {!isPortrait && (
+              <button
+                type="button"
+                data-testid="pool-spin-btn"
+                onClick={() => setSpinOpen((prev) => !prev)}
+                aria-label={t.poolSpinAria}
+                className={`relative w-8 h-8 rounded-full border-2 shrink-0 cursor-pointer transition-transform hover:scale-105 ${
+                  spinOpen ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/30' : 'border-[#EAE4DC]'
+                }`}
+                style={{
+                  background:
+                    'radial-gradient(circle at 34% 28%, #FFFFFF 0%, #FAF4E8 64%, #DDD4C3 100%)',
+                  boxShadow:
+                    '0 3px 8px rgba(31,36,45,0.16), inset 0 -2px 4px rgba(120,104,84,0.2)',
+                }}
+              >
+                <span
+                  className="pointer-events-none absolute w-2 h-2 -ml-1 -mt-1 rounded-full bg-[#FF6B57] border border-white shadow-xs"
+                  style={{
+                    left: `${50 + spinX * 36}%`,
+                    top: `${50 - spinY * 36}%`,
+                  }}
+                />
+              </button>
+            )}
+
+            <button
+              type="button"
+              data-testid="pool-fullscreen-btn"
+              onClick={() => void togglePoolFullscreen()}
+              aria-label={fullscreenTooltip}
+              title={fullscreenTooltip}
+              className="w-8 h-8 rounded-full bg-white/95 hover:bg-[#FEF6DC] border border-[#E8B931]/65 shadow-[0_3px_10px_rgba(31,36,45,0.12),inset_0_-2px_4px_rgba(232,185,49,0.16)] inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-transform active:scale-95"
+            >
+              <PoolFullscreenIcon isFullscreen={true} className="w-4 h-4 text-[#1F242D]" />
+            </button>
+          </div>
+        </header>
+      ) : (
       <header
         data-testid="pool-top-hud"
         className={`shrink-0 w-full z-20 ${
@@ -1315,6 +1502,17 @@ export function PoolGameView({
                 }}
               />
             </button>
+
+            <button
+              type="button"
+              data-testid="pool-fullscreen-btn"
+              onClick={() => void togglePoolFullscreen()}
+              aria-label={fullscreenTooltip}
+              title={fullscreenTooltip}
+              className="w-10 h-10 rounded-full bg-white hover:bg-[#FEF6DC] border border-[#EAE4DC] shadow-[0_4px_12px_rgba(31,36,45,0.10),inset_0_-2px_4px_rgba(31,36,45,0.06)] inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-all hover:scale-105 active:scale-95"
+            >
+              <PoolFullscreenIcon isFullscreen={false} className="w-4 h-4 text-[#1F242D]" />
+            </button>
           </div>
           </div>
         )}
@@ -1386,6 +1584,17 @@ export function PoolGameView({
                 >
                   <BookOpen className="w-3.5 h-3.5 text-[#FF6B57]" />
                 </button>
+
+                <button
+                  type="button"
+                  data-testid="pool-fullscreen-btn-mobile"
+                  onClick={() => void togglePoolFullscreen()}
+                  aria-label={fullscreenTooltip}
+                  title={fullscreenTooltip}
+                  className="w-8 h-8 rounded-full bg-white active:bg-[#FEF6DC] border border-[#EAE4DC] shadow-[0_2px_8px_rgba(31,36,45,0.10),inset_0_-1px_3px_rgba(31,36,45,0.06)] inline-flex items-center justify-center text-[#1F242D] shrink-0"
+                >
+                  <PoolFullscreenIcon isFullscreen={false} className="w-3.5 h-3.5 text-[#1F242D]" />
+                </button>
               </div>
             </div>
 
@@ -1444,11 +1653,18 @@ export function PoolGameView({
           </div>
         )}
       </header>
+      )}
 
       {/* ==================== MAIN 3D TABLE STAGE ==================== */}
       <main
         className={`relative flex-1 min-h-0 w-full flex items-center justify-between overflow-hidden ${
-          isPortrait ? 'flex-col px-1 pb-0.5 gap-1' : 'flex-row px-2 sm:px-3 pb-2 gap-2'
+          isPoolFullscreen
+            ? isPortrait
+              ? 'flex-col pt-[calc(2.65rem+env(safe-area-inset-top))] px-0.5 pb-0 gap-0.5'
+              : 'flex-row pt-[calc(2.65rem+env(safe-area-inset-top))] pl-[max(0.25rem,env(safe-area-inset-left))] pr-[max(0.25rem,env(safe-area-inset-right))] pb-[max(0.15rem,env(safe-area-inset-bottom))] gap-1'
+            : isPortrait
+              ? 'flex-col px-1 pb-0.5 gap-1'
+              : 'flex-row px-2 sm:px-3 pb-2 gap-2'
         }`}
       >
         {/* Whisper-thin non-blocking top micro-toast (auto-dismisses 2s) */}
@@ -1456,7 +1672,9 @@ export function PoolGameView({
           <div
             role="status"
             data-testid="pool-micro-toast"
-            className="pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 z-30"
+            className={`pointer-events-none absolute ${
+              isPoolFullscreen ? 'top-12' : 'top-1.5'
+            } left-1/2 -translate-x-1/2 z-30`}
           >
             <div
               className={`px-4 py-1.5 rounded-full border text-xs font-extrabold shadow-[0_8px_20px_rgba(31,36,45,0.14)] whitespace-nowrap ${
@@ -1496,7 +1714,11 @@ export function PoolGameView({
         {!isPortrait && (
           <aside
             data-testid="pool-power-rail-desktop"
-            className="shrink-0 w-14 sm:w-16 h-full max-h-[430px] flex flex-col items-center justify-center gap-2 z-10"
+            className={`shrink-0 ${
+              isPoolFullscreen
+                ? 'w-14 sm:w-[60px] max-h-[min(390px,100%)] py-1'
+                : 'w-14 sm:w-16 max-h-[430px]'
+            } h-full flex flex-col items-center justify-center gap-1.5 z-10`}
           >
             {/* Tactile Cream 3D Power Track */}
             <div
@@ -1506,7 +1728,9 @@ export function PoolGameView({
               onPointerMove={handlePowerPointerMove}
               onPointerUp={handlePowerPointerUp}
               onPointerCancel={handlePowerPointerUp}
-              className={`relative w-12 flex-1 min-h-[210px] rounded-full bg-white border-2 border-[#EAE4DC] shadow-[0_10px_24px_rgba(31,36,45,0.10),inset_0_3px_8px_rgba(31,36,45,0.08)] p-1.5 flex flex-col items-center touch-none transition-opacity ${
+              className={`relative w-12 flex-1 ${
+                isPoolFullscreen ? 'min-h-[140px] sm:min-h-[190px]' : 'min-h-[210px]'
+              } rounded-full bg-white border-2 border-[#EAE4DC] shadow-[0_10px_24px_rgba(31,36,45,0.10),inset_0_3px_8px_rgba(31,36,45,0.08)] p-1.5 flex flex-col items-center touch-none transition-opacity ${
                 isMyTurn ? 'cursor-ns-resize opacity-100' : 'opacity-50 cursor-not-allowed'
               }`}
               aria-label={t.poolPowerPullHint}
@@ -1544,8 +1768,8 @@ export function PoolGameView({
             </div>
 
             {/* Live Power Readout or Fine-Aim Nudges */}
-            <div className="flex flex-col items-center gap-1">
-              <span className="text-[10px] font-extrabold text-[#6B7280] tabular-nums">
+            <div className="flex flex-col items-center gap-1 w-full">
+              <span className="text-[9.5px] font-extrabold text-[#6B7280] tabular-nums text-center leading-tight px-0.5">
                 {isChargingPower ? `${Math.round(powerDisplay * 100)}%` : t.poolPowerPullHint}
               </span>
               <div className="flex items-center gap-1">
@@ -1589,7 +1813,9 @@ export function PoolGameView({
         {!isPortrait && (
           <aside
             data-testid="pool-return-channel"
-            className="shrink-0 w-11 sm:w-12 h-full max-h-[370px] self-start mt-4 flex flex-col items-center z-10"
+            className={`shrink-0 ${
+              isPoolFullscreen ? 'w-9 sm:w-10 max-h-[340px] mt-1' : 'w-11 sm:w-12 max-h-[370px] mt-4'
+            } h-full self-start flex flex-col items-center z-10`}
           >
             <div
               className={`w-full h-full rounded-full bg-gradient-to-b ${theme.channelBg} p-[3px] shadow-[0_10px_22px_rgba(31,36,45,0.14)]`}
@@ -1737,7 +1963,7 @@ export function PoolGameView({
           role="dialog"
           aria-modal="true"
           data-testid="pool-victory-card"
-          className="fixed inset-0 z-40 flex items-center justify-center bg-[#1F242D]/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F242D]/40 p-4"
         >
           <div className="w-full max-w-sm rounded-3xl bg-[#FFFDF9] border-2 border-[#E8B931]/60 shadow-[0_24px_60px_rgba(31,36,45,0.28)] p-6 text-center space-y-4">
             <div className="mx-auto w-16 h-16 rounded-3xl bg-gradient-to-br from-[#FFF3C4] via-[#E8B931] to-[#D4971A] border-2 border-white shadow-[0_10px_24px_rgba(232,185,49,0.42)] flex items-center justify-center text-white">

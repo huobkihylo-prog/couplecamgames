@@ -60,6 +60,16 @@ import {
   resetPoolAudioThrottles,
   shouldTriggerThrottledEvent,
 } from '../utils/poolAudio';
+import {
+  canUseNativeFullscreen,
+  isMobileTouchViewport,
+  isNativeFullscreenActive,
+  safeExitDocumentFullscreen,
+  safeLockLandscape,
+  safeRequestDocumentFullscreen,
+  safeUnlockOrientation,
+} from './poolFullscreen';
+import { TRANSLATIONS } from '../i18n/i18n';
 
 test('createLegalRackBalls produces 16 balls with 8-ball at center of row 3 and opposite groups in back corners', () => {
   const balls = createLegalRackBalls();
@@ -769,6 +779,93 @@ test('poolAudio maps Landscape & Portrait stereo pan to [-0.75, +0.75], throttle
     }
   }
 });
+
+test('poolFullscreen targets documentElement, auto-locks landscape on mobile, falls back cleanly on iOS Safari, and provides pure FR/EN/AR labels', async () => {
+  // 1. Native Android/Desktop path (targets documentElement)
+  let requestedOnRoot = false;
+  let exitedNative = false;
+  const nativeDoc = {
+    fullscreenElement: null as Element | null,
+    fullscreenEnabled: true,
+    documentElement: {
+      requestFullscreen: async () => {
+        requestedOnRoot = true;
+        nativeDoc.fullscreenElement = {} as Element;
+      },
+    },
+    exitFullscreen: async () => {
+      exitedNative = true;
+      nativeDoc.fullscreenElement = null;
+    },
+  };
+
+  assert.equal(canUseNativeFullscreen(nativeDoc), true);
+  assert.equal(isNativeFullscreenActive(nativeDoc), false);
+  const mode = await safeRequestDocumentFullscreen(nativeDoc);
+  assert.equal(mode, 'native');
+  assert.equal(requestedOnRoot, true);
+  assert.equal(isNativeFullscreenActive(nativeDoc), true);
+
+  // Mobile touch viewport detection & safe landscape orientation lock/unlock
+  assert.equal(
+    isMobileTouchViewport({ innerWidth: 390, innerHeight: 844, navigator: { maxTouchPoints: 5 } }),
+    true,
+  );
+  assert.equal(
+    isMobileTouchViewport({ innerWidth: 1440, innerHeight: 900, navigator: { maxTouchPoints: 0 } }),
+    false,
+  );
+
+  let lockedTo = '';
+  let unlocked = false;
+  const mockScreen = {
+    orientation: {
+      lock: async (dir: string) => {
+        lockedTo = dir;
+      },
+      unlock: () => {
+        unlocked = true;
+      },
+    },
+  };
+  assert.equal(await safeLockLandscape(mockScreen), true);
+  assert.equal(lockedTo, 'landscape');
+  assert.equal(safeUnlockOrientation(mockScreen), true);
+  assert.equal(unlocked, true);
+
+  assert.equal(await safeExitDocumentFullscreen(nativeDoc), true);
+  assert.equal(exitedNative, true);
+  assert.equal(isNativeFullscreenActive(nativeDoc), false);
+
+  // 2. iOS Safari / restricted iframe fallback path (no requestFullscreen or rejection)
+  const iosDoc = {
+    fullscreenElement: null,
+    fullscreenEnabled: false,
+    documentElement: {},
+  };
+  assert.equal(canUseNativeFullscreen(iosDoc), false);
+  assert.equal(await safeRequestDocumentFullscreen(iosDoc), 'fallback');
+
+  const rejectingDoc = {
+    fullscreenElement: null,
+    fullscreenEnabled: true,
+    documentElement: {
+      requestFullscreen: async () => {
+        throw new Error('NotAllowedError');
+      },
+    },
+  };
+  assert.equal(await safeRequestDocumentFullscreen(rejectingDoc), 'fallback');
+
+  // 3. Pure FR / EN / AR fullscreen localization strings
+  assert.equal(TRANSLATIONS.en.poolFullscreenEnter, 'Fullscreen');
+  assert.equal(TRANSLATIONS.en.poolFullscreenExit, 'Exit Fullscreen');
+  assert.equal(TRANSLATIONS.fr.poolFullscreenEnter, 'Plein écran');
+  assert.equal(TRANSLATIONS.fr.poolFullscreenExit, 'Quitter le plein écran');
+  assert.equal(TRANSLATIONS.ar.poolFullscreenEnter, 'ملء الشاشة');
+  assert.equal(TRANSLATIONS.ar.poolFullscreenExit, 'إنهاء ملء الشاشة');
+});
+
 
 
 

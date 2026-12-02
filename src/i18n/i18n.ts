@@ -341,6 +341,8 @@ export interface TranslationDictionary {
   poolPowerPullHint: string;
   poolFineAimLeftAria: string;
   poolFineAimRightAria: string;
+  poolFullscreenEnter: string;
+  poolFullscreenExit: string;
   poolSpectatorBadge: string;
   poolSwapPlayersBtn: string;
   poolRematchBtn: string;
@@ -704,6 +706,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolPowerPullHint: 'Tire pour doser',
     poolFineAimLeftAria: 'Visée fine gauche',
     poolFineAimRightAria: 'Visée fine droite',
+    poolFullscreenEnter: 'Plein écran',
+    poolFullscreenExit: 'Quitter le plein écran',
     poolSpectatorBadge: 'Mode spectateur en direct',
     poolSwapPlayersBtn: 'Changer les joueurs',
     poolRematchBtn: 'Revanche',
@@ -1063,6 +1067,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolPowerPullHint: 'Pull to shoot',
     poolFineAimLeftAria: 'Fine aim left',
     poolFineAimRightAria: 'Fine aim right',
+    poolFullscreenEnter: 'Fullscreen',
+    poolFullscreenExit: 'Exit Fullscreen',
     poolSpectatorBadge: 'Live Spectator Mode',
     poolSwapPlayersBtn: 'Swap Players',
     poolRematchBtn: 'Rematch',
@@ -1422,6 +1428,8 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolPowerPullHint: 'اسحب للتسديد',
     poolFineAimLeftAria: 'تصويب دقيق يسار',
     poolFineAimRightAria: 'تصويب دقيق يمين',
+    poolFullscreenEnter: 'ملء الشاشة',
+    poolFullscreenExit: 'إنهاء ملء الشاشة',
     poolSpectatorBadge: 'مشاهدة مباشرة للمباراة',
     poolSwapPlayersBtn: 'تبديل اللاعبين',
     poolRematchBtn: 'مباراة جديدة',
