@@ -13,10 +13,29 @@ import type {
   PoolBallSnapshot,
   PoolFoulReason,
   PoolLaunchOptions,
+  PoolPlayerStats,
   PoolShotEvent,
+  PoolSkillBadge,
   PoolState,
   PoolWinReason,
 } from './poolTypes';
+
+export const POOL_DEFAULT_SHOT_CLOCK_SEC = 30;
+
+export function createEmptyPlayerStats(): PoolPlayerStats {
+  return {
+    shotsTaken: 0,
+    legalPots: 0,
+    currentStreak: 0,
+    bestStreak: 0,
+    fouls: 0,
+  };
+}
+
+export function computePlayerAccuracyPct(stats?: PoolPlayerStats | null): number {
+  if (!stats || stats.shotsTaken <= 0) return 0;
+  return Math.max(0, Math.min(100, Math.round((stats.legalPots / stats.shotsTaken) * 100)));
+}
 
 export function getPoolBallGroup(ballId: number): PoolBallGroup | 'eight' | 'cue' {
   if (ballId === 0) return 'cue';
@@ -40,8 +59,26 @@ export function getRemainingGroupBallIds(
   });
 }
 
+export function isPlayerShootingForEight(state: PoolState, seat: RoomSeatIndex): boolean {
+  const group = state.groups[String(seat)] ?? null;
+  if (!group) return false;
+  return getRemainingGroupBallIds(state.balls, group).length === 0;
+}
+
 export function getOpponentSeat(state: PoolState, seat: RoomSeatIndex): RoomSeatIndex {
   return state.playerSeats[0] === seat ? state.playerSeats[1] : state.playerSeats[0];
+}
+
+function cloneStatsMap(
+  state: PoolState,
+): Record<string, PoolPlayerStats> {
+  const out: Record<string, PoolPlayerStats> = {};
+  for (const seat of state.playerSeats) {
+    const key = String(seat);
+    const existing = state.stats?.[key];
+    out[key] = existing ? { ...existing } : createEmptyPlayerStats();
+  }
+  return out;
 }
 
 export function createInitialPoolState(
@@ -57,29 +94,49 @@ export function createInitialPoolState(
   const seatA = p0.seat;
   const seatB = p1.seat;
 
+  const balls = createLegalRackBalls(options.rackSeed);
+  const cue = balls[0];
+  const apex = balls[1];
+  const initialAngle =
+    cue && apex ? Math.round(Math.atan2(apex.y - cue.y, apex.x - cue.x) * 10000) / 10000 : 0;
+
   return {
     matchId: `pool_${nowMs}_${Math.floor((nowMs % 9973) + 100)}`,
     stateVersion: 1,
     phase: 'AIMING',
     guideEnabled: options.guideEnabled,
     tableSkin: options.tableSkin,
+    shotClockEnabled: options.shotClockEnabled ?? false,
+    shotClockDurationSec: POOL_DEFAULT_SHOT_CLOCK_SEC,
+    turnStartedAt: nowMs,
+    callPocketEnabled: options.callPocketEnabled ?? false,
+    calledPocketId: null,
     playerSeats: [seatA, seatB],
     playerNames: [p0.name, p1.name],
     playerIsAi: [Boolean(p0.isAi), Boolean(p1.isAi)],
+    queue: options.queue ? [...options.queue] : [],
     turnSeat: seatA,
     groups: {
       [String(seatA)]: null,
       [String(seatB)]: null,
     },
+    stats: {
+      [String(seatA)]: createEmptyPlayerStats(),
+      [String(seatB)]: createEmptyPlayerStats(),
+    },
+    visitPots: 0,
+    lastBadge: null,
     isBreakShot: true,
-    ballInHand: false,
-    ballInHandBehindHeadString: false,
-    balls: createLegalRackBalls(),
+    ballInHand: true,
+    ballInHandBehindHeadString: true,
+    balls,
     pocketedOrder: [],
     aim: {
       seat: seatA,
-      angle: 0,
+      angle: initialAngle,
       power: 0,
+      cueX: cue?.x ?? POOL_HEAD_STRING_X - 18,
+      cueY: cue?.y ?? POOL_FOOT_SPOT_Y,
       updatedAt: nowMs,
     },
     lastShot: null,
@@ -96,11 +153,113 @@ export function createInitialPoolState(
 }
 
 /**
+ * Applies a 30-second Shot Clock Time Foul:
+ * Increments active player's foul count, resets streak, and awards Ball-in-Hand to the opponent.
+ */
+export function applyPoolTimeFoul(
+  prevState: PoolState,
+  nowMs = Date.now(),
+): PoolState {
+  if (prevState.phase === 'GAME_OVER' || prevState.phase === 'SHOOTING') {
+    return prevState;
+  }
+  const shooter = prevState.turnSeat;
+  const opponent = getOpponentSeat(prevState, shooter);
+  const shooterKey = String(shooter);
+  const nextStats = cloneStatsMap(prevState);
+  const sStats = nextStats[shooterKey] ?? createEmptyPlayerStats();
+  sStats.fouls += 1;
+  sStats.currentStreak = 0;
+  nextStats[shooterKey] = sStats;
+
+  const nextEventSeq = (prevState.lastEvent?.seq ?? 0) + 1;
+
+  return {
+    ...prevState,
+    stateVersion: prevState.stateVersion + 1,
+    phase: 'BALL_IN_HAND',
+    turnSeat: opponent,
+    turnStartedAt: nowMs,
+    calledPocketId: null,
+    stats: nextStats,
+    visitPots: 0,
+    isBreakShot: false,
+    ballInHand: true,
+    ballInHandBehindHeadString: false,
+    aim: {
+      seat: opponent,
+      angle: 0,
+      power: 0,
+      updatedAt: nowMs,
+    },
+    lastEvent: {
+      seq: nextEventSeq,
+      kind: 'foul',
+      actorSeat: shooter,
+      foulReason: 'timeout',
+    },
+    updatedAt: nowMs,
+  };
+}
+
+/**
+ * Winner Stays queue rotation for 3–4 player rooms:
+ * - Winner remains at Seat 1 (`playerSeats[0]`)
+ * - Loser moves to the back of `queue`
+ * - First waiting player (`queue[0]`) steps up as Seat 2 (`playerSeats[1]`)
+ */
+export function computeNextChallengerRotation(
+  state: PoolState,
+  availableRoomSeats: readonly RoomSeatIndex[],
+): { playerSeats: [RoomSeatIndex, RoomSeatIndex]; queue: string[] } {
+  const seatA = state.playerSeats[0] ?? 0;
+  const seatB = state.playerSeats[1] ?? 1;
+  const winner: RoomSeatIndex =
+    state.winnerSeat === seatA || state.winnerSeat === seatB ? state.winnerSeat : seatA;
+  const loser: RoomSeatIndex = winner === seatA ? seatB : seatA;
+
+  const availableSet = new Set(availableRoomSeats.map((s) => String(s)));
+  const activeSet = new Set([String(seatA), String(seatB)]);
+
+  // Preserve ordered waiting queue filtered to live room seats
+  const normalizedQueue: string[] = [];
+  for (const id of state.queue ?? []) {
+    if (availableSet.has(id) && !activeSet.has(id) && !normalizedQueue.includes(id)) {
+      normalizedQueue.push(id);
+    }
+  }
+  // Append any waiting room seats not yet in queue
+  for (const seat of availableRoomSeats) {
+    const key = String(seat);
+    if (!activeSet.has(key) && !normalizedQueue.includes(key)) {
+      normalizedQueue.push(key);
+    }
+  }
+
+  if (normalizedQueue.length === 0) {
+    return {
+      playerSeats: [winner, loser],
+      queue: [],
+    };
+  }
+
+  const nextChallengerKey = normalizedQueue[0];
+  const nextChallengerSeat = Number(nextChallengerKey) as RoomSeatIndex;
+  const nextQueue = [...normalizedQueue.slice(1), String(loser)];
+
+  return {
+    playerSeats: [winner, nextChallengerSeat],
+    queue: nextQueue,
+  };
+}
+
+/**
  * Evaluates official 8-Ball Pool rules after all balls come to rest from a shot:
  * - Legal break check (pocketed ball or rail contact without scratch).
  * - Open table assignment on first legally pocketed Solid (1-7) or Stripe (9-15).
  * - Fouls: scratch, no ball hit, wrong-group/early-8 first hit, or no rail/pocket after contact -> Ball-in-Hand.
- * - 8-Ball win (all 7 cleared + legal 8-ball pocket) or instant loss (early 8-ball or scratch on 8-ball).
+ * - Call 8-Ball Pocket validation (when enabled): pocketing the 8-Ball in an uncalled pocket loses immediately.
+ * - Tracks per-player stats (Accuracy %, Best Streak, Fouls) and Skill Badges (Hot Streak, Bank, Combo, Run Out).
  */
 export function evaluatePoolShotOutcome(
   prevState: PoolState,
@@ -127,6 +286,14 @@ export function evaluatePoolShotOutcome(
   const pocketedSolids = telemetry.pocketedBallIds.filter((id) => id >= 1 && id <= 7);
   const pocketedStripes = telemetry.pocketedBallIds.filter((id) => id >= 9 && id <= 15);
   const pocketedAnyObject = pocketedSolids.length > 0 || pocketedStripes.length > 0 || pocketedEight;
+
+  // Clone per-player match statistics
+  const nextStats = cloneStatsMap(prevState);
+  const shooterStats = nextStats[shooterKey] ?? createEmptyPlayerStats();
+  shooterStats.shotsTaken += 1;
+  nextStats[shooterKey] = shooterStats;
+
+  const nextBadgeSeq = (prevState.lastBadge?.seq ?? 0) + 1;
 
   // Update ordered pocketed object balls list (for right brushed-gold return channel)
   const nextPocketedOrder = [...prevState.pocketedOrder];
@@ -193,9 +360,14 @@ export function evaluatePoolShotOutcome(
     let winnerSeat: RoomSeatIndex;
     let winReason: PoolWinReason;
     let eventKind: 'eight_win' | 'eight_loss';
+    let winBadge: PoolSkillBadge | null = prevState.lastBadge ?? null;
+
+    const details = telemetry.pocketedDetails ?? [];
+    const eightDetail = details.find((d) => d.ballId === 8);
+    const activeCalledPocket =
+      prevState.calledPocketId ?? prevState.lastShot?.calledPocketId ?? null;
 
     if (prevState.isBreakShot) {
-      // Break-shot 8-ball without scratch = exciting win; with scratch = loss
       if (pocketedCue) {
         winnerSeat = opponent;
         winReason = 'opponent_scratch_on_eight';
@@ -206,26 +378,68 @@ export function evaluatePoolShotOutcome(
         eventKind = 'eight_win';
       }
     } else if (!playingForEight) {
-      // Prematurely pocketed the 8-ball before clearing group -> instant loss!
       winnerSeat = opponent;
       winReason = 'opponent_early_eight';
       eventKind = 'eight_loss';
     } else if (foulReason !== null) {
-      // Scratched or fouled while pocketing the 8-ball -> instant loss!
       winnerSeat = opponent;
       winReason = pocketedCue ? 'opponent_scratch_on_eight' : 'opponent_early_eight';
       eventKind = 'eight_loss';
+    } else if (
+      prevState.callPocketEnabled &&
+      (activeCalledPocket === null ||
+        (eightDetail !== undefined && eightDetail.pocketIndex !== activeCalledPocket))
+    ) {
+      // Call Pocket rule: sinking the 8-Ball in an uncalled pocket loses immediately!
+      winnerSeat = opponent;
+      winReason = 'opponent_wrong_pocket_eight';
+      eventKind = 'eight_loss';
     } else {
-      // Legal 8-ball pocket after clearing group -> Victory!
       winnerSeat = shooter;
       winReason = 'eight_pocketed';
       eventKind = 'eight_win';
+    }
+
+    if (winnerSeat === shooter) {
+      shooterStats.legalPots += 1;
+      shooterStats.currentStreak += 1;
+      shooterStats.bestStreak = Math.max(shooterStats.bestStreak, shooterStats.currentStreak);
+
+      const priorVisitPots = prevState.visitPots ?? 0;
+      if (priorVisitPots >= 3) {
+        winBadge = {
+          seq: nextBadgeSeq,
+          kind: 'run_out',
+          actorSeat: shooter,
+        };
+      } else if (eightDetail?.hitRailAfterCueContact) {
+        winBadge = {
+          seq: nextBadgeSeq,
+          kind: 'bank',
+          actorSeat: shooter,
+        };
+      } else if (shooterStats.currentStreak >= 3) {
+        winBadge = {
+          seq: nextBadgeSeq,
+          kind: 'streak',
+          actorSeat: shooter,
+          count: shooterStats.currentStreak,
+        };
+      }
+    } else {
+      shooterStats.fouls += 1;
+      shooterStats.currentStreak = 0;
     }
 
     return {
       ...prevState,
       stateVersion: prevState.stateVersion + 1,
       phase: 'GAME_OVER',
+      turnStartedAt: nowMs,
+      calledPocketId: null,
+      stats: nextStats,
+      visitPots: 0,
+      lastBadge: winBadge,
       isBreakShot: false,
       ballInHand: false,
       ballInHandBehindHeadString: false,
@@ -246,11 +460,18 @@ export function evaluatePoolShotOutcome(
 
   // --- 3. Handle Foul -> Opponent gets Ball-in-Hand ---
   if (foulReason !== null) {
+    shooterStats.fouls += 1;
+    shooterStats.currentStreak = 0;
+
     return {
       ...prevState,
       stateVersion: prevState.stateVersion + 1,
       phase: 'BALL_IN_HAND',
       turnSeat: opponent,
+      turnStartedAt: nowMs,
+      calledPocketId: null,
+      stats: nextStats,
+      visitPots: 0,
       isBreakShot: false,
       ballInHand: true,
       ballInHandBehindHeadString: false,
@@ -273,22 +494,24 @@ export function evaluatePoolShotOutcome(
     };
   }
 
-  // --- 4. Legal Shot: Group Assignment & Turn Continuation ---
+  // --- 4. Legal Shot: Group Assignment, Turn Continuation, Stats & Skill Badges ---
   const nextGroups: Record<string, PoolBallGroup | null> = { ...prevState.groups };
   let newlyAssignedGroup: PoolBallGroup | undefined;
   let keepTurn = false;
+  let legalPocketedIds: number[] = [];
 
   if (prevState.isBreakShot) {
-    // Official rule: table stays OPEN after break; shooter keeps turn if any object ball pocketed
-    keepTurn = pocketedSolids.length > 0 || pocketedStripes.length > 0;
+    // Official 8-Ball rule: table strictly remains Open (null for both players) after any legal break
+    nextGroups[shooterKey] = null;
+    nextGroups[opponentKey] = null;
+    legalPocketedIds = [...pocketedSolids, ...pocketedStripes];
+    keepTurn = legalPocketedIds.length > 0;
   } else if (isOpenTable) {
-    // First legally pocketed group on a non-break shot assigns groups cleanly
     if (pocketedSolids.length > 0 && pocketedStripes.length === 0) {
       newlyAssignedGroup = 'solids';
     } else if (pocketedStripes.length > 0 && pocketedSolids.length === 0) {
       newlyAssignedGroup = 'stripes';
     } else if (pocketedSolids.length > 0 && pocketedStripes.length > 0) {
-      // If both groups dropped simultaneously, assign whichever group was struck first
       const firstHitGroup =
         telemetry.firstHitBallId !== null ? getPoolBallGroup(telemetry.firstHitBallId) : 'solids';
       newlyAssignedGroup = firstHitGroup === 'stripes' ? 'stripes' : 'solids';
@@ -297,12 +520,60 @@ export function evaluatePoolShotOutcome(
     if (newlyAssignedGroup) {
       nextGroups[shooterKey] = newlyAssignedGroup;
       nextGroups[opponentKey] = newlyAssignedGroup === 'solids' ? 'stripes' : 'solids';
+      legalPocketedIds = newlyAssignedGroup === 'solids' ? pocketedSolids : pocketedStripes;
       keepTurn = true;
     }
   } else if (shooterGroup === 'solids') {
-    keepTurn = pocketedSolids.length > 0;
+    legalPocketedIds = pocketedSolids;
+    keepTurn = legalPocketedIds.length > 0;
   } else if (shooterGroup === 'stripes') {
-    keepTurn = pocketedStripes.length > 0;
+    legalPocketedIds = pocketedStripes;
+    keepTurn = legalPocketedIds.length > 0;
+  }
+
+  let nextBadge: PoolSkillBadge | null = prevState.lastBadge ?? null;
+  let nextVisitPots = 0;
+
+  if (keepTurn && legalPocketedIds.length > 0) {
+    shooterStats.legalPots += 1;
+    shooterStats.currentStreak += 1;
+    shooterStats.bestStreak = Math.max(shooterStats.bestStreak, shooterStats.currentStreak);
+    nextVisitPots = (prevState.visitPots ?? 0) + legalPocketedIds.length;
+
+    const details = telemetry.pocketedDetails ?? [];
+    const isBankShot =
+      !prevState.isBreakShot &&
+      legalPocketedIds.some((id) =>
+        details.some((d) => d.ballId === id && d.hitRailAfterCueContact),
+      );
+    const isComboShot =
+      !prevState.isBreakShot &&
+      telemetry.firstHitBallId !== null &&
+      legalPocketedIds.some((id) => id !== telemetry.firstHitBallId);
+
+    if (isBankShot) {
+      nextBadge = {
+        seq: nextBadgeSeq,
+        kind: 'bank',
+        actorSeat: shooter,
+      };
+    } else if (isComboShot) {
+      nextBadge = {
+        seq: nextBadgeSeq,
+        kind: 'combo',
+        actorSeat: shooter,
+      };
+    } else if (shooterStats.currentStreak >= 3) {
+      nextBadge = {
+        seq: nextBadgeSeq,
+        kind: 'streak',
+        actorSeat: shooter,
+        count: shooterStats.currentStreak,
+      };
+    }
+  } else {
+    shooterStats.currentStreak = 0;
+    nextVisitPots = 0;
   }
 
   const nextTurnSeat = keepTurn ? shooter : opponent;
@@ -312,7 +583,12 @@ export function evaluatePoolShotOutcome(
     stateVersion: prevState.stateVersion + 1,
     phase: 'AIMING',
     turnSeat: nextTurnSeat,
+    turnStartedAt: nowMs,
+    calledPocketId: null,
     groups: nextGroups,
+    stats: nextStats,
+    visitPots: keepTurn ? nextVisitPots : 0,
+    lastBadge: nextBadge,
     isBreakShot: false,
     ballInHand: false,
     ballInHandBehindHeadString: false,
@@ -380,6 +656,7 @@ function isPathClear(
  * Smart Solo AI Bot shot planner:
  * - Evaluates all legal target balls against all 6 pockets.
  * - Checks clear cue->ghost-ball and target->pocket lines and cut angles.
+ * - Automatically nominates its highest-probability pocket (`calledPocketId`) on the 8-Ball!
  * - Chooses smart Ball-in-Hand placement when granted Ball-in-Hand.
  * - Fires a full-power slightly off-center break on break shots.
  */
@@ -394,7 +671,7 @@ export function computeAiPoolShot(
   let cueX = cueBall?.x ?? POOL_HEAD_STRING_X - 18;
   let cueY = cueBall?.y ?? POOL_FOOT_SPOT_Y;
 
-  // Determine legal target ball IDs for the AI
+  let shootingForEight = false;
   let legalTargets: PoolBallSnapshot[] = [];
   if (state.isBreakShot) {
     legalTargets = state.balls.filter((b) => b.id !== 0 && !b.pocketed);
@@ -406,14 +683,20 @@ export function computeAiPoolShot(
       legalTargets = state.balls.filter((b) => remIds.includes(b.id) && !b.pocketed);
     } else {
       legalTargets = state.balls.filter((b) => b.id === 8 && !b.pocketed);
+      shootingForEight = true;
     }
   }
 
-  // Break shot: strong, lively controlled break into apex ball
+  // Break shot: strong, lively controlled break into the front apex ball with deterministic breakSeed
   if (state.isBreakShot) {
-    const apex = state.balls.find((b) => b.id === 1 && !b.pocketed) ?? legalTargets[0];
+    const apex =
+      legalTargets.reduce<PoolBallSnapshot | null>(
+        (front, b) => (!front || b.x < front.x ? b : front),
+        null,
+      ) ?? legalTargets[0];
     const baseAngle = apex ? Math.atan2(apex.y - cueY, apex.x - cueX) : 0;
     const microJitter = ((nowMs % 17) - 8) * 0.0022;
+    const breakSeed = ((nowMs ^ ((state.shotCount + 1) * 2654435761)) >>> 0) || 1;
     return {
       shotId: state.shotCount + 1,
       shooterSeat: aiSeat,
@@ -424,6 +707,9 @@ export function computeAiPoolShot(
       cueX,
       cueY,
       timestamp: nowMs,
+      calledPocketId: null,
+      isBreakShot: true,
+      breakSeed,
     };
   }
 
@@ -480,7 +766,8 @@ export function computeAiPoolShot(
   }
 
   // Evaluate all (target ball, pocket) candidate shots
-  let bestCandidate: { angle: number; power: number; score: number } | null = null;
+  let bestCandidate: { angle: number; power: number; score: number; pocketIndex: number } | null =
+    null;
 
   for (const target of legalTargets) {
     for (const pocket of POOL_POCKETS) {
@@ -532,6 +819,7 @@ export function computeAiPoolShot(
           angle: Math.atan2(cy, cx),
           power: clampedPower,
           score,
+          pocketIndex: pocket.index,
         };
       }
     }
@@ -550,6 +838,7 @@ export function computeAiPoolShot(
       cueX,
       cueY,
       timestamp: nowMs,
+      calledPocketId: shootingForEight ? bestCandidate.pocketIndex : null,
     };
   }
 
@@ -562,6 +851,18 @@ export function computeAiPoolShot(
     ? Math.atan2(fallbackTarget.y - cueY, fallbackTarget.x - cueX)
     : 0;
 
+  let fallbackPocketId: number | null = null;
+  if (shootingForEight && fallbackTarget) {
+    let minD = Infinity;
+    for (const p of POOL_POCKETS) {
+      const d = Math.hypot(p.x - fallbackTarget.x, p.y - fallbackTarget.y);
+      if (d < minD) {
+        minD = d;
+        fallbackPocketId = p.index;
+      }
+    }
+  }
+
   return {
     shotId: state.shotCount + 1,
     shooterSeat: aiSeat,
@@ -572,5 +873,6 @@ export function computeAiPoolShot(
     cueX,
     cueY,
     timestamp: nowMs,
+    calledPocketId: fallbackPocketId,
   };
 }

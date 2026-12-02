@@ -1,6 +1,7 @@
 import type { DiceSkin, Language, ParchisiColor } from '../types/duoplay';
 import type { MonopolyColorGroup, MonopolyTokenId } from '../game/monopolyTypes';
 import type { MirageLayerType } from '../game/mirageTypes';
+import type { Hez2ActionToast, Hez2Suit } from '../game/hez2Types';
 
 export interface TranslationDictionary {
   langName: string;
@@ -350,6 +351,24 @@ export interface TranslationDictionary {
   poolWinSubEight: string;
   poolWinSubEarlyEight: string;
   poolWinSubScratchEight: string;
+  poolWinSubWrongPocketEight: string;
+  poolShotClockLabel: string;
+  poolShotClockOn: string;
+  poolShotClockOff: string;
+  poolCallPocketLabel: string;
+  poolCallPocketPrompt: string;
+  poolCallPocketSelected: string;
+  poolTimeFoul: string;
+  poolBadgeStreak: string;
+  poolBadgeBank: string;
+  poolBadgeCombo: string;
+  poolBadgeRunOut: string;
+  poolStatAccuracy: string;
+  poolStatBestStreak: string;
+  poolStatFouls: string;
+  poolNextChallengerBtn: string;
+  poolQueueNextUp: string;
+  poolPowerCancelHint: string;
   poolRulesTitle: string;
   poolRulesSubtitle: string;
   poolRulesStep1Title: string;
@@ -358,6 +377,41 @@ export interface TranslationDictionary {
   poolRulesStep2Body: string;
   poolRulesStep3Title: string;
   poolRulesStep3Body: string;
+  // Hez 2 (Moroccan Carta)
+  roomMenuHez2Badge: string;
+  roomMenuHez2Title: string;
+  roomMenuHez2Desc: string;
+  roomMenuHez2PlayBtn: string;
+  hez2ShortTitle: string;
+  hez2YourTurnPrompt: string;
+  hez2WaitingTurn: string;
+  hez2NoPlayableTapDraw: string;
+  hez2UnderAttack7Prompt: string;
+  hez2UnderAttack6Prompt: string;
+  hez2DrawAction: string;
+  hez2WishBadge: string;
+  hez2ChooseSuitTitle: string;
+  hez2ChooseSuitSubtitle: string;
+  hez2ChoosingSuitWait: string;
+  hez2WatchingOthersLive: string;
+  hez2YourHandAria: string;
+  hez2RoundOverTitle: string;
+  hez2RoundOverSubtitle: string;
+  hez2RematchBtn: string;
+  hez2RulesTitle: string;
+  hez2RulesSubtitle: string;
+  hez2RuleGoalTitle: string;
+  hez2RuleGoalBody: string;
+  hez2Rule7Title: string;
+  hez2Rule7Body: string;
+  hez2Rule6Title: string;
+  hez2Rule6Body: string;
+  hez2Rule2Title: string;
+  hez2Rule2Body: string;
+  hez2Rule11Title: string;
+  hez2Rule11Body: string;
+  hez2RulePodiumTitle: string;
+  hez2RulePodiumBody: string;
   // PWA Install Banner & Shareable Invite Links
   pwaBannerTitle: string;
   pwaBannerSub: string;
@@ -715,6 +769,24 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolWinSubEight: 'Bille 8 empochée avec maîtrise !',
     poolWinSubEarlyEight: 'L’adversaire a empoché la 8 trop tôt !',
     poolWinSubScratchEight: 'Faute adverse sur la bille 8 !',
+    poolWinSubWrongPocketEight: 'L’adversaire a empoché la 8 dans la mauvaise poche !',
+    poolShotClockLabel: 'Chrono 30s',
+    poolShotClockOn: 'Activé',
+    poolShotClockOff: 'Désactivé',
+    poolCallPocketLabel: 'Poche bille 8',
+    poolCallPocketPrompt: 'Choisis une poche pour la bille 8',
+    poolCallPocketSelected: 'Poche choisie — prêt à tirer',
+    poolTimeFoul: 'Temps écoulé !',
+    poolBadgeStreak: 'Série',
+    poolBadgeBank: 'Coup de bande',
+    poolBadgeCombo: 'Coup combiné',
+    poolBadgeRunOut: 'Table nettoyée !',
+    poolStatAccuracy: 'Précision',
+    poolStatBestStreak: 'Meilleure série',
+    poolStatFouls: 'Fautes',
+    poolNextChallengerBtn: 'Défi suivant (Gagnant reste)',
+    poolQueueNextUp: 'À suivre',
+    poolPowerCancelHint: 'Annuler',
     poolRulesTitle: 'Règles du Billard 8-Ball',
     poolRulesSubtitle: 'Précision, effets et stratégie : vide ton groupe puis empoche la 8.',
     poolRulesStep1Title: '1. Casse & Choix du groupe',
@@ -723,6 +795,40 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolRulesStep2Body: 'Empoche une de tes billes pour rejouer. Empocher la blanche, toucher la mauvaise bille en premier ou ne toucher aucune bande donne « Bille en main » à l’adversaire.',
     poolRulesStep3Title: '3. Victoire sur la Bille 8',
     poolRulesStep3Body: 'Une fois tes 7 billes empochées, empoche proprement la 8 pour gagner ! L’empocher trop tôt ou faire faute en même temps fait perdre immédiatement.',
+    roomMenuHez2Badge: 'Carta Marocaine · 40 Cartes',
+    roomMenuHez2Title: 'Hez 2',
+    roomMenuHez2Desc: 'Le jeu de cartes marocain emblématique : 7 (+2 cumulable), 6 (+1), 2 (passe-tour), 11 (changer la couleur) et podium complet jusqu’à 4 joueurs !',
+    roomMenuHez2PlayBtn: 'Lancer Hez 2',
+    hez2ShortTitle: 'Hez 2',
+    hez2YourTurnPrompt: 'À toi de jouer ! Pose une carte ou pioche.',
+    hez2WaitingTurn: 'Tour de',
+    hez2NoPlayableTapDraw: 'Aucune carte jouable — touche la pioche (+1).',
+    hez2UnderAttack7Prompt: 'Attaque +{n} ! Pose un 7 pour cumuler ou pioche.',
+    hez2UnderAttack6Prompt: 'Attaque +{n} ! Pose un 6 pour cumuler ou pioche.',
+    hez2DrawAction: 'Piocher',
+    hez2WishBadge: 'Changer la couleur',
+    hez2ChooseSuitTitle: 'Choisis la nouvelle couleur',
+    hez2ChooseSuitSubtitle: 'Le joueur suivant devra suivre cette famille.',
+    hez2ChoosingSuitWait: 'choisit la couleur…',
+    hez2WatchingOthersLive: 'Tu regardes la suite de la manche en direct !',
+    hez2YourHandAria: 'Ta main de cartes',
+    hez2RoundOverTitle: 'Podium de la manche !',
+    hez2RoundOverSubtitle: 'Classement officiel de la table Hez 2.',
+    hez2RematchBtn: 'Revanche',
+    hez2RulesTitle: 'Règles de Hez 2',
+    hez2RulesSubtitle: 'Carta marocaine à 40 cartes : vide ta main en premier !',
+    hez2RuleGoalTitle: 'Comment jouer',
+    hez2RuleGoalBody: '4 cartes chacun au départ. Joue une carte de la même couleur ou du même chiffre, sinon pioche 1 carte et passe ton tour. Tu peux finir sur n’importe quelle carte légale.',
+    hez2Rule7Title: '7 — Hez 2 (+2 cumulable)',
+    hez2Rule7Body: 'Force le joueur suivant à piocher 2 cartes et passer son tour, sauf s’il cumule un autre 7 (+4, +6, +8). Un 6 ne bloque jamais un 7.',
+    hez2Rule6Title: '6 — Hez 1 (+1 cumulable)',
+    hez2Rule6Body: 'Force le joueur suivant à piocher 1 carte et passer son tour, sauf s’il cumule un autre 6 (+2, +3, +4). Un 7 ne bloque jamais un 6.',
+    hez2Rule2Title: '2 — Passe-tour',
+    hez2Rule2Body: 'Saute le tour du joueur suivant (sans blocage). Lorsqu’il ne reste que 2 joueurs actifs, tu rejoues immédiatement !',
+    hez2Rule11Title: '11 — Changement de couleur',
+    hez2Rule11Body: 'Jouable sur n’importe quel tour normal (pas sous attaque +2/+1) pour choisir la couleur active : Dheb, Kbas, Sif ou Zrawet.',
+    hez2RulePodiumTitle: 'Podium à 3–4 joueurs',
+    hez2RulePodiumBody: 'Quand un joueur vide sa main, il monte sur le podium (1er, 2e, 3e) et sa dernière carte spéciale s’applique encore pendant que les autres continuent jusqu’au dernier joueur !',
     pwaBannerTitle: 'Installer TitritGames',
     pwaBannerSub: 'Joue en plein écran comme une vraie application.',
     pwaInstallBtn: 'Installer l’app',
@@ -1076,6 +1182,24 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolWinSubEight: 'Sunk the 8-ball cleanly for the win!',
     poolWinSubEarlyEight: 'Opponent pocketed the 8-ball early!',
     poolWinSubScratchEight: 'Opponent scratched on the 8-ball!',
+    poolWinSubWrongPocketEight: 'Opponent pocketed the 8-ball in the wrong pocket!',
+    poolShotClockLabel: '30s Clock',
+    poolShotClockOn: 'ON',
+    poolShotClockOff: 'OFF',
+    poolCallPocketLabel: 'Call 8-Ball',
+    poolCallPocketPrompt: 'Select a pocket for the 8-Ball',
+    poolCallPocketSelected: 'Pocket called — ready to shoot',
+    poolTimeFoul: 'Time Foul!',
+    poolBadgeStreak: 'Hot Streak',
+    poolBadgeBank: 'Bank Shot',
+    poolBadgeCombo: 'Combo Shot',
+    poolBadgeRunOut: 'Run Out!',
+    poolStatAccuracy: 'Accuracy',
+    poolStatBestStreak: 'Best Streak',
+    poolStatFouls: 'Fouls',
+    poolNextChallengerBtn: 'Next Challenger (Winner Stays)',
+    poolQueueNextUp: 'Next up',
+    poolPowerCancelHint: 'Cancel',
     poolRulesTitle: '8-Ball Pool Rules',
     poolRulesSubtitle: 'Precision, English spin, and strategy: clear your group, then sink the 8.',
     poolRulesStep1Title: '1. Break & Open Table',
@@ -1084,6 +1208,40 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolRulesStep2Body: 'Pocket one of your own balls to shoot again. Scratching, hitting an opponent’s ball first, or missing a rail gives Ball in Hand.',
     poolRulesStep3Title: '3. Sink the 8-Ball to Win',
     poolRulesStep3Body: 'Once all 7 of your balls are pocketed, sink the 8-ball cleanly to win! Pocketing it early or scratching on the 8 loses immediately.',
+    roomMenuHez2Badge: 'Moroccan Carta · 40 Cards',
+    roomMenuHez2Title: 'Hez 2',
+    roomMenuHez2Desc: 'Authentic Moroccan card game: stackable 7 (+2), 6 (+1), 2 (Skip), 11 (Wish Suit), and full 2–4 player podium rounds!',
+    roomMenuHez2PlayBtn: 'Play Hez 2',
+    hez2ShortTitle: 'Hez 2',
+    hez2YourTurnPrompt: 'Your turn! Play a card or tap the draw pile.',
+    hez2WaitingTurn: 'Turn:',
+    hez2NoPlayableTapDraw: 'No playable card — tap the draw pile (+1).',
+    hez2UnderAttack7Prompt: 'Under +{n} attack! Stack a 7 or tap Draw.',
+    hez2UnderAttack6Prompt: 'Under +{n} attack! Stack a 6 or tap Draw.',
+    hez2DrawAction: 'Draw',
+    hez2WishBadge: 'Change Suit',
+    hez2ChooseSuitTitle: 'Choose the New Suit',
+    hez2ChooseSuitSubtitle: 'The next player must follow your chosen suit.',
+    hez2ChoosingSuitWait: 'is choosing a suit…',
+    hez2WatchingOthersLive: 'Watching the rest of the round live!',
+    hez2YourHandAria: 'Your card hand',
+    hez2RoundOverTitle: 'Round Podium!',
+    hez2RoundOverSubtitle: 'Final Moroccan Carta standings for this round.',
+    hez2RematchBtn: 'Rematch',
+    hez2RulesTitle: 'Hez 2 Rules',
+    hez2RulesSubtitle: '40-card Moroccan Carta: empty your hand first!',
+    hez2RuleGoalTitle: 'How to Play',
+    hez2RuleGoalBody: 'Each player starts with 4 cards. Match the active suit or top rank, or tap the deck to draw 1 card and pass. You may win on any legal final card.',
+    hez2Rule7Title: '7 — Hez 2 (+2 Stackable)',
+    hez2Rule7Body: 'Next player draws 2 cards and loses their turn unless they stack another 7 (+4, +6, +8). A 6 can never counter a 7.',
+    hez2Rule6Title: '6 — Hez 1 (+1 Stackable)',
+    hez2Rule6Body: 'Next player draws 1 card and loses their turn unless they stack another 6 (+2, +3, +4). A 7 can never counter a 6.',
+    hez2Rule2Title: '2 — Skip Turn',
+    hez2Rule2Body: 'Skips the next active player clockwise (unblockable). With 2 active players left, you immediately play again!',
+    hez2Rule11Title: '11 — Change Suit',
+    hez2Rule11Body: 'Playable on any normal turn (cannot cancel a +2 or +1 attack) to choose the active suit: Coins, Cups, Swords, or Clubs.',
+    hez2RulePodiumTitle: '3–4 Player Podium Continuation',
+    hez2RulePodiumBody: 'When a player empties their hand, they claim their podium medal (1st, 2nd, 3rd) and their final special card still resolves while the remaining players finish the round!',
     pwaBannerTitle: 'Install TitritGames',
     pwaBannerSub: 'Play full-screen like a native mobile game.',
     pwaInstallBtn: 'Install App',
@@ -1437,6 +1595,24 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolWinSubEight: 'تم إدخال الكرة 8 ببراعة!',
     poolWinSubEarlyEight: 'أدخل المنافس الكرة 8 مبكراً!',
     poolWinSubScratchEight: 'ارتكب المنافس خطأ على الكرة 8!',
+    poolWinSubWrongPocketEight: 'أدخل المنافس الكرة 8 في الجيب الخطأ!',
+    poolShotClockLabel: 'مؤقت 30 ث',
+    poolShotClockOn: 'مفعّل',
+    poolShotClockOff: 'معطّل',
+    poolCallPocketLabel: 'تحديد جيب 8',
+    poolCallPocketPrompt: 'اختر جيباً للكرة 8',
+    poolCallPocketSelected: 'تم تحديد الجيب — جاهز للتسديد',
+    poolTimeFoul: 'انتهى الوقت!',
+    poolBadgeStreak: 'سلسلة رائعة',
+    poolBadgeBank: 'ضربة ارتدادية',
+    poolBadgeCombo: 'ضربة مزدوجة',
+    poolBadgeRunOut: 'تصفية الطاولة!',
+    poolStatAccuracy: 'الدقة',
+    poolStatBestStreak: 'أفضل سلسلة',
+    poolStatFouls: 'الأخطاء',
+    poolNextChallengerBtn: 'المتحدي التالي (الفائز يبقى)',
+    poolQueueNextUp: 'التالي',
+    poolPowerCancelHint: 'إلغاء',
     poolRulesTitle: 'قواعد بلياردو 8 كرات',
     poolRulesSubtitle: 'دقة وتأثير دوران واستراتيجية: أنهِ مجموعتك ثم أدخل الكرة 8.',
     poolRulesStep1Title: '1. الافتتاح وتحديد المجموعة',
@@ -1445,6 +1621,40 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolRulesStep2Body: 'إدخال إحدى كراتك يمنحك ضربة إضافية. سقوط البيضاء أو لمس كرة الخصم أولاً أو عدم لمس أي حافة يمنح الخصم «الكرة في اليد».',
     poolRulesStep3Title: '3. الفوز بالكرة 8',
     poolRulesStep3Body: 'بعد إدخال كراتك السبع، أدخل الكرة 8 بشكل قانوني للفوز! إدخالها مبكراً أو ارتكاب خطأ معها يعني الخسارة فوراً.',
+    roomMenuHez2Badge: 'كارطة مغربية · 40 ورقة',
+    roomMenuHez2Title: 'هز 2',
+    roomMenuHez2Desc: 'لعبة الكارطة المغربية الأصيلة: 7 (+2 متراكم)، 6 (+1)، 2 (تجاوز الدور)، 11 (تغيير النوع) ومنصة تتويج كاملة من 2 إلى 4 لاعبين!',
+    roomMenuHez2PlayBtn: 'ابدأ هز 2',
+    hez2ShortTitle: 'هز 2',
+    hez2YourTurnPrompt: 'دورك الآن! العب ورقة أو اسحب من الكومة.',
+    hez2WaitingTurn: 'دور',
+    hez2NoPlayableTapDraw: 'لا توجد ورقة متاحة — اضغط على كومة السحب (+1).',
+    hez2UnderAttack7Prompt: 'هجوم +{n}! ضع ورقة 7 للتراكم أو اسحب.',
+    hez2UnderAttack6Prompt: 'هجوم +{n}! ضع ورقة 6 للتراكم أو اسحب.',
+    hez2DrawAction: 'اسحب',
+    hez2WishBadge: 'تغيير النوع',
+    hez2ChooseSuitTitle: 'اختر النوع الجديد',
+    hez2ChooseSuitSubtitle: 'يجب على اللاعب التالي اتباع هذا النوع.',
+    hez2ChoosingSuitWait: 'يختار النوع الجديد…',
+    hez2WatchingOthersLive: 'تشاهد بقية الجولة مباشرة!',
+    hez2YourHandAria: 'أوراقك في اليد',
+    hez2RoundOverTitle: 'منصة التتويج!',
+    hez2RoundOverSubtitle: 'الترتيب النهائي لجولة هز 2.',
+    hez2RematchBtn: 'جولة جديدة',
+    hez2RulesTitle: 'قواعد لعبة هز 2',
+    hez2RulesSubtitle: 'كارطة مغربية من 40 ورقة: تخلّص من أوراقك أولاً!',
+    hez2RuleGoalTitle: 'طريقة اللعب',
+    hez2RuleGoalBody: 'يحصل كل لاعب على 4 أوراق. العب ورقة من نفس النوع أو نفس الرقم، وإلا اسحب ورقة واحدة ويمر دورك. يمكنك إنهاء يدك بأي ورقة قانونية.',
+    hez2Rule7Title: '7 — هز 2 (+2 متراكم)',
+    hez2Rule7Body: 'يُجبر اللاعب التالي على سحب ورقتين وفقدان دوره، إلا إذا وضع ورقة 7 أخرى (+4، +6، +8). ورقة 6 لا تصدّ 7 أبداً.',
+    hez2Rule6Title: '6 — هز 1 (+1 متراكم)',
+    hez2Rule6Body: 'يُجبر اللاعب التالي على سحب ورقة وفقدان دوره، إلا إذا وضع ورقة 6 أخرى (+2، +3، +4). ورقة 7 لا تصدّ 6 أبداً.',
+    hez2Rule2Title: '2 — تجاوز الدور',
+    hez2Rule2Body: 'يتجاوز دور اللاعب التالي مباشرة دون صدّ. وعند بقاء لاعبين نشطين فقط، تلعب مجدداً فوراً!',
+    hez2Rule11Title: '11 — طلب وتغيير النوع',
+    hez2Rule11Body: 'تُلعب في الدور العادي فقط (لا تلغي هجوم +2 أو +1) لاختيار النوع النشط: ذهب، كباس، سيف، أو زراوط.',
+    hez2RulePodiumTitle: 'استمرار المنصة في 3–4 لاعبين',
+    hez2RulePodiumBody: 'عندما يُنهي لاعب أوراقه يحجز مرتبته (الأول، الثاني، الثالث) ويبقى مفعول ورقته الخاصة الأخيرة سارياً بينما يكمل الباقون الجولة حتى آخر لاعب!',
     pwaBannerTitle: 'تثبيت TitritGames',
     pwaBannerSub: 'العب بملء الشاشة تماماً مثل تطبيق أصلي.',
     pwaInstallBtn: 'تثبيت التطبيق',
@@ -1619,5 +1829,126 @@ export function getMirageAiBluffLines(lang: Language): readonly string[] {
     'Interesting… dropping my mark here 😈',
   ];
 }
+
+export function getLocalizedHez2SuitName(suit: Hez2Suit, lang: Language): string {
+  const map: Record<Language, Record<Hez2Suit, string>> = {
+    fr: {
+      dheb: 'Dheb (Or)',
+      kbas: 'Kbas (Coupes)',
+      sif: 'Sif (Épées)',
+      zrawet: 'Zrawet (Bâtons)',
+    },
+    en: {
+      dheb: 'Coins',
+      kbas: 'Cups',
+      sif: 'Swords',
+      zrawet: 'Clubs',
+    },
+    ar: {
+      dheb: 'ذهب',
+      kbas: 'كباس',
+      sif: 'سيف',
+      zrawet: 'زراوط',
+    },
+  };
+  return map[lang][suit];
+}
+
+export function getLocalizedHez2PlaceBadge(place: number, lang: Language): string {
+  if (lang === 'fr') {
+    if (place === 1) return '🥇 1er';
+    if (place === 2) return '🥈 2e';
+    if (place === 3) return '🥉 3e';
+    return '4e';
+  }
+  if (lang === 'ar') {
+    if (place === 1) return '🥇 الأول';
+    if (place === 2) return '🥈 الثاني';
+    if (place === 3) return '🥉 الثالث';
+    return 'الرابع';
+  }
+  if (place === 1) return '🥇 1st';
+  if (place === 2) return '🥈 2nd';
+  if (place === 3) return '🥉 3rd';
+  return '4th';
+}
+
+export function formatHez2ActionToast(toast: Hez2ActionToast, lang: Language): string {
+  const name = toast.actorName;
+  const amount = toast.amount ?? 1;
+  const suitLabel = toast.suit ? getLocalizedHez2SuitName(toast.suit, lang) : '';
+
+  if (lang === 'fr') {
+    switch (toast.kind) {
+      case 'attack_7':
+        return `${name} cumule +${amount} !`;
+      case 'attack_6':
+        return `${name} cumule +${amount} !`;
+      case 'draw_penalty':
+        return `${name} pioche +${amount} cartes !`;
+      case 'draw_one':
+        return `${name} pioche 1 carte.`;
+      case 'skip_2':
+        return toast.targetName
+          ? `${name} fait passer ${toast.targetName} !`
+          : `${name} saute un tour !`;
+      case 'wish_suit':
+        return `${name} choisit ${suitLabel} !`;
+      case 'player_finished':
+        return `${name} termine ${getLocalizedHez2PlaceBadge(toast.place ?? 1, 'fr')} !`;
+      case 'deck_reshuffled':
+        return `Pioche mélangée · ${name} pioche 1 carte.`;
+      case 'round_over':
+        return `${name} termine la manche !`;
+    }
+  }
+
+  if (lang === 'ar') {
+    switch (toast.kind) {
+      case 'attack_7':
+        return `${name} يراكم +${amount}!`;
+      case 'attack_6':
+        return `${name} يراكم +${amount}!`;
+      case 'draw_penalty':
+        return `${name} يسحب +${amount} أوراق!`;
+      case 'draw_one':
+        return `${name} سحب ورقة واحدة.`;
+      case 'skip_2':
+        return toast.targetName
+          ? `${name} تجاوز دور ${toast.targetName}!`
+          : `${name} تجاوز الدور التالي!`;
+      case 'wish_suit':
+        return `${name} اختار ${suitLabel}!`;
+      case 'player_finished':
+        return `${name} أنهى في المركز ${getLocalizedHez2PlaceBadge(toast.place ?? 1, 'ar')}!`;
+      case 'deck_reshuffled':
+        return `تم خلط الأوراق · ${name} سحب ورقة.`;
+      case 'round_over':
+        return `${name} أنهى الجولة!`;
+    }
+  }
+
+  switch (toast.kind) {
+    case 'attack_7':
+      return `${name} stacked +${amount}!`;
+    case 'attack_6':
+      return `${name} stacked +${amount}!`;
+    case 'draw_penalty':
+      return `${name} drew +${amount} cards!`;
+    case 'draw_one':
+      return `${name} drew 1 card.`;
+    case 'skip_2':
+      return toast.targetName ? `${name} skipped ${toast.targetName}!` : `${name} skipped a turn!`;
+    case 'wish_suit':
+      return `${name} wished ${suitLabel}!`;
+    case 'player_finished':
+      return `${name} finished ${getLocalizedHez2PlaceBadge(toast.place ?? 1, 'en')}!`;
+    case 'deck_reshuffled':
+      return `Deck reshuffled · ${name} drew 1 card.`;
+    case 'round_over':
+      return `${name} finished the round!`;
+  }
+}
+
 
 

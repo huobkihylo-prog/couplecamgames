@@ -743,3 +743,63 @@ export function playPoolWinChime(muted = false): void {
     osc.stop(t0 + 0.38);
   });
 }
+
+/**
+ * 5c. Soft Dry Wood Shot-Clock Tick (`playShotClockTick`):
+ *     Ultra-brief 15ms dry wooden tick played only during the final 5 seconds of the 30s clock.
+ *     Zero harsh alarms or synth beeps — stays calm and unobtrusive over voice chat.
+ */
+export function playShotClockTick(secondsLeft: number, muted = false): boolean {
+  if (muted || secondsLeft > 5 || secondsLeft < 1) return false;
+  const bus = getOrCreateAudioBus();
+  if (!bus) return false;
+
+  const { ctx, noiseBuffer } = bus;
+  const now = ctx.currentTime;
+  const urgency = secondsLeft <= 2 ? 1.18 : 1;
+  const v = organicVariance();
+
+  // Short dry hardwood click (14ms)
+  const osc = ctx.createOscillator();
+  const lp = ctx.createBiquadFilter();
+  const gain = ctx.createGain();
+
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime((secondsLeft === 1 ? 660 : 540) * v, now);
+  osc.frequency.exponentialRampToValueAtTime(220 * v, now + 0.014);
+
+  lp.type = 'lowpass';
+  lp.frequency.setValueAtTime(980 * v, now);
+
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.11 * urgency, now + 0.0012);
+  gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.015);
+
+  osc.connect(lp);
+  lp.connect(gain);
+  gain.connect(bus.compressor);
+  osc.start(now);
+  osc.stop(now + 0.018);
+
+  if (noiseBuffer) {
+    const nSrc = ctx.createBufferSource();
+    nSrc.buffer = noiseBuffer;
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1450 * v, now);
+    bp.Q.setValueAtTime(4.0, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.0001, now);
+    nGain.gain.linearRampToValueAtTime(0.065 * urgency, now + 0.001);
+    nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.011);
+
+    nSrc.connect(bp);
+    bp.connect(nGain);
+    nGain.connect(bus.compressor);
+    nSrc.start(now, 0.03);
+    nSrc.stop(now + 0.014);
+  }
+
+  return true;
+}

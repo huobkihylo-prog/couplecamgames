@@ -12,6 +12,7 @@ import { ParchisiDuoGameView } from './components/ParchisiDuoGameView';
 import { MonopolyGameView } from './components/monopoly/MonopolyGameView';
 import { MirageGameView } from './components/mirage/MirageGameView';
 import { PoolGameView } from './components/pool/PoolGameView';
+import { Hez2Game } from './components/hez2/Hez2Game';
 import type { MonopolyTokenId } from './game/monopolyTypes';
 import type { PoolLaunchOptions, PoolTableSkin } from './game/poolTypes';
 import { FloatingChatHead } from './components/FloatingChatHead';
@@ -67,14 +68,17 @@ function TitritGamesApp() {
     roomMonopolyState,
     roomMirageState,
     roomPoolState,
+    roomHez2State,
     parcheesiWins,
     monopolyWins,
     mirageWins,
     poolWins,
+    hez2Wins,
     recordParchisiVictory,
     recordMonopolyVictory,
     recordMirageVictory,
     recordPoolVictory,
+    recordHez2Victory,
     localStream,
     micMuted,
     micStatus,
@@ -112,6 +116,7 @@ function TitritGamesApp() {
     startMonopoly,
     startMirage,
     startPool,
+    startHez2,
     returnToRoomMenu,
     setDiceCount,
     setGameMode,
@@ -119,6 +124,7 @@ function TitritGamesApp() {
     commitMonopolyState,
     commitMirageState,
     commitPoolState,
+    commitHez2State,
     appendSoloBotChatMessage,
     toggleMic,
     sendData,
@@ -156,7 +162,9 @@ function TitritGamesApp() {
           ? 'mirage'
           : activeGame === 'pool'
             ? 'pool'
-            : 'room-menu';
+            : activeGame === 'hez2'
+              ? 'hez2'
+              : 'room-menu';
 
   const isBoardGameScreen =
     screen === 'parcheesi' || screen === 'monopoly' || screen === 'mirage';
@@ -251,13 +259,24 @@ function TitritGamesApp() {
     if (auto === 'pool') {
       const guideParam = params.get('guide');
       const skinParam = params.get('skin');
+      const clockParam = params.get('clock');
+      const callParam = params.get('call');
       const tableSkin: PoolTableSkin =
         skinParam === 'girly' || skinParam === 'golden' ? skinParam : 'classic';
       startSoloMode(playerName);
       void startPool({
         guideEnabled: guideParam !== 'off',
         tableSkin,
+        shotClockEnabled: clockParam === 'on',
+        callPocketEnabled: callParam !== 'off',
       });
+      return;
+    }
+    if (auto === 'hez2') {
+      const botsRaw = Number(params.get('bots') ?? '1');
+      const bots: 1 | 2 | 3 = botsRaw === 3 ? 3 : botsRaw === 2 ? 2 : 1;
+      startSoloMode(playerName);
+      void startHez2(bots);
       return;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -322,6 +341,12 @@ function TitritGamesApp() {
     },
     [startPool],
   );
+
+  const handleStartHez2 = useCallback(() => {
+    soundFx.click();
+    pendingGameMessagesRef.current = [];
+    void startHez2();
+  }, [startHez2]);
 
   const handleReturnToRoomMenu = useCallback(() => {
     soundFx.click();
@@ -390,7 +415,7 @@ function TitritGamesApp() {
         </motion.div>
       ) : (
         <div className="h-[100dvh] overflow-hidden flex flex-col bg-[#FAF7F2] text-[#1F242D]">
-          {screen !== 'pool' && !isBoardFullscreen && (
+          {screen !== 'pool' && screen !== 'hez2' && !isBoardFullscreen && (
             <SessionToolbar
               screen={screen}
               connectionMode={connectionMode}
@@ -442,6 +467,7 @@ function TitritGamesApp() {
                 monopolyWins={monopolyWins}
                 mirageWins={mirageWins}
                 poolWins={poolWins}
+                hez2Wins={hez2Wins}
                 micMuted={micMuted}
                 micStatus={micStatus}
                 micHint={micHint}
@@ -465,6 +491,7 @@ function TitritGamesApp() {
                 onStartMonopoly={handleStartMonopoly}
                 onStartMirage={handleStartMirage}
                 onStartPool={handleStartPool}
+                onStartHez2={handleStartHez2}
                 onToggleMic={toggleMic}
                 onRetryVoiceCall={retryVoiceCall}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
@@ -729,6 +756,53 @@ function TitritGamesApp() {
                   reactionCooldownActive={reactionCooldownActive}
                   onRecordVictory={recordPoolVictory}
                   onReturnToRoomMenu={handleReturnToRoomMenu}
+                />
+              </motion.div>
+            </GameErrorBoundary>
+          )}
+
+          {screen === 'hez2' && (
+            <GameErrorBoundary
+              resetKey={`${roomCode}-${screen}`}
+              canReturnToRoomMenu={isHost || isAIMode}
+              onReturnToRoomMenu={handleReturnToRoomMenu}
+              title={t.errorBoundaryTitle}
+              subtitle={t.errorBoundarySub}
+              returnLabel={t.backToRoomMenu}
+            >
+              <motion.div
+                key="hez2-screen"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
+              >
+                <Hez2Game
+                  connectionMode={connectionMode}
+                  isHost={isHost}
+                  isHostOrAi={isHost || isAIMode}
+                  localSeat={localSeat}
+                  roomPlayers={roomPlayers}
+                  roomHez2State={roomHez2State}
+                  sfxMuted={sfxMuted}
+                  micMuted={micMuted}
+                  hasLocalMic={hasLocalMic}
+                  localAudioLevel={localAudioLevel}
+                  voiceStatus={voiceStatus}
+                  localSpeaking={localSpeaking}
+                  remoteSpeakingBySeat={remoteSpeakingBySeat}
+                  onToggleMic={toggleMic}
+                  onRetryVoiceCall={retryVoiceCall}
+                  onCommitHez2State={commitHez2State}
+                  onSendPeerMessage={sendData}
+                  registerPeerHandler={registerPeerHandler}
+                  onThrowReaction={(item, targetSeat) => {
+                    void sendRoomReaction('throw', item, targetSeat);
+                  }}
+                  reactionCooldownActive={reactionCooldownActive}
+                  onRecordVictory={recordHez2Victory}
+                  onReturnToRoomMenu={handleReturnToRoomMenu}
+                  onRequestLeaveRoom={() => setLeaveModalOpen(true)}
                 />
               </motion.div>
             </GameErrorBoundary>

@@ -44,6 +44,8 @@ import { createInitialMirageState } from '../game/mirageLogic';
 import type { MirageState } from '../game/mirageTypes';
 import { createInitialPoolState } from '../game/poolRules';
 import type { PoolLaunchOptions, PoolState } from '../game/poolTypes';
+import { createInitialHez2State } from '../game/hez2Rules';
+import type { Hez2State } from '../game/hez2Types';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
   clearPersistedRoomSession,
@@ -99,14 +101,17 @@ export interface RoomContextValue {
   roomMonopolyState: MonopolyState | null;
   roomMirageState: MirageState | null;
   roomPoolState: PoolState | null;
+  roomHez2State: Hez2State | null;
   parcheesiWins: number;
   monopolyWins: number;
   mirageWins: number;
   poolWins: number;
+  hez2Wins: number;
   recordParchisiVictory: () => void;
   recordMonopolyVictory: () => void;
   recordMirageVictory: () => void;
   recordPoolVictory: () => void;
+  recordHez2Victory: () => void;
 
   // Audio-only voice state (ZERO video)
   localStream: MediaStream | null;
@@ -155,6 +160,7 @@ export interface RoomContextValue {
   startMonopoly: (hostToken?: MonopolyTokenId, guestToken?: MonopolyTokenId) => Promise<void>;
   startMirage: () => Promise<void>;
   startPool: (options?: Partial<PoolLaunchOptions>) => Promise<void>;
+  startHez2: (soloBotsOverride?: AiOpponentCount) => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
   setGameMode: (mode: ParchisiMode) => void;
@@ -162,6 +168,7 @@ export interface RoomContextValue {
   commitMonopolyState: (state: MonopolyState, scores?: Record<string, number>) => Promise<void>;
   commitMirageState: (state: MirageState, scores?: Record<string, number>) => Promise<void>;
   commitPoolState: (state: PoolState, scores?: Record<string, number>) => Promise<void>;
+  commitHez2State: (state: Hez2State, scores?: Record<string, number>) => Promise<void>;
   appendSoloBotChatMessage: (seat: RoomSeatIndex, senderName: string, text: string) => void;
   requestLocalAudio: () => Promise<MediaStream | null>;
   toggleMic: () => void;
@@ -281,10 +288,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [roomMonopolyState, setRoomMonopolyState] = useState<MonopolyState | null>(null);
   const [roomMirageState, setRoomMirageState] = useState<MirageState | null>(null);
   const [roomPoolState, setRoomPoolState] = useState<PoolState | null>(null);
+  const [roomHez2State, setRoomHez2State] = useState<Hez2State | null>(null);
   const [parcheesiWins, setParcheesiWins] = useState<number>(0);
   const [monopolyWins, setMonopolyWins] = useState<number>(0);
   const [mirageWins, setMirageWins] = useState<number>(0);
   const [poolWins, setPoolWins] = useState<number>(0);
+  const [hez2Wins, setHez2Wins] = useState<number>(0);
 
   // Audio-only voice state
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
@@ -545,6 +554,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             setRoomMonopolyState(null);
             setRoomMirageState(null);
             setRoomPoolState(null);
+            setRoomHez2State(null);
             setGuestName('');
             setFirestorePlayers([]);
             setChatMessages([]);
@@ -566,6 +576,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setRoomMonopolyState(summary.monopolyState);
           setRoomMirageState(summary.mirageState);
           setRoomPoolState(summary.poolState);
+          setRoomHez2State(summary.hez2State);
           setHostHasAudio(summary.hostHasAudio);
           setGuestHasAudio(summary.guestHasAudio);
           setHostMicMuted(summary.hostMicMuted);
@@ -837,6 +848,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomMonopolyState(null);
     setRoomMirageState(null);
     setRoomPoolState(null);
+    setRoomHez2State(null);
     setChatMessages([]);
     setUnreadChatCount(0);
     setChatOpenState(false);
@@ -878,6 +890,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomMonopolyState(null);
     setRoomMirageState(null);
     setRoomPoolState(null);
+    setRoomHez2State(null);
     setChatMessages([
       {
         id: 'solo-welcome',
@@ -1048,11 +1061,6 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const startPool = useCallback(async (options?: Partial<PoolLaunchOptions>): Promise<void> => {
     const isSolo = connectionModeRef.current === 'solo';
     const roster = roomPlayersRef.current;
-    const launchOpts: PoolLaunchOptions = {
-      guideEnabled: options?.guideEnabled ?? true,
-      tableSkin: options?.tableSkin ?? 'classic',
-      playerSeats: options?.playerSeats,
-    };
 
     const pickParticipant = (
       seat: RoomSeatIndex,
@@ -1082,8 +1090,21 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       };
     };
 
-    const seatA: RoomSeatIndex = launchOpts.playerSeats?.[0] ?? roster[0]?.seat ?? 0;
-    const seatB: RoomSeatIndex = launchOpts.playerSeats?.[1] ?? roster[1]?.seat ?? 1;
+    const seatA: RoomSeatIndex = options?.playerSeats?.[0] ?? roster[0]?.seat ?? 0;
+    const seatB: RoomSeatIndex = options?.playerSeats?.[1] ?? roster[1]?.seat ?? 1;
+    const defaultQueue = roster
+      .filter((p) => p.seat !== seatA && p.seat !== seatB)
+      .map((p) => String(p.seat));
+
+    const launchOpts: PoolLaunchOptions = {
+      guideEnabled: options?.guideEnabled ?? true,
+      tableSkin: options?.tableSkin ?? 'classic',
+      shotClockEnabled: options?.shotClockEnabled ?? !isSolo,
+      callPocketEnabled: options?.callPocketEnabled ?? false,
+      playerSeats: [seatA, seatB],
+      queue: options?.queue ?? defaultQueue,
+    };
+
     const participants: [
       { seat: RoomSeatIndex; name: string; isAi?: boolean },
       { seat: RoomSeatIndex; name: string; isAi?: boolean },
@@ -1106,12 +1127,97 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /**
+   * Host-only (or Solo AI) launch of Moroccan "Hez 2" (2, 3, or 4 players).
+   */
+  const startHez2 = useCallback(async (soloBotsOverride?: AiOpponentCount): Promise<void> => {
+    const isSolo = connectionModeRef.current === 'solo';
+    const roster = roomPlayersRef.current;
+
+    const participants = (() => {
+      if (isSolo && soloBotsOverride) {
+        const bots: AiOpponentCount = soloBotsOverride === 3 ? 3 : soloBotsOverride === 2 ? 2 : 1;
+        setAiOpponentCountState(bots);
+        aiOpponentCountRef.current = bots;
+        const list = [
+          {
+            seat: 0 as RoomSeatIndex,
+            name: resolvePlayerNameForSeat(
+              hostNameRef.current || playerNameRef.current,
+              0,
+              langRef.current,
+            ),
+            color: ROOM_SEAT_COLOR_ORDER[0],
+            isAi: false,
+          },
+        ];
+        for (let i = 1; i <= bots; i += 1) {
+          const seat = i as RoomSeatIndex;
+          list.push({
+            seat,
+            name: getDefaultAiName(i - 1, langRef.current),
+            color: ROOM_SEAT_COLOR_ORDER[seat],
+            isAi: true,
+          });
+        }
+        return list;
+      }
+
+      if (roster.length >= 2) {
+        return roster.slice(0, 4).map((slot, idx) => ({
+          seat: slot.seat,
+          name: slot.name,
+          color: slot.color ?? ROOM_SEAT_COLOR_ORDER[idx],
+          isAi: Boolean(slot.isAi || (isSolo && idx > 0)),
+        }));
+      }
+
+      return [
+        {
+          seat: 0 as RoomSeatIndex,
+          name: resolvePlayerNameForSeat(
+            hostNameRef.current || playerNameRef.current,
+            0,
+            langRef.current,
+          ),
+          color: ROOM_SEAT_COLOR_ORDER[0],
+          isAi: false,
+        },
+        {
+          seat: 1 as RoomSeatIndex,
+          name: isSolo
+            ? getDefaultAiName(0, langRef.current)
+            : resolvePlayerNameForSeat(guestNameRef.current, 1, langRef.current),
+          color: ROOM_SEAT_COLOR_ORDER[1],
+          isAi: isSolo,
+        },
+      ];
+    })();
+
+    const initialState = createInitialHez2State(participants, Date.now());
+
+    if (isSolo) {
+      setRoomHez2State(initialState);
+      setActiveGame('hez2');
+      return;
+    }
+    if (connectionModeRef.current !== 'p2p-host') return;
+    setRoomHez2State(initialState);
+    setActiveGame('hez2');
+    try {
+      await serviceRef.current?.startHez2(initialState);
+    } catch (err) {
+      console.warn('[TitritGames RoomContext] startHez2 failed:', err);
+    }
+  }, []);
+
   const returnToRoomMenu = useCallback(async (): Promise<void> => {
     if (connectionModeRef.current === 'solo') {
       setRoomGameState(null);
       setRoomMonopolyState(null);
       setRoomMirageState(null);
       setRoomPoolState(null);
+      setRoomHez2State(null);
       setActiveGame(null);
       return;
     }
@@ -1120,6 +1226,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomMonopolyState(null);
     setRoomMirageState(null);
     setRoomPoolState(null);
+    setRoomHez2State(null);
     setActiveGame(null);
     try {
       await serviceRef.current?.returnToRoomMenu();
@@ -1194,6 +1301,19 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         await serviceRef.current?.updatePoolState(state, scores);
       } catch (err) {
         console.warn('[TitritGames RoomContext] commitPoolState failed:', err);
+      }
+    },
+    [],
+  );
+
+  const commitHez2State = useCallback(
+    async (state: Hez2State, scores?: Record<string, number>): Promise<void> => {
+      setRoomHez2State(state);
+      if (connectionModeRef.current !== 'p2p-host') return;
+      try {
+        await serviceRef.current?.updateHez2State(state, scores);
+      } catch (err) {
+        console.warn('[TitritGames RoomContext] commitHez2State failed:', err);
       }
     },
     [],
@@ -1401,6 +1521,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setPoolWins((w) => w + 1);
   }, []);
 
+  const recordHez2Victory = useCallback(() => {
+    setHez2Wins((w) => w + 1);
+  }, []);
+
   // Auto-Reconnect from `sessionStorage` on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -1496,14 +1620,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomMonopolyState,
       roomMirageState,
       roomPoolState,
+      roomHez2State,
       parcheesiWins,
       monopolyWins,
       mirageWins,
       poolWins,
+      hez2Wins,
       recordParchisiVictory,
       recordMonopolyVictory,
       recordMirageVictory,
       recordPoolVictory,
+      recordHez2Victory,
       localStream,
       remoteStream,
       micMuted,
@@ -1542,6 +1669,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startMonopoly,
       startMirage,
       startPool,
+      startHez2,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
@@ -1549,6 +1677,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       commitMonopolyState,
       commitMirageState,
       commitPoolState,
+      commitHez2State,
       appendSoloBotChatMessage,
       requestLocalAudio,
       toggleMic,
@@ -1586,14 +1715,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomMonopolyState,
       roomMirageState,
       roomPoolState,
+      roomHez2State,
       parcheesiWins,
       monopolyWins,
       mirageWins,
       poolWins,
+      hez2Wins,
       recordParchisiVictory,
       recordMonopolyVictory,
       recordMirageVictory,
       recordPoolVictory,
+      recordHez2Victory,
       localStream,
       remoteStream,
       micMuted,
@@ -1632,6 +1764,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startMonopoly,
       startMirage,
       startPool,
+      startHez2,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
@@ -1639,6 +1772,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       commitMonopolyState,
       commitMirageState,
       commitPoolState,
+      commitHez2State,
       appendSoloBotChatMessage,
       requestLocalAudio,
       toggleMic,

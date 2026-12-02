@@ -35,7 +35,14 @@ export const POOL_SIDE_POCKET_RADIUS = 24.5;
 export const POOL_SIDE_POCKET_OUTWARD_OFFSET = 11.5;
 export const POOL_CORNER_POCKET_OFFSET = -2.0;
 
+/** Fixed 120Hz physics simulation timestep (8.333ms) for identical trajectories across 60/90/120Hz displays */
+export const POOL_FIXED_DT = 1 / 120;
+export const POOL_MAX_FRAME_DT = 0.05;
 export const POOL_SUBSTEPS = 8;
+/** Substeps used per fixed 120Hz tick (4 * 120Hz = 480Hz swept collision resolution) */
+export const POOL_FIXED_SUBSTEPS = 4;
+export const POOL_POWER_CANCEL_THRESHOLD = 0.05;
+export const POOL_POWER_HIGH_THRESHOLD = 0.9;
 export const POOL_MAX_SHOT_SPEED = 1480;
 export const POOL_MIN_SHOT_SPEED = 155;
 export const POOL_CUSHION_RESTITUTION = 0.78;
@@ -46,9 +53,55 @@ export const POOL_BALL_RESTITUTION = 0.945;
 export const POOL_SLIDE_FRICTION = 410;
 /** Gentle natural rolling resistance (px/s^2) on plush tournament felt */
 export const POOL_ROLL_DECEL = 148;
-/** Low stopping threshold for silky, non-robotic coast-to-stop curves */
-export const POOL_STOP_EPSILON = 2.8;
+/** Ultra-low stopping threshold paired with C1 smoothstep taper for silky coast-to-stop deceleration */
+export const POOL_STOP_EPSILON = 2.0;
 export const POOL_SLIP_EPSILON = 12;
+/** Natural break-shot cluster dispersion bounds (seeded ±0.75° contact-normal perturbation on high-energy hits) */
+export const POOL_BREAK_PERTURB_MAX_RAD = (0.75 * Math.PI) / 180;
+export const POOL_BREAK_HIGH_SPEED_THRESHOLD = 260;
+/** Realistic hand-racked micro-imperfection bounds (0.15px–0.55px per object ball) */
+export const POOL_RACK_MICRO_GAP_MIN = 0.15;
+export const POOL_RACK_MICRO_GAP_MAX = 0.55;
+/** Off-center pre-break cue spawn ratio (~12% of table short width = ~55px off longitudinal axis) */
+export const POOL_CUE_BREAK_OFFSET_RATIO = 0.12;
+
+export interface PoolBreakDispersionState {
+  isBreakShot: boolean;
+  seed: number;
+  collisionSeq: number;
+}
+
+export function createBreakDispersionState(
+  isBreakShot: boolean,
+  seed?: number | null,
+): PoolBreakDispersionState {
+  return {
+    isBreakShot,
+    seed: ((seed ?? 0x9e3779b9) >>> 0) || 1,
+    collisionSeq: 0,
+  };
+}
+
+/** Fast deterministic uint32 PRNG (Mulberry32) used for synced rack shuffles and micro-offsets. */
+function createSeededRng(seed: number): () => number {
+  let a = (seed >>> 0) || 0x6d2b79f5;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Deterministic uint32 mixer mapping (breakSeed, ballPair, collisionSeq) -> uniform [0, 1). Zero allocations. */
+function hashBreakUint32(seed: number, idA: number, idB: number, seq: number): number {
+  const lo = idA < idB ? idA : idB;
+  const hi = idA < idB ? idB : idA;
+  let h = (seed ^ Math.imul((lo << 5) | hi, 0x9e3779b1) ^ Math.imul(seq + 1, 0x85ebca6b)) >>> 0;
+  h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d) >>> 0;
+  h = Math.imul(h ^ (h >>> 12), 0x297a2d39) >>> 0;
+  return ((h ^ (h >>> 15)) >>> 0) / 4294967296;
+}
 
 export interface PoolPocketDef {
   index: number;
@@ -443,11 +496,19 @@ export type PoolPhysicsEvent =
   | { type: 'pocket_backwall'; ballId: number; pocketIndex: number; speed: number; x: number; y: number }
   | { type: 'pocket_complete'; ballId: number; pocketIndex: number };
 
+export interface PoolPocketedBallDetail {
+  ballId: number;
+  pocketIndex: number;
+  hitRailAfterCueContact: boolean;
+}
+
 export interface PoolShotTelemetry {
   firstHitBallId: number | null;
   cushionContactAfterFirstHit: boolean;
   cushionTouchedBallIds: number[];
   pocketedBallIds: number[];
+  /** Detailed per-ball pocket record (pocket index for Call 8-Ball + rail bounce for Bank Shot) */
+  pocketedDetails: PoolPocketedBallDetail[];
 }
 
 export interface PoolAimRaycast {
@@ -561,15 +622,115 @@ export function rotateBallQuaternion(
   b.qw = nw * invLen;
 }
 
-/**
- * Extracts the 3 orthonormal columns (u = local X, v = local Y stripe pole, n = local Z number pole)
- * of the 3x3 rotation matrix corresponding to unit quaternion `(qx, qy, qz, qw)`.
- */
-export function quatToBasis3x3(qx: number, qy: number, qz: number, qw: number): {
+export interface PoolBasis3x3 {
   ux: number; uy: number; uz: number;
   vx: number; vy: number; vz: number;
   nx: number; ny: number; nz: number;
-} {
+}
+
+export interface PoolQuatScratch {
+  qx: number;
+  qy: number;
+  qz: number;
+  qw: number;
+}
+
+/**
+ * Tactile power bar response curve:
+ * - Landscape: linear 0..1 response
+ * - Portrait mobile: non-linear low-end precision curve (`ratio^1.38`) so 10%–35% finesse shots
+ *   have generous thumb travel, while values inside `<= 0.05` cancel cleanly.
+ */
+export function applyPoolPowerCurve(rawRatio: number, isPortrait: boolean): number {
+  const r = clamp(rawRatio, 0, 1);
+  if (r <= POOL_POWER_CANCEL_THRESHOLD) return r;
+  if (!isPortrait) return r;
+  // Map [0.05..1] smoothly through power 1.38 while keeping endpoints exact
+  const norm = (r - POOL_POWER_CANCEL_THRESHOLD) / (1 - POOL_POWER_CANCEL_THRESHOLD);
+  return POOL_POWER_CANCEL_THRESHOLD + Math.pow(norm, 1.38) * (1 - POOL_POWER_CANCEL_THRESHOLD);
+}
+
+/**
+ * Zero-GC snapshot of every ball's previous physics step position, drop depth, and quaternion.
+ * Call right before advancing each fixed `POOL_FIXED_DT` step to enable silky sub-frame interpolation.
+ */
+export function capturePoolBallPreviousState(balls: readonly PoolBall[]): void {
+  for (let i = 0; i < balls.length; i += 1) {
+    const b = balls[i];
+    b.prevX = b.x;
+    b.prevY = b.y;
+    b.prevDropZ = b.pocketDropZ ?? b.sinkProgress ?? 0;
+    b.prevQx = b.qx;
+    b.prevQy = b.qy;
+    b.prevQz = b.qz;
+    b.prevQw = b.qw;
+  }
+}
+
+/**
+ * Shortest-arc spherical linear interpolation (slerp) between two unit quaternions,
+ * written directly into pre-allocated scratch object `out` (ZERO GC allocations inside rAF).
+ */
+export function slerpBallQuaternionInto(
+  out: PoolQuatScratch,
+  ax: number,
+  ay: number,
+  az: number,
+  aw: number,
+  bx: number,
+  by: number,
+  bz: number,
+  bw: number,
+  alpha: number,
+): void {
+  const t = clamp(alpha, 0, 1);
+  let dot = ax * bx + ay * by + az * bz + aw * bw;
+  let tx = bx;
+  let ty = by;
+  let tz = bz;
+  let tw = bw;
+  if (dot < 0) {
+    dot = -dot;
+    tx = -tx;
+    ty = -ty;
+    tz = -tz;
+    tw = -tw;
+  }
+
+  let s0: number;
+  let s1: number;
+  if (dot > 0.9995) {
+    s0 = 1 - t;
+    s1 = t;
+  } else {
+    const theta = Math.acos(clamp(dot, -1, 1));
+    const sinTheta = Math.sin(theta);
+    const invSin = sinTheta > 1e-6 ? 1 / sinTheta : 1;
+    s0 = Math.sin((1 - t) * theta) * invSin;
+    s1 = Math.sin(t * theta) * invSin;
+  }
+
+  const rx = s0 * ax + s1 * tx;
+  const ry = s0 * ay + s1 * ty;
+  const rz = s0 * az + s1 * tz;
+  const rw = s0 * aw + s1 * tw;
+  const invLen = 1 / (Math.hypot(rx, ry, rz, rw) || 1);
+  out.qx = rx * invLen;
+  out.qy = ry * invLen;
+  out.qz = rz * invLen;
+  out.qw = rw * invLen;
+}
+
+/**
+ * Zero-GC variant of `quatToBasis3x3` that writes directly into a reusable scratch object.
+ */
+export function quatToBasis3x3Into(
+  out: PoolBasis3x3,
+  qx: number,
+  qy: number,
+  qz: number,
+  qw: number,
+): void {
   const xx = qx * qx;
   const yy = qy * qy;
   const zz = qz * qz;
@@ -580,17 +741,29 @@ export function quatToBasis3x3(qx: number, qy: number, qz: number, qw: number): 
   const wy = qw * qy;
   const wz = qw * qz;
 
-  return {
-    ux: 1 - 2 * (yy + zz),
-    uy: 2 * (xy + wz),
-    uz: 2 * (xz - wy),
-    vx: 2 * (xy - wz),
-    vy: 1 - 2 * (xx + zz),
-    vz: 2 * (yz + wx),
-    nx: 2 * (xz + wy),
-    ny: 2 * (yz - wx),
-    nz: 1 - 2 * (xx + yy),
+  out.ux = 1 - 2 * (yy + zz);
+  out.uy = 2 * (xy + wz);
+  out.uz = 2 * (xz - wy);
+  out.vx = 2 * (xy - wz);
+  out.vy = 1 - 2 * (xx + zz);
+  out.vz = 2 * (yz + wx);
+  out.nx = 2 * (xz + wy);
+  out.ny = 2 * (yz - wx);
+  out.nz = 1 - 2 * (xx + yy);
+}
+
+/**
+ * Extracts the 3 orthonormal columns (u = local X, v = local Y stripe pole, n = local Z number pole)
+ * of the 3x3 rotation matrix corresponding to unit quaternion `(qx, qy, qz, qw)`.
+ */
+export function quatToBasis3x3(qx: number, qy: number, qz: number, qw: number): PoolBasis3x3 {
+  const out: PoolBasis3x3 = {
+    ux: 1, uy: 0, uz: 0,
+    vx: 0, vy: 1, vz: 0,
+    nx: 0, ny: 0, nz: 1,
   };
+  quatToBasis3x3Into(out, qx, qy, qz, qw);
+  return out;
 }
 
 /**
@@ -639,62 +812,130 @@ export function createEmptyShotTelemetry(): PoolShotTelemetry {
     cushionContactAfterFirstHit: false,
     cushionTouchedBallIds: [],
     pocketedBallIds: [],
+    pocketedDetails: [],
   };
 }
 
 /**
- * Generates an official 8-Ball legal triangle rack:
- * - 8-ball dead center of row 3 (index 4 in 0..14 triangle order).
- * - One Solid (1..7) and one Stripe (9..15) in the two back corners (indices 10 and 14).
- * - Cue ball placed cleanly behind the head string.
+ * Generates an official 8-Ball legal triangle rack with realistic hand-racked micro-imperfections:
+ * - Non-8-ball IDs are shuffled deterministically from `seed` while keeping the **8-Ball** dead center
+ *   of row 3 (index 4) and one Solid (1..7) + one Stripe (9..15) in the two back corners (indices 10 & 14).
+ * - Each object ball gets a subtle `0.15px–0.55px` micro-offset with exact non-overlap separation so
+ *   every break scatters organically instead of mirroring a rigid mathematical grid.
+ * - Cue ball spawns slightly off the dead-center longitudinal axis behind the head string (~12% of table width).
  */
-export function createLegalRackBalls(): PoolBallSnapshot[] {
-  const rackIds = [
-    1, // apex solid
-    9,
-    2,
-    10,
-    8, // center of row 3 MUST be 8-ball
-    3,
-    4,
-    11,
-    12,
-    5,
-    6, // back-left corner: Solid
-    13,
-    7,
-    14,
-    15, // back-right corner: Stripe
-  ];
+export function createLegalRackBalls(seed?: number): PoolBallSnapshot[] {
+  const resolvedSeed =
+    seed !== undefined
+      ? seed >>> 0
+      : ((Date.now() ^ Math.floor(Math.random() * 0x7fffffff)) >>> 0) || 1;
+  const rng = createSeededRng(resolvedSeed);
+
+  const solids = [1, 2, 3, 4, 5, 6, 7];
+  const stripes = [9, 10, 11, 12, 13, 14, 15];
+  const shuffle = (arr: number[]) => {
+    for (let i = arr.length - 1; i > 0; i -= 1) {
+      const j = Math.floor(rng() * (i + 1));
+      const tmp = arr[i];
+      arr[i] = arr[j];
+      arr[j] = tmp;
+    }
+  };
+  shuffle(solids);
+  shuffle(stripes);
+
+  const cornerSolid = solids.pop()!;
+  const cornerStripe = stripes.pop()!;
+  const swapBackCorners = rng() < 0.5;
+  const remaining = [...solids, ...stripes];
+  shuffle(remaining);
+
+  const rackIds: number[] = new Array(15);
+  rackIds[4] = 8; // center of row 3 MUST be 8-ball
+  rackIds[10] = swapBackCorners ? cornerStripe : cornerSolid; // back-left corner
+  rackIds[14] = swapBackCorners ? cornerSolid : cornerStripe; // back-right corner
+
+  let remIdx = 0;
+  for (let slot = 0; slot < 15; slot += 1) {
+    if (slot === 4 || slot === 10 || slot === 14) continue;
+    rackIds[slot] = remaining[remIdx];
+    remIdx += 1;
+  }
+
+  // Realistic off-center cue ball spawn behind the head string (~12% of table short width ≈ 55px)
+  const sideSign = rng() < 0.5 ? -1 : 1;
+  const baseOffsetY = POOL_TABLE_H * POOL_CUE_BREAK_OFFSET_RATIO; // 55.2px
+  const cueOffsetY = sideSign * (baseOffsetY + (rng() - 0.5) * 10);
+  const cueX = clamp(POOL_HEAD_STRING_X - 18, POOL_BALL_RADIUS + 8, POOL_HEAD_STRING_X - POOL_BALL_RADIUS);
+  const cueY = clamp(POOL_FOOT_SPOT_Y + cueOffsetY, POOL_BALL_RADIUS + 18, POOL_TABLE_H - POOL_BALL_RADIUS - 18);
 
   const balls: PoolBallSnapshot[] = [
     {
       id: 0,
-      x: Math.round((POOL_HEAD_STRING_X - 18) * 100) / 100,
-      y: Math.round(POOL_FOOT_SPOT_Y * 100) / 100,
+      x: Math.round(cueX * 100) / 100,
+      y: Math.round(cueY * 100) / 100,
       pocketed: false,
     },
   ];
 
-  const spacing = POOL_BALL_RADIUS * 2 + 0.35;
-  const dx = spacing * Math.cos(Math.PI / 6);
+  // Nominal spacing leaves room for natural 0.15px–0.55px micro-gaps without initial overlap
+  const nominalSpacing = POOL_BALL_RADIUS * 2 + 0.56;
+  const dx = nominalSpacing * Math.cos(Math.PI / 6);
+  const rackCoords: { id: number; x: number; y: number }[] = [];
   let idx = 0;
 
   for (let row = 0; row < 5; row += 1) {
     const colCount = row + 1;
-    const x = POOL_FOOT_SPOT_X + row * dx;
-    const startY = POOL_FOOT_SPOT_Y - ((colCount - 1) * spacing) / 2;
+    const baseX = POOL_FOOT_SPOT_X + row * dx;
+    const startY = POOL_FOOT_SPOT_Y - ((colCount - 1) * nominalSpacing) / 2;
     for (let col = 0; col < colCount; col += 1) {
       const id = rackIds[idx];
       idx += 1;
-      const y = startY + col * spacing;
-      balls.push({
+      const baseY = startY + col * nominalSpacing;
+      // Keep apex close to foot spot while giving every ball a real 0.15px–0.55px imperfection
+      const mag =
+        POOL_RACK_MICRO_GAP_MIN + rng() * (POOL_RACK_MICRO_GAP_MAX - POOL_RACK_MICRO_GAP_MIN);
+      const ang = rng() * Math.PI * 2;
+      rackCoords.push({
         id,
-        x: Math.round(x * 100) / 100,
-        y: Math.round(y * 100) / 100,
-        pocketed: false,
+        x: baseX + Math.cos(ang) * mag,
+        y: baseY + Math.sin(ang) * mag,
       });
     }
+  }
+
+  // Exact non-overlap pass ensuring every adjacent pair has >= 0.15px micro-clearance
+  const minRackCenterDist = POOL_BALL_RADIUS * 2 + POOL_RACK_MICRO_GAP_MIN;
+  const minRackCenterDistSq = minRackCenterDist * minRackCenterDist;
+  for (let pass = 0; pass < 4; pass += 1) {
+    for (let i = 0; i < rackCoords.length; i += 1) {
+      for (let j = i + 1; j < rackCoords.length; j += 1) {
+        const a = rackCoords[i];
+        const b = rackCoords[j];
+        const rx = b.x - a.x;
+        const ry = b.y - a.y;
+        const dSq = rx * rx + ry * ry;
+        if (dSq < minRackCenterDistSq && dSq > 1e-8) {
+          const d = Math.sqrt(dSq);
+          const push = (minRackCenterDist - d) * 0.51;
+          const nx = rx / d;
+          const ny = ry / d;
+          a.x -= nx * push;
+          a.y -= ny * push;
+          b.x += nx * push;
+          b.y += ny * push;
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < rackCoords.length; i += 1) {
+    balls.push({
+      id: rackCoords[i].id,
+      x: Math.round(rackCoords[i].x * 100) / 100,
+      y: Math.round(rackCoords[i].y * 100) / 100,
+      pocketed: false,
+    });
   }
 
   return balls;
@@ -738,6 +979,14 @@ export function hydratePoolBalls(
       pocketed: b.pocketed,
       pocketing: false,
       sinkProgress: b.pocketed ? 1 : 0,
+      prevX: b.x,
+      prevY: b.y,
+      prevDropZ: b.pocketed ? 1 : 0,
+      prevQx: q.qx,
+      prevQy: q.qy,
+      prevQz: q.qz,
+      prevQw: q.qw,
+      hitRailSinceCueHit: false,
     };
   });
 }
@@ -770,6 +1019,10 @@ export function applyShotToBalls(balls: PoolBall[], shot: PoolShotEvent): void {
   const sX = clamp(shot.spinX, -1, 1);
   const sY = clamp(shot.spinY, -1, 1);
 
+  for (let i = 0; i < balls.length; i += 1) {
+    balls[i].hitRailSinceCueHit = false;
+  }
+
   cue.pocketed = false;
   cue.pocketing = false;
   cue.pocketIndex = undefined;
@@ -779,6 +1032,8 @@ export function applyShotToBalls(balls: PoolBall[], shot: PoolShotEvent): void {
   cue.jawGrazeTimer = 0;
   cue.x = shot.cueX;
   cue.y = shot.cueY;
+  cue.prevX = shot.cueX;
+  cue.prevY = shot.cueY;
   cue.vx = dirX * speed;
   cue.vy = dirY * speed;
   cue.spinX = sX;
@@ -851,11 +1106,15 @@ export function stepPoolSimulation(
   rawDt: number,
   telemetry?: PoolShotTelemetry,
   eventsOut?: PoolPhysicsEvent[],
+  substepsOverride?: number,
+  breakDispersion?: PoolBreakDispersionState,
 ): boolean {
-  const dt = Math.min(Math.max(rawDt, 0), 0.05);
+  const dt = Math.min(Math.max(rawDt, 0), POOL_MAX_FRAME_DT);
   if (dt <= 0) return arePoolBallsMoving(balls);
 
-  const subDt = dt / POOL_SUBSTEPS;
+  const substeps =
+    substepsOverride ?? (dt <= POOL_FIXED_DT * 1.15 ? POOL_FIXED_SUBSTEPS : POOL_SUBSTEPS);
+  const subDt = dt / substeps;
   const minDist = POOL_BALL_RADIUS * 2;
   const minDistSq = minDist * minDist;
 
@@ -951,7 +1210,7 @@ export function stepPoolSimulation(
     }
   }
 
-  for (let step = 0; step < POOL_SUBSTEPS; step += 1) {
+  for (let step = 0; step < substeps; step += 1) {
     // 1. Integrate positions, two-phase sliding-to-rolling inertia, & true 3D quaternion rotation
     for (let i = 0; i < balls.length; i += 1) {
       const b = balls[i];
@@ -993,8 +1252,9 @@ export function stepPoolSimulation(
         if (remDt > 1e-6) {
           const spd = Math.hypot(b.vx, b.vy);
           if (spd > POOL_STOP_EPSILON) {
-            const taper = spd < 65 ? 0.48 + 0.52 * (spd / 65) : 1;
-            const nextSpd = Math.max(0, spd - POOL_ROLL_DECEL * taper * remDt);
+            const u = clamp(spd / 85, 0, 1);
+            const smoothTaper = 0.38 + 0.62 * (u * u * (3 - 2 * u));
+            const nextSpd = Math.max(0, spd - POOL_ROLL_DECEL * smoothTaper * remDt);
             const ratio = nextSpd / spd;
             b.vx *= ratio;
             b.vy *= ratio;
@@ -1003,13 +1263,14 @@ export function stepPoolSimulation(
           }
         }
       } else {
-        // PHASE 2: NATURAL PURE ROLLING WITH VELVETY TAPERED STOPPING CURVE
+        // PHASE 2: NATURAL PURE ROLLING WITH SILKY C1 SMOOTHSTEP COAST-TO-STOP CURVE
         b.slideFactor = 0;
         const speed = Math.hypot(b.vx, b.vy);
         if (speed > POOL_STOP_EPSILON) {
-          // Gentle deceleration taper below 65 px/s eliminates robotic abrupt stops
-          const taper = speed < 65 ? 0.45 + 0.55 * (speed / 65) : 1;
-          const nextSpeed = Math.max(0, speed - POOL_ROLL_DECEL * taper * subDt);
+          // C1 smoothstep deceleration taper below 85 px/s eliminates any snap-to-zero freeze
+          const u = clamp((speed - POOL_STOP_EPSILON) / (85 - POOL_STOP_EPSILON), 0, 1);
+          const smoothTaper = 0.34 + 0.66 * (u * u * (3 - 2 * u));
+          const nextSpeed = Math.max(0, speed - POOL_ROLL_DECEL * smoothTaper * subDt);
           if (nextSpeed <= POOL_STOP_EPSILON) {
             b.vx = 0;
             b.vy = 0;
@@ -1107,6 +1368,11 @@ export function stepPoolSimulation(
 
           if (telemetry && !telemetry.pocketedBallIds.includes(b.id)) {
             telemetry.pocketedBallIds.push(b.id);
+            telemetry.pocketedDetails.push({
+              ballId: b.id,
+              pocketIndex: pocket.index,
+              hitRailAfterCueContact: Boolean(b.hitRailSinceCueHit),
+            });
           }
           eventsOut?.push({
             type: 'pocket',
@@ -1314,6 +1580,9 @@ export function stepPoolSimulation(
         if (telemetry) {
           if (telemetry.firstHitBallId !== null) {
             telemetry.cushionContactAfterFirstHit = true;
+            if (b.id !== 0) {
+              b.hitRailSinceCueHit = true;
+            }
           }
           if (b.id !== 0 && !telemetry.cushionTouchedBallIds.includes(b.id)) {
             telemetry.cushionTouchedBallIds.push(b.id);
@@ -1370,11 +1639,29 @@ export function stepPoolSimulation(
         if (velAlongNormal >= 0) continue;
 
         const impactSpeed = -velAlongNormal;
-        const impulse = (1 + POOL_BALL_RESTITUTION) * impactSpeed * 0.5;
-        a.vx -= impulse * nx;
-        a.vy -= impulse * ny;
-        b.vx += impulse * nx;
-        b.vy += impulse * ny;
+        let impNx = nx;
+        let impNy = ny;
+        let impulseScale = 1;
+
+        // Seeded break cluster dispersion (±0.75° contact-normal perturbation on high-energy break hits)
+        if (breakDispersion?.isBreakShot && impactSpeed > POOL_BREAK_HIGH_SPEED_THRESHOLD) {
+          const seq = breakDispersion.collisionSeq;
+          breakDispersion.collisionSeq += 1;
+          const u = hashBreakUint32(breakDispersion.seed, a.id, b.id, seq) * 2 - 1;
+          const v = hashBreakUint32(breakDispersion.seed ^ 0x51f15e5, a.id, b.id, seq) * 2 - 1;
+          const deltaAngle = u * POOL_BREAK_PERTURB_MAX_RAD;
+          const c = Math.cos(deltaAngle);
+          const s = Math.sin(deltaAngle);
+          impNx = nx * c - ny * s;
+          impNy = nx * s + ny * c;
+          impulseScale = 1 + v * 0.008;
+        }
+
+        const impulse = (1 + POOL_BALL_RESTITUTION) * impactSpeed * 0.5 * impulseScale;
+        a.vx -= impulse * impNx;
+        a.vy -= impulse * impNy;
+        b.vx += impulse * impNx;
+        b.vy += impulse * impNy;
 
         // Subtle phenolic collision spin transfer (cut-induced throw & natural sliding on struck ball)
         const tx = -ny;
@@ -1584,22 +1871,33 @@ export function findSafeCueBallPlacement(
 }
 
 /**
- * Deterministically runs a full shot to rest at fixed 60fps timestep (`1 / 60`).
+ * Deterministically runs a full shot to rest at fixed 120Hz timestep (`POOL_FIXED_DT = 1 / 120`).
  * Useful for unit testing, rules verification, and AI planning.
  */
 export function simulateShotToRest(
   initialSnapshots: PoolBallSnapshot[],
   shot: PoolShotEvent,
-  maxFrames = 900,
+  maxFrames = 1800,
 ): { balls: PoolBallSnapshot[]; telemetry: PoolShotTelemetry; frames: number } {
   const balls = hydratePoolBalls(initialSnapshots);
   applyShotToBalls(balls, shot);
   const telemetry = createEmptyShotTelemetry();
+  const breakDispersion = createBreakDispersionState(
+    Boolean(shot.isBreakShot),
+    shot.breakSeed ?? ((shot.timestamp ^ (shot.shotId * 2654435761)) >>> 0),
+  );
   let frames = 0;
 
   while (frames < maxFrames) {
     frames += 1;
-    const moving = stepPoolSimulation(balls, 1 / 60, telemetry);
+    const moving = stepPoolSimulation(
+      balls,
+      POOL_FIXED_DT,
+      telemetry,
+      undefined,
+      undefined,
+      breakDispersion,
+    );
     if (!moving) break;
   }
 

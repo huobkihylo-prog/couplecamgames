@@ -7,6 +7,8 @@ import {
   POOL_CORNER_MOUTH_OPENING,
   POOL_CUSHION_RESTITUTION,
   POOL_CUSHION_VISUALS,
+  POOL_FIXED_DT,
+  POOL_FIXED_SUBSTEPS,
   POOL_FOOT_SPOT_Y,
   POOL_HEAD_STRING_X,
   POOL_JAW_POSTS,
@@ -14,26 +16,39 @@ import {
   POOL_JAW_RESTITUTION,
   POOL_POCKETS,
   POOL_POCKET_FACINGS,
+  POOL_POWER_CANCEL_THRESHOLD,
+  POOL_POWER_HIGH_THRESHOLD,
   POOL_SIDE_MOUTH_OPENING,
+  POOL_STOP_EPSILON,
   POOL_TABLE_H,
   POOL_TABLE_W,
+  applyPoolPowerCurve,
   canvasToTablePoint,
+  capturePoolBallPreviousState,
   computeAimRaycast,
   createLegalRackBalls,
   findSafeCueBallPlacement,
   hydratePoolBalls,
   quatToBasis3x3,
+  quatToBasis3x3Into,
   simulateShotToRest,
+  slerpBallQuaternionInto,
   stepPoolSimulation,
   tableToCanvasPoint,
   type PoolPhysicsEvent,
 } from './poolPhysics';
 import {
+  POOL_DEFAULT_SHOT_CLOCK_SEC,
+  applyPoolTimeFoul,
   computeAiPoolShot,
+  computeNextChallengerRotation,
+  computePlayerAccuracyPct,
   createInitialPoolState,
   evaluatePoolShotOutcome,
   getPoolBallGroup,
+  isPlayerShootingForEight,
 } from './poolRules';
+import type { PoolState } from './poolTypes';
 import {
   clearCueTrailPool,
   countActiveCueTrailParticles,
@@ -72,6 +87,7 @@ import {
   playPocketJawKnock,
   playPoolFoulCue,
   playPoolWinChime,
+  playShotClockTick,
   resetPoolAudioBusForTests,
   resetPoolAudioThrottles,
   shouldTriggerThrottledEvent,
@@ -220,6 +236,7 @@ test('official 8-Ball rules: open table assignment, turn continuation, scratch B
       cushionContactAfterFirstHit: true,
       cushionTouchedBallIds: [1, 2, 9, 10],
       pocketedBallIds: [],
+      pocketedDetails: [],
     },
     state0.balls,
     2000,
@@ -240,6 +257,7 @@ test('official 8-Ball rules: open table assignment, turn continuation, scratch B
       cushionContactAfterFirstHit: true,
       cushionTouchedBallIds: [10],
       pocketedBallIds: [10],
+      pocketedDetails: [{ ballId: 10, pocketIndex: 2, hitRailAfterCueContact: false }],
     },
     ballsWith10Pocketed,
     3000,
@@ -257,6 +275,7 @@ test('official 8-Ball rules: open table assignment, turn continuation, scratch B
       cushionContactAfterFirstHit: false,
       cushionTouchedBallIds: [],
       pocketedBallIds: [0],
+      pocketedDetails: [{ ballId: 0, pocketIndex: 0, hitRailAfterCueContact: false }],
     },
     afterAssign.balls,
     4000,
@@ -273,6 +292,7 @@ test('official 8-Ball rules: open table assignment, turn continuation, scratch B
       cushionContactAfterFirstHit: true,
       cushionTouchedBallIds: [1],
       pocketedBallIds: [8],
+      pocketedDetails: [{ ballId: 8, pocketIndex: 2, hitRailAfterCueContact: false }],
     },
     afterScratch.balls.map((b) => (b.id === 8 ? { ...b, pocketed: true } : b)),
     5000,
@@ -295,6 +315,7 @@ test('official 8-Ball rules: open table assignment, turn continuation, scratch B
       cushionContactAfterFirstHit: true,
       cushionTouchedBallIds: [8],
       pocketedBallIds: [8],
+      pocketedDetails: [{ ballId: 8, pocketIndex: 2, hitRailAfterCueContact: false }],
     },
     clearedSolidsState.balls.map((b) => (b.id === 8 ? { ...b, pocketed: true } : b)),
     6000,
@@ -966,6 +987,514 @@ test('poolFullscreen targets documentElement, auto-locks landscape on mobile, fa
   assert.equal(TRANSLATIONS.ar.poolFullscreenEnter, 'ملء الشاشة');
   assert.equal(TRANSLATIONS.ar.poolFullscreenExit, 'إنهاء ملء الشاشة');
 });
+
+test('120Hz fixed-timestep accumulator, sub-frame slerp interpolation, and C1 smoothstep rolling coast-to-stop', () => {
+  assert.ok(Math.abs(POOL_FIXED_DT - 1 / 120) < 1e-9);
+  assert.equal(POOL_FIXED_SUBSTEPS, 4);
+  assert.equal(POOL_STOP_EPSILON, 2.0);
+
+  const balls = hydratePoolBalls([{ id: 4, x: 200, y: 230, pocketed: false }]);
+  const b = balls[0];
+  b.vx = 140;
+  b.vy = 0;
+  b.wy = b.vx / POOL_BALL_RADIUS;
+  b.wx = 0;
+
+  capturePoolBallPreviousState(balls);
+  assert.equal(b.prevX, 200);
+  assert.equal(b.prevY, 230);
+  assert.equal(b.prevQw, b.qw);
+
+  // Step 4 ticks at 1/120s and verify sub-frame interpolation produces valid unit quaternion + midpoint basis
+  for (let i = 0; i < 4; i += 1) {
+    capturePoolBallPreviousState(balls);
+    stepPoolSimulation(balls, POOL_FIXED_DT);
+  }
+  const qScratch = { qx: 0, qy: 0, qz: 0, qw: 1 };
+  slerpBallQuaternionInto(
+    qScratch,
+    b.prevQx ?? 0,
+    b.prevQy ?? 0,
+    b.prevQz ?? 0,
+    b.prevQw ?? 1,
+    b.qx,
+    b.qy,
+    b.qz,
+    b.qw,
+    0.5,
+  );
+  const norm = Math.hypot(qScratch.qx, qScratch.qy, qScratch.qz, qScratch.qw);
+  assert.ok(Math.abs(norm - 1) < 1e-5, `Interpolated quaternion must be unit length, got ${norm}`);
+
+  const basisScratch = {
+    ux: 1,
+    uy: 0,
+    uz: 0,
+    vx: 0,
+    vy: 1,
+    vz: 0,
+    nx: 0,
+    ny: 0,
+    nz: 1,
+  };
+  quatToBasis3x3Into(basisScratch, qScratch.qx, qScratch.qy, qScratch.qz, qScratch.qw);
+  const basisLen = Math.hypot(basisScratch.nx, basisScratch.ny, basisScratch.nz);
+  assert.ok(Math.abs(basisLen - 1) < 1e-5);
+
+  // Coast cleanly to exact rest without oscillation under C1 smoothstep low-speed friction
+  let prevSpeed = Math.hypot(b.vx, b.vy);
+  let steps = 0;
+  while (steps < 1200) {
+    steps += 1;
+    const moving = stepPoolSimulation(balls, POOL_FIXED_DT);
+    const spd = Math.hypot(b.vx, b.vy);
+    assert.ok(spd <= prevSpeed + 1e-4, `Rolling speed must monotonically taper down (${spd} > ${prevSpeed})`);
+    prevSpeed = spd;
+    if (!moving) break;
+  }
+  assert.equal(b.vx, 0);
+  assert.equal(b.vy, 0);
+  assert.ok(steps < 1200, 'Ball should glide smoothly to a full stop');
+});
+
+test('applyPoolPowerCurve preserves 0-5% cancel zone, linear landscape, and non-linear precision in portrait', () => {
+  assert.equal(POOL_POWER_CANCEL_THRESHOLD, 0.05);
+  assert.equal(POOL_POWER_HIGH_THRESHOLD, 0.9);
+
+  // Inside 0-5% cancel zone passes through raw value smoothly for dimmed cancel preview
+  assert.equal(applyPoolPowerCurve(0, false), 0);
+  assert.equal(applyPoolPowerCurve(0.05, false), 0.05);
+  assert.equal(applyPoolPowerCurve(0.03, true), 0.03);
+
+  // Landscape maps linearly above cancel zone; Portrait compresses low end for fine touch precision
+  const landscapeMid = applyPoolPowerCurve(0.4, false);
+  const portraitMid = applyPoolPowerCurve(0.4, true);
+  assert.ok(landscapeMid > portraitMid, `Portrait low-mid power (${portraitMid}) should be gentler than Landscape (${landscapeMid})`);
+  assert.ok(Math.abs(applyPoolPowerCurve(1, false) - 1) < 1e-6);
+  assert.ok(Math.abs(applyPoolPowerCurve(1, true) - 1) < 1e-6);
+});
+
+test('30-second shot clock timeout foul, call 8-ball pocket validation, and AI pocket calling', () => {
+  assert.equal(POOL_DEFAULT_SHOT_CLOCK_SEC, 30);
+
+  const state0 = createInitialPoolState(
+    [
+      { seat: 0, name: 'Alex', isAi: false },
+      { seat: 1, name: 'Camille AI', isAi: true },
+    ],
+    { guideEnabled: true, tableSkin: 'classic', shotClockEnabled: true, callPocketEnabled: true },
+    1000,
+  );
+  assert.equal(state0.shotClockEnabled, true);
+  assert.equal(state0.callPocketEnabled, true);
+  assert.equal(state0.calledPocketId, null);
+
+  // Time foul at 0s -> increments Seat 0 fouls, resets streak, passes turn with Ball-in-Hand to Seat 1
+  const timedOut = applyPoolTimeFoul(state0, 31_000);
+  assert.equal(timedOut.phase, 'BALL_IN_HAND');
+  assert.equal(timedOut.ballInHand, true);
+  assert.equal(timedOut.turnSeat, 1);
+  assert.equal(timedOut.lastEvent?.foulReason, 'timeout');
+  assert.equal(timedOut.stats?.['0']?.fouls, 1);
+  assert.equal(timedOut.stats?.['0']?.currentStreak, 0);
+
+  // Set up Seat 0 shooting for the 8-Ball with Call Pocket ON
+  const eightState = {
+    ...state0,
+    isBreakShot: false,
+    turnSeat: 0 as const,
+    groups: { '0': 'solids' as const, '1': 'stripes' as const },
+    calledPocketId: 2, // Called top-right corner pocket
+    balls: state0.balls.map((b) =>
+      b.id >= 1 && b.id <= 7 ? { ...b, pocketed: true } : b,
+    ),
+  };
+  assert.equal(isPlayerShootingForEight(eightState, 0), true);
+  assert.equal(isPlayerShootingForEight(eightState, 1), false);
+
+  // Sinking 8-Ball in WRONG pocket (pocket 0 instead of called pocket 2) -> immediate loss!
+  const wrongPocketRes = evaluatePoolShotOutcome(
+    eightState,
+    {
+      firstHitBallId: 8,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [8],
+      pocketedBallIds: [8],
+      pocketedDetails: [{ ballId: 8, pocketIndex: 0, hitRailAfterCueContact: false }],
+    },
+    eightState.balls.map((b) => (b.id === 8 ? { ...b, pocketed: true } : b)),
+    40_000,
+  );
+  assert.equal(wrongPocketRes.phase, 'GAME_OVER');
+  assert.equal(wrongPocketRes.winnerSeat, 1);
+  assert.equal(wrongPocketRes.winReason, 'opponent_wrong_pocket_eight');
+
+  // Sinking 8-Ball in the CALLED pocket (pocket 2) -> clean win!
+  const rightPocketRes = evaluatePoolShotOutcome(
+    eightState,
+    {
+      firstHitBallId: 8,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [8],
+      pocketedBallIds: [8],
+      pocketedDetails: [{ ballId: 8, pocketIndex: 2, hitRailAfterCueContact: false }],
+    },
+    eightState.balls.map((b) => (b.id === 8 ? { ...b, pocketed: true } : b)),
+    41_000,
+  );
+  assert.equal(rightPocketRes.phase, 'GAME_OVER');
+  assert.equal(rightPocketRes.winnerSeat, 0);
+  assert.equal(rightPocketRes.winReason, 'eight_pocketed');
+
+  // AI shooting for the 8-Ball automatically selects & calls its target pocket (0..5)
+  const pocket = POOL_POCKETS[2];
+  const aiEightState = {
+    ...eightState,
+    turnSeat: 1 as const,
+    calledPocketId: null,
+    balls: eightState.balls.map((b) => {
+      if (b.id === 0) return { ...b, x: pocket.x - 190, y: pocket.y + 190, pocketed: false };
+      if (b.id === 8) return { ...b, x: pocket.x - 85, y: pocket.y + 85, pocketed: false };
+      return { ...b, pocketed: true };
+    }),
+  };
+  const aiShot = computeAiPoolShot(aiEightState, 50_000);
+  assert.equal(aiShot.calledPocketId, 2, `AI should auto-call target pocket 2 for 8-ball, got ${aiShot.calledPocketId}`);
+});
+
+test('skill badges (bank, combo, hot streak, run out), post-match accuracy stats, and winner-stays queue rotation', () => {
+  const base = createInitialPoolState(
+    [
+      { seat: 0, name: 'Alex', isAi: false },
+      { seat: 1, name: 'Sam', isAi: false },
+    ],
+    { guideEnabled: true, tableSkin: 'classic', callPocketEnabled: false, queue: ['2', '3'] },
+    1000,
+  );
+  assert.deepEqual(base.queue, ['2', '3']);
+
+  // Set up Solids vs Stripes for Seat 0
+  let s: PoolState = {
+    ...base,
+    isBreakShot: false,
+    groups: { '0': 'solids', '1': 'stripes' },
+  };
+
+  // 1. Bank Shot badge (ball hits cushion after cue contact before dropping)
+  s = evaluatePoolShotOutcome(
+    s,
+    {
+      firstHitBallId: 1,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [1],
+      pocketedBallIds: [1],
+      pocketedDetails: [{ ballId: 1, pocketIndex: 2, hitRailAfterCueContact: true }],
+    },
+    s.balls.map((b) => (b.id === 1 ? { ...b, pocketed: true } : b)),
+    2000,
+  );
+  assert.equal(s.lastBadge?.kind, 'bank');
+  assert.equal(s.stats?.['0']?.shotsTaken, 1);
+  assert.equal(s.stats?.['0']?.legalPots, 1);
+  assert.equal(computePlayerAccuracyPct(s.stats?.['0']), 100);
+
+  // 2. Combo Shot badge (first hit solid 2, pocketed solid 3)
+  s = evaluatePoolShotOutcome(
+    s,
+    {
+      firstHitBallId: 2,
+      cushionContactAfterFirstHit: false,
+      cushionTouchedBallIds: [],
+      pocketedBallIds: [3],
+      pocketedDetails: [{ ballId: 3, pocketIndex: 5, hitRailAfterCueContact: false }],
+    },
+    s.balls.map((b) => (b.id === 3 ? { ...b, pocketed: true } : b)),
+    3000,
+  );
+  assert.equal(s.lastBadge?.kind, 'combo');
+  assert.equal(s.stats?.['0']?.currentStreak, 2);
+
+  // 3. Hot Streak x3 badge on 3rd consecutive pot
+  s = evaluatePoolShotOutcome(
+    s,
+    {
+      firstHitBallId: 2,
+      cushionContactAfterFirstHit: false,
+      cushionTouchedBallIds: [],
+      pocketedBallIds: [2],
+      pocketedDetails: [{ ballId: 2, pocketIndex: 0, hitRailAfterCueContact: false }],
+    },
+    s.balls.map((b) => (b.id === 2 ? { ...b, pocketed: true } : b)),
+    4000,
+  );
+  assert.equal(s.lastBadge?.kind, 'streak');
+  assert.equal(s.lastBadge?.count, 3);
+  assert.equal(s.stats?.['0']?.bestStreak, 3);
+
+  // 4. Run Out badge when finishing remaining balls + 8-ball in a single continuous visit (visitPots >= 3)
+  const readyForRunOut = {
+    ...s,
+    visitPots: 4,
+    balls: s.balls.map((b) => (b.id >= 1 && b.id <= 7 ? { ...b, pocketed: true } : b)),
+  };
+  const runOutWin = evaluatePoolShotOutcome(
+    readyForRunOut,
+    {
+      firstHitBallId: 8,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [8],
+      pocketedBallIds: [8],
+      pocketedDetails: [{ ballId: 8, pocketIndex: 3, hitRailAfterCueContact: false }],
+    },
+    readyForRunOut.balls.map((b) => (b.id === 8 ? { ...b, pocketed: true } : b)),
+    5000,
+  );
+  assert.equal(runOutWin.phase, 'GAME_OVER');
+  assert.equal(runOutWin.lastBadge?.kind, 'run_out');
+
+  // 5. Winner Stays queue rotation for 4-player room:
+  // Winner (seat 0) stays at Seat 1, Loser (seat 1) moves to back of queue, seat 2 enters Seat 2
+  const rot1 = computeNextChallengerRotation(runOutWin, [0, 1, 2, 3]);
+  assert.deepEqual(rot1.playerSeats, [0, 2]);
+  assert.deepEqual(rot1.queue, ['3', '1']);
+
+  // Second match: challenger seat 2 wins -> seat 2 stays Seat 1, seat 0 goes to back of queue, seat 3 enters Seat 2
+  const rot2 = computeNextChallengerRotation(
+    {
+      ...runOutWin,
+      playerSeats: rot1.playerSeats,
+      queue: rot1.queue,
+      winnerSeat: 2,
+    },
+    [0, 1, 2, 3],
+  );
+  assert.deepEqual(rot2.playerSeats, [2, 3]);
+  assert.deepEqual(rot2.queue, ['1', '0']);
+});
+
+test('shot clock audio tick guards strictly to 1..5s unmuted and all new FR/EN/AR keys are pure and complete', () => {
+  assert.equal(playShotClockTick(6, false), false);
+  assert.equal(playShotClockTick(0, false), false);
+  assert.equal(playShotClockTick(3, true), false);
+
+  const requiredKeys = [
+    'poolWinSubWrongPocketEight',
+    'poolShotClockLabel',
+    'poolShotClockOn',
+    'poolShotClockOff',
+    'poolCallPocketLabel',
+    'poolCallPocketPrompt',
+    'poolCallPocketSelected',
+    'poolTimeFoul',
+    'poolBadgeStreak',
+    'poolBadgeBank',
+    'poolBadgeCombo',
+    'poolBadgeRunOut',
+    'poolStatAccuracy',
+    'poolStatBestStreak',
+    'poolStatFouls',
+    'poolNextChallengerBtn',
+    'poolQueueNextUp',
+    'poolPowerCancelHint',
+  ] as const;
+
+  for (const key of requiredKeys) {
+    assert.ok(TRANSLATIONS.en[key].trim().length > 0, `Missing EN translation for ${key}`);
+    assert.ok(TRANSLATIONS.fr[key].trim().length > 0, `Missing FR translation for ${key}`);
+    assert.ok(TRANSLATIONS.ar[key].trim().length > 0, `Missing AR translation for ${key}`);
+    // Arabic strings must contain Arabic characters and ZERO Latin words
+    assert.ok(/[\u0600-\u06FF]/.test(TRANSLATIONS.ar[key]), `AR key ${key} must contain Arabic script`);
+    assert.equal(/[A-Za-z]/.test(TRANSLATIONS.ar[key]), false, `AR key ${key} must have ZERO mixed Latin letters: ${TRANSLATIONS.ar[key]}`);
+  }
+});
+
+test('rack micro-imperfections, non-symmetric off-center cue spawn, and pre-break kitchen clamping', () => {
+  const rackA = createLegalRackBalls(10101);
+  const rackB = createLegalRackBalls(20202);
+  const rackA2 = createLegalRackBalls(10101);
+
+  // Same seed produces bit-identical rack; different seeds shuffle balls & micro-offsets
+  assert.deepEqual(rackA, rackA2);
+  assert.notDeepEqual(rackA, rackB);
+
+  for (const rack of [rackA, rackB]) {
+    assert.equal(rack.length, 16);
+    assert.equal(rack[0].id, 0);
+    assert.equal(rack[5].id, 8, '8-Ball must always sit dead center of row 3');
+
+    // Back corners MUST be opposite groups (one solid, one stripe)
+    const c1 = getPoolBallGroup(rack[11].id);
+    const c2 = getPoolBallGroup(rack[15].id);
+    assert.ok(
+      (c1 === 'solids' && c2 === 'stripes') || (c1 === 'stripes' && c2 === 'solids'),
+      `Expected opposite groups in back corners, got ${c1} & ${c2}`,
+    );
+
+    // Off-center non-symmetric cue ball spawn behind the head string (~12% of table width ≈ 55px)
+    assert.ok(rack[0].x <= POOL_HEAD_STRING_X - POOL_BALL_RADIUS + 0.1);
+    assert.ok(
+      Math.abs(rack[0].y - POOL_FOOT_SPOT_Y) >= 40,
+      `Cue ball should spawn meaningfully off center axis, got y=${rack[0].y}`,
+    );
+
+    // Zero initial overlaps across all 15 racked balls (strict >= 2*R + 0.14px clearance)
+    for (let i = 1; i < rack.length; i += 1) {
+      for (let j = i + 1; j < rack.length; j += 1) {
+        const d = Math.hypot(rack[i].x - rack[j].x, rack[i].y - rack[j].y);
+        assert.ok(
+          d >= POOL_BALL_RADIUS * 2 + 0.14,
+          `Racked balls ${rack[i].id} & ${rack[j].id} too close: dist=${d.toFixed(3)}`,
+        );
+      }
+    }
+  }
+
+  // Initial pool state enables pre-break kitchen placement & angles initial aim toward apex ball
+  const state = createInitialPoolState(
+    [
+      { seat: 0, name: 'Alex', isAi: false },
+      { seat: 1, name: 'Sam', isAi: false },
+    ],
+    { guideEnabled: true, tableSkin: 'classic', rackSeed: 77777 },
+    1000,
+  );
+  assert.equal(state.isBreakShot, true);
+  assert.equal(state.ballInHand, true);
+  assert.equal(state.ballInHandBehindHeadString, true);
+  const expectedApexAngle = Math.atan2(
+    state.balls[1].y - state.balls[0].y,
+    state.balls[1].x - state.balls[0].x,
+  );
+  assert.ok(
+    Math.abs((state.aim?.angle ?? 0) - expectedApexAngle) < 0.002,
+    'Initial break aim must point from off-center cue spawn cleanly toward apex ball',
+  );
+
+  // Attempting to drag past head string before break clamps strictly inside kitchen
+  const clampedKitchen = findSafeCueBallPlacement(state.balls, 520, 120, true);
+  assert.ok(clampedKitchen.x <= POOL_HEAD_STRING_X - POOL_BALL_RADIUS + 0.1);
+});
+
+test('seeded break dispersion is 100% deterministic for multiplayer sync and eliminates the predictable magic break', () => {
+  const rack = createLegalRackBalls(424242);
+  const cue = rack[0];
+  const apex = rack[1];
+  const aimAngle = Math.atan2(apex.y - cue.y, apex.x - cue.x);
+
+  const shotA = {
+    shotId: 1,
+    shooterSeat: 0 as const,
+    angle: aimAngle,
+    power: 1.0,
+    spinX: 0,
+    spinY: 0,
+    cueX: cue.x,
+    cueY: cue.y,
+    timestamp: 1000,
+    isBreakShot: true,
+    breakSeed: 987654321,
+  };
+
+  // Identical rack + breakSeed -> bit-identical simulation on both Host & Guest!
+  const sim1 = simulateShotToRest(rack, shotA);
+  const sim2 = simulateShotToRest(rack, shotA);
+  assert.deepEqual(sim1.balls, sim2.balls);
+  assert.deepEqual(sim1.telemetry, sim2.telemetry);
+
+  // Different breakSeed on same rack -> visibly distinct cluster dispersion
+  const simDiffSeed = simulateShotToRest(rack, { ...shotA, breakSeed: 123456789 });
+  let totalPosDiff = 0;
+  for (let i = 0; i < sim1.balls.length; i += 1) {
+    totalPosDiff += Math.hypot(
+      sim1.balls[i].x - simDiffSeed.balls[i].x,
+      sim1.balls[i].y - simDiffSeed.balls[i].y,
+    );
+  }
+  assert.ok(
+    totalPosDiff > 25,
+    `Different breakSeed should disperse cluster differently, totalPosDiff=${totalPosDiff.toFixed(1)}`,
+  );
+
+  // Across 12 independent matches at default aim & 100% power, green ball (#6) is NOT predictably pocketed every time
+  let greenPocketCount = 0;
+  for (let i = 0; i < 12; i += 1) {
+    const matchSeed = 10007 + i * 7919;
+    const r = createLegalRackBalls(matchSeed);
+    const angle = Math.atan2(r[1].y - r[0].y, r[1].x - r[0].x);
+    const res = simulateShotToRest(r, {
+      shotId: 1,
+      shooterSeat: 0,
+      angle,
+      power: 1.0,
+      spinX: 0,
+      spinY: 0,
+      cueX: r[0].x,
+      cueY: r[0].y,
+      timestamp: 1000 + i,
+      isBreakShot: true,
+      breakSeed: matchSeed ^ 0x55aa55aa,
+    });
+    if (res.telemetry.pocketedBallIds.includes(6)) {
+      greenPocketCount += 1;
+    }
+  }
+  assert.ok(
+    greenPocketCount < 10,
+    `Eliminating magic break: green ball #6 should NOT drop on almost every break (dropped ${greenPocketCount}/12)`,
+  );
+});
+
+test('strict open-table break rule: pocketing balls on legal break keeps turn AND keeps table Open until next non-break shot', () => {
+  const state0 = createInitialPoolState(
+    [
+      { seat: 0, name: 'Alex', isAi: false },
+      { seat: 1, name: 'Sam', isAi: false },
+    ],
+    { guideEnabled: true, tableSkin: 'classic', rackSeed: 55555 },
+    1000,
+  );
+
+  // Seat 0 legally pockets solid #6 (green ball) on the break without fouling
+  const afterBreakPot = evaluatePoolShotOutcome(
+    state0,
+    {
+      firstHitBallId: state0.balls[1].id,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [2, 6, 10, 14],
+      pocketedBallIds: [6],
+      pocketedDetails: [{ ballId: 6, pocketIndex: 2, hitRailAfterCueContact: false }],
+    },
+    state0.balls.map((b) => (b.id === 6 ? { ...b, pocketed: true } : b)),
+    2000,
+  );
+
+  // Shooter keeps turn, break phase ends, and table STRICTLY remains Open!
+  assert.equal(afterBreakPot.turnSeat, 0);
+  assert.equal(afterBreakPot.isBreakShot, false);
+  assert.equal(afterBreakPot.ballInHand, false);
+  assert.equal(afterBreakPot.groups['0'], null, 'Table must stay Open for Seat 0 after break pot');
+  assert.equal(afterBreakPot.groups['1'], null, 'Table must stay Open for Seat 1 after break pot');
+
+  // Subsequent non-break shot: Seat 0 chooses and legally pockets Stripe #12 -> NOW assigned Stripes!
+  const afterNextShot = evaluatePoolShotOutcome(
+    afterBreakPot,
+    {
+      firstHitBallId: 12,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [12],
+      pocketedBallIds: [12],
+      pocketedDetails: [{ ballId: 12, pocketIndex: 5, hitRailAfterCueContact: false }],
+    },
+    afterBreakPot.balls.map((b) => (b.id === 12 ? { ...b, pocketed: true } : b)),
+    3000,
+  );
+
+  assert.equal(afterNextShot.turnSeat, 0);
+  assert.equal(afterNextShot.groups['0'], 'stripes');
+  assert.equal(afterNextShot.groups['1'], 'solids');
+});
+
+
 
 
 

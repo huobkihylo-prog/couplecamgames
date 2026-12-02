@@ -51,6 +51,16 @@ export interface PoolBall {
   pocketHitBackWall?: boolean;
   /** Short countdown (s) set when grazing a pocket jaw knuckle right before entry */
   jawGrazeTimer?: number;
+  /** Previous fixed-step position & 3D orientation for zero-jitter sub-frame interpolation */
+  prevX?: number;
+  prevY?: number;
+  prevDropZ?: number;
+  prevQx?: number;
+  prevQy?: number;
+  prevQz?: number;
+  prevQw?: number;
+  /** True if this object ball bounced off a rail/jaw after initial cue contact on the active shot */
+  hitRailSinceCueHit?: boolean;
 }
 
 /** Compact resting ball snapshot persisted in Firestore (NEVER streamed at 60fps). */
@@ -75,6 +85,12 @@ export interface PoolShotEvent {
   cueX: number;
   cueY: number;
   timestamp: number;
+  /** Optional pocket index called by shooter (used by AI & Call 8-Ball Pocket sync) */
+  calledPocketId?: number | null;
+  /** Deterministic uint32 seed synced across all clients for natural break cluster dispersion */
+  breakSeed?: number | null;
+  /** True when this shot is the opening break shot */
+  isBreakShot?: boolean;
 }
 
 /** Throttled (~150ms) live aim preview so opponent & spectators see cue rotation smoothly. */
@@ -101,12 +117,32 @@ export type PoolFoulReason =
   | 'no_hit'
   | 'wrong_ball'
   | 'no_rail'
-  | 'illegal_break';
+  | 'illegal_break'
+  | 'timeout';
 
 export type PoolWinReason =
   | 'eight_pocketed'
   | 'opponent_early_eight'
-  | 'opponent_scratch_on_eight';
+  | 'opponent_scratch_on_eight'
+  | 'opponent_wrong_pocket_eight';
+
+export type PoolSkillBadgeKind = 'streak' | 'bank' | 'combo' | 'run_out';
+
+export interface PoolSkillBadge {
+  seq: number;
+  kind: PoolSkillBadgeKind;
+  actorSeat: RoomSeatIndex;
+  /** Consecutive legal pots count when kind === 'streak' */
+  count?: number;
+}
+
+export interface PoolPlayerStats {
+  shotsTaken: number;
+  legalPots: number;
+  currentStreak: number;
+  bestStreak: number;
+  fouls: number;
+}
 
 export interface PoolLastEvent {
   seq: number;
@@ -122,13 +158,30 @@ export interface PoolState {
   phase: PoolPhase;
   guideEnabled: boolean;
   tableSkin: PoolTableSkin;
+  /** Optional 30-second competitive shot clock (defaults ON in multiplayer, optional in Solo) */
+  shotClockEnabled?: boolean;
+  shotClockDurationSec?: number;
+  /** Timestamp (ms) when the current turn's aiming clock started */
+  turnStartedAt?: number;
+  /** Optional Call Pocket rule for the final 8-Ball shot */
+  callPocketEnabled?: boolean;
+  /** Pocket index 0..5 nominated for the 8-Ball on the current turn (null until chosen) */
+  calledPocketId?: number | null;
   /** The 2 active playing seats (e.g. [0, 1]); seats 2 & 3 spectate live if present */
   playerSeats: RoomSeatIndex[];
   playerNames: string[];
   playerIsAi: boolean[];
+  /** Ordered waiting challenger seat IDs (e.g. ["2", "3"]) for Winner Stays rotation in 3–4P rooms */
+  queue?: string[];
   turnSeat: RoomSeatIndex;
   /** Map keyed by seat string ("0", "1", ...) -> 'solids' | 'stripes' | null */
   groups: Record<string, PoolBallGroup | null>;
+  /** Match performance stats keyed by seat string ("0", "1", ...) */
+  stats?: Record<string, PoolPlayerStats>;
+  /** Number of legal group balls potted during the current uninterrupted visit */
+  visitPots?: number;
+  /** Latest skill highlight micro-badge (Hot Streak, Bank Shot, Combo Shot, Run Out) */
+  lastBadge?: PoolSkillBadge | null;
   isBreakShot: boolean;
   ballInHand: boolean;
   ballInHandBehindHeadString: boolean;
@@ -147,12 +200,21 @@ export interface PoolState {
 export interface PoolLaunchOptions {
   guideEnabled: boolean;
   tableSkin: PoolTableSkin;
+  shotClockEnabled?: boolean;
+  callPocketEnabled?: boolean;
   /** Optional explicit seat pair when swapping players after a 3-4P room match */
   playerSeats?: [RoomSeatIndex, RoomSeatIndex];
+  /** Optional ordered waiting challenger seat IDs */
+  queue?: string[];
+  /** Optional deterministic seed for rack shuffle & micro-imperfections */
+  rackSeed?: number;
 }
 
 export type PoolAction =
   | { type: 'AIM_UPDATE'; aim: PoolAimPreview }
   | { type: 'CUE_PLACE'; x: number; y: number }
+  | { type: 'CALL_POCKET'; pocketIndex: number }
+  | { type: 'TIME_FOUL'; actorSeat: RoomSeatIndex }
   | { type: 'FIRE_SHOT'; shot: PoolShotEvent }
+  | { type: 'NEXT_CHALLENGER' }
   | { type: 'REMATCH'; options?: Partial<PoolLaunchOptions> };

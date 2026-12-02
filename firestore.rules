@@ -25,7 +25,7 @@ service cloud.firestore {
     }
 
     function isValidActiveGame(val) {
-      return val == null || (val is string && val in ['parcheesi', 'monopoly', 'mirage', 'pool']);
+      return val == null || (val is string && val in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2']);
     }
 
     function isValidGameMode(val) {
@@ -350,6 +350,67 @@ service cloud.firestore {
       );
     }
 
+    // Exact 17-key 2-4 player Moroccan Hez 2 Hez2State validation
+    function isValidHez2State(hz) {
+      return hz == null || (
+        hz is map &&
+        hz.size() == 17 &&
+        hz.keys().hasOnly([
+          'matchId',
+          'stateVersion',
+          'players',
+          'deck',
+          'discardPile',
+          'hands',
+          'activeSuit',
+          'pendingDrawCount',
+          'pendingAttackRank',
+          'currentPlayerIndex',
+          'awaitingSuitPlayerId',
+          'finishedOrder',
+          'lastMove',
+          'lastActionToast',
+          'isRoundOver',
+          'rngSeed',
+          'updatedAt'
+        ]) &&
+        hz.matchId is string &&
+        hz.matchId.size() >= 1 &&
+        hz.matchId.size() <= 64 &&
+        hz.stateVersion is int &&
+        hz.stateVersion >= 0 &&
+        hz.stateVersion <= 100000 &&
+        hz.players is list &&
+        hz.players.size() >= 2 &&
+        hz.players.size() <= 4 &&
+        hz.deck is list &&
+        hz.deck.size() <= 40 &&
+        hz.discardPile is list &&
+        hz.discardPile.size() >= 1 &&
+        hz.discardPile.size() <= 40 &&
+        hz.hands is map &&
+        hz.hands.size() >= 2 &&
+        hz.hands.size() <= 4 &&
+        hz.activeSuit is string &&
+        hz.activeSuit in ['dheb', 'kbas', 'sif', 'zrawet'] &&
+        hz.pendingDrawCount is int &&
+        hz.pendingDrawCount >= 0 &&
+        hz.pendingDrawCount <= 16 &&
+        (hz.pendingAttackRank == null || (hz.pendingAttackRank is int && hz.pendingAttackRank in [6, 7])) &&
+        hz.currentPlayerIndex is int &&
+        hz.currentPlayerIndex >= 0 &&
+        hz.currentPlayerIndex < 4 &&
+        (hz.awaitingSuitPlayerId == null || (hz.awaitingSuitPlayerId is string && hz.awaitingSuitPlayerId.size() <= 24)) &&
+        hz.finishedOrder is list &&
+        hz.finishedOrder.size() <= 4 &&
+        (hz.lastMove == null || (hz.lastMove is map && hz.lastMove.size() <= 8)) &&
+        (hz.lastActionToast == null || (hz.lastActionToast is map && hz.lastActionToast.size() <= 10)) &&
+        hz.isRoundOver is bool &&
+        hz.rngSeed is int &&
+        hz.updatedAt is int
+      );
+    }
+
     function isMonotonicGameState(prev, next) {
       return next == null ||
         prev == null ||
@@ -398,6 +459,7 @@ service cloud.firestore {
           'monopolyState',
           'mirageState',
           'poolState',
+          'hez2State',
           'voice',
           'voicePairs',
           'latestReaction',
@@ -512,6 +574,7 @@ service cloud.firestore {
         (!('monopolyState' in data) || isValidMonopolyState(data.monopolyState)) &&
         (!('mirageState' in data) || isValidMirageState(data.mirageState)) &&
         (!('poolState' in data) || isValidPoolState(data.poolState)) &&
+        (!('hez2State' in data) || isValidHez2State(data.hez2State)) &&
         (!('voice' in data) || isValidVoiceField(data.voice)) &&
         (!('voicePairs' in data) || isValidVoicePairs(data.voicePairs)) &&
         (!('latestReaction' in data) || isValidLatestReaction(data.latestReaction)) &&
@@ -531,6 +594,7 @@ service cloud.firestore {
         (!changed.hasAny(['monopolyState']) || !('monopolyState' in next) || isValidMonopolyState(next.monopolyState)) &&
         (!changed.hasAny(['mirageState']) || !('mirageState' in next) || isValidMirageState(next.mirageState)) &&
         (!changed.hasAny(['poolState']) || !('poolState' in next) || isValidPoolState(next.poolState)) &&
+        (!changed.hasAny(['hez2State']) || !('hez2State' in next) || isValidHez2State(next.hez2State)) &&
         (!changed.hasAny(['voice']) || !('voice' in next) || isValidVoiceField(next.voice)) &&
         (!changed.hasAny(['voicePairs']) || !('voicePairs' in next) || isValidVoicePairs(next.voicePairs)) &&
         (!changed.hasAny(['latestReaction']) || !('latestReaction' in next) || isValidLatestReaction(next.latestReaction)) &&
@@ -590,9 +654,22 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
+          // Action 2C-H: Host commits authoritative Hez 2 hez2State & scores while playing
+          (
+            prev.activeGame == 'hez2' &&
+            next.activeGame == 'hez2' &&
+            next.status == 'playing' &&
+            next.guestName == prev.guestName &&
+            (!('hez2State' in prev) || !('hez2State' in next) || isMonotonicGameState(prev.hez2State, next.hez2State)) &&
+            changed.hasOnly([
+              'hez2State',
+              'scores',
+              'updatedAt'
+            ])
+          ) ||
           // Action 1: Guest joins the room (seats 1..3) into Room Menu (or rejoins active game) without mutating activeGame or settings
           (
-            next.status == (prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool'] ? 'playing' : 'connected') &&
+            next.status == (prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] ? 'playing' : 'connected') &&
             next.activeGame == prev.activeGame &&
             (next.guestName.size() >= 1 || ('players' in next && next.players.size() >= 2)) &&
             changed.hasOnly([
@@ -671,9 +748,22 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
-          // Action 2D: Host returns players from Parcheesi, Monopoly, MIRAGE, or 8-Ball Pool back to Room Menu
+          // Action 2B-H: Host launches Hez 2 from Room Menu with initial hez2State
           (
-            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool'] &&
+            prev.activeGame == null &&
+            next.activeGame == 'hez2' &&
+            next.status == 'playing' &&
+            next.guestName == prev.guestName &&
+            changed.hasOnly([
+              'activeGame',
+              'status',
+              'hez2State',
+              'updatedAt'
+            ])
+          ) ||
+          // Action 2D: Host returns players from Parcheesi, Monopoly, MIRAGE, 8-Ball Pool, or Hez 2 back to Room Menu
+          (
+            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
             next.activeGame == null &&
             next.status in ['waiting', 'connected'] &&
             next.guestName == prev.guestName &&
@@ -681,6 +771,7 @@ service cloud.firestore {
             (!('monopolyState' in next) || next.monopolyState == null) &&
             (!('mirageState' in next) || next.mirageState == null) &&
             (!('poolState' in next) || next.poolState == null) &&
+            (!('hez2State' in next) || next.hez2State == null) &&
             changed.hasOnly([
               'activeGame',
               'status',
@@ -688,6 +779,7 @@ service cloud.firestore {
               'monopolyState',
               'mirageState',
               'poolState',
+              'hez2State',
               'updatedAt'
             ])
           ) ||
@@ -766,6 +858,7 @@ service cloud.firestore {
             (!('monopolyState' in next) || next.monopolyState == null) &&
             (!('mirageState' in next) || next.mirageState == null) &&
             (!('poolState' in next) || next.poolState == null) &&
+            (!('hez2State' in next) || next.hez2State == null) &&
             changed.hasOnly([
               'status',
               'activeGame',
@@ -773,6 +866,7 @@ service cloud.firestore {
               'monopolyState',
               'mirageState',
               'poolState',
+              'hez2State',
               'updatedAt'
             ])
           )
@@ -885,6 +979,7 @@ service cloud.firestore {
         (!('monopolyState' in incoming()) || incoming().monopolyState == null) &&
         (!('mirageState' in incoming()) || incoming().mirageState == null) &&
         (!('poolState' in incoming()) || incoming().poolState == null) &&
+        (!('hez2State' in incoming()) || incoming().hez2State == null) &&
         (!('voice' in incoming()) || incoming().voice == null) &&
         (!('voicePairs' in incoming()) || incoming().voicePairs == null) &&
         (!('offer' in incoming()) || incoming().offer == null) &&

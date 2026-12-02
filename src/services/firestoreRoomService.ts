@@ -29,6 +29,7 @@ import { parseLatestReaction } from '../utils/reactionsLogic';
 import type { MonopolyState } from '../game/monopolyTypes';
 import type { MirageState } from '../game/mirageTypes';
 import type { PoolState } from '../game/poolTypes';
+import type { Hez2State } from '../game/hez2Types';
 import {
   db,
   ensureAnonymousAuth,
@@ -66,6 +67,7 @@ export interface FirestoreRoomDoc {
   monopolyState?: MonopolyState | null;
   mirageState?: MirageState | null;
   poolState?: PoolState | null;
+  hez2State?: Hez2State | null;
   latestReaction?: RoomReactionEvent | null;
   offer?: SdpPayload | null;
   answer?: SdpPayload | null;
@@ -119,6 +121,7 @@ export interface RoomStateSummary {
   monopolyState: MonopolyState | null;
   mirageState: MirageState | null;
   poolState: PoolState | null;
+  hez2State: Hez2State | null;
   latestReaction: RoomReactionEvent | null;
   scores: Record<string, number>;
   hostHasAudio: boolean;
@@ -487,13 +490,16 @@ export class FirestoreRoomService {
               ? 'mirage'
               : room.activeGame === 'pool'
                 ? 'pool'
-                : null,
+                : room.activeGame === 'hez2'
+                  ? 'hez2'
+                  : null,
       diceCount: room.diceCount === 1 ? 1 : 2,
       gameMode: this.normalizeGameMode(room.gameMode),
       gameState: room.gameState ?? null,
       monopolyState: room.monopolyState ?? null,
       mirageState: room.mirageState ?? null,
       poolState: room.poolState ?? null,
+      hez2State: room.hez2State ?? null,
       latestReaction: parseLatestReaction(room.latestReaction),
       scores: room.scores ?? {},
       hostHasAudio: Boolean(room.hostHasAudio),
@@ -620,6 +626,7 @@ export class FirestoreRoomService {
         monopolyState: null,
         mirageState: null,
         poolState: null,
+        hez2State: null,
         offer: null,
         answer: null,
         webrtcGen: 0,
@@ -712,7 +719,8 @@ export class FirestoreRoomService {
         room.activeGame === 'parcheesi' ||
         room.activeGame === 'monopoly' ||
         room.activeGame === 'mirage' ||
-        room.activeGame === 'pool'
+        room.activeGame === 'pool' ||
+        room.activeGame === 'hez2'
           ? 'playing'
           : 'connected';
       const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
@@ -849,7 +857,8 @@ export class FirestoreRoomService {
                 room.activeGame === 'parcheesi' ||
                 room.activeGame === 'monopoly' ||
                 room.activeGame === 'mirage' ||
-                room.activeGame === 'pool'
+                room.activeGame === 'pool' ||
+                room.activeGame === 'hez2'
                   ? 'playing'
                   : 'connected',
               updatedAt: this.adapter.serverNow(),
@@ -866,7 +875,8 @@ export class FirestoreRoomService {
                 room.activeGame === 'parcheesi' ||
                 room.activeGame === 'monopoly' ||
                 room.activeGame === 'mirage' ||
-                room.activeGame === 'pool'
+                room.activeGame === 'pool' ||
+                room.activeGame === 'hez2'
                   ? 'playing'
                   : 'connected',
               guestHasAudio: assignedSeat === 1 ? hasAudio : room.guestHasAudio,
@@ -1550,6 +1560,47 @@ export class FirestoreRoomService {
   }
 
   /**
+   * Host-only: launches Hez 2 (Moroccan Carta) simultaneously on all seated players via non-destructive `updateDoc`.
+   */
+  public async startHez2(initialHez2State: Hez2State): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(initialHez2State);
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        activeGame: 'hez2',
+        status: 'playing',
+        hez2State: cleanState,
+      };
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      activeGame: 'hez2',
+      status: 'playing',
+      hez2State: cleanState,
+      updatedAt: this.adapter.serverNow(),
+    });
+  }
+
+  /**
+   * Host-only: persists authoritative Hez 2 `hez2State` (and optional `scores`) onto `rooms/{code}`.
+   */
+  public async updateHez2State(
+    state: Hez2State,
+    scores?: Record<string, number>,
+  ): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(state);
+    const patch: Record<string, unknown> = {
+      hez2State: cleanState,
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (scores) {
+      patch.scores = scores;
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, patch);
+  }
+
+  /**
    * Host-only: returns all players smoothly to the Room Menu WITHOUT closing the room or voice call.
    */
   public async returnToRoomMenu(): Promise<void> {
@@ -1563,6 +1614,7 @@ export class FirestoreRoomService {
         monopolyState: null,
         mirageState: null,
         poolState: null,
+        hez2State: null,
         status: hasGuest ? 'connected' : 'waiting',
       };
     }
@@ -1572,6 +1624,7 @@ export class FirestoreRoomService {
       monopolyState: null,
       mirageState: null,
       poolState: null,
+      hez2State: null,
       status: hasGuest ? 'connected' : 'waiting',
       updatedAt: this.adapter.serverNow(),
     });
@@ -1694,6 +1747,7 @@ export class FirestoreRoomService {
           monopolyState: null,
           mirageState: null,
           poolState: null,
+          hez2State: null,
           updatedAt: this.adapter.serverNow(),
         })
         .catch(() => {});

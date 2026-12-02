@@ -14,8 +14,11 @@ import {
   canvasToTablePoint,
   computeAimRaycast,
   findSafeCueBallPlacement,
-  quatToBasis3x3,
+  quatToBasis3x3Into,
+  slerpBallQuaternionInto,
+  type PoolBasis3x3,
   type PoolCanvasProjection,
+  type PoolQuatScratch,
 } from '../../game/poolPhysics';
 import type { PoolBall, PoolTableSkin } from '../../game/poolTypes';
 import {
@@ -29,6 +32,8 @@ import { createFeltGrainTile, paintHardwoodGrain } from './poolTextures';
 
 export interface PoolCanvasRenderState {
   balls: PoolBall[];
+  /** Sub-frame fixed-timestep interpolation alpha in [0..1] (1 when resting) */
+  renderAlpha: number;
   aimAngle: number;
   power: number;
   /** Smoothly eased tension pullback power (0..1) for fluid cue retraction & cancel return */
@@ -44,6 +49,10 @@ export interface PoolCanvasRenderState {
   /** Whether Ball-in-Hand placement ring is active */
   ballInHand: boolean;
   ballInHandBehindHeadString: boolean;
+  /** True when active shooter is on the 8-Ball with Call Pocket enabled */
+  needsCallPocket: boolean;
+  /** Nominated pocket index 0..5 for the 8-Ball shot (null until tapped) */
+  calledPocketId: number | null;
   /** True when the local player is allowed to interact */
   canInteract: boolean;
   guideEnabled: boolean;
@@ -64,6 +73,7 @@ interface PoolCanvasTableProps {
   onAimChange: (angle: number) => void;
   onCueBallMove: (x: number, y: number) => void;
   onCueBallCommit: (x: number, y: number) => void;
+  onCallPocket?: (pocketIndex: number) => void;
 }
 
 const FRAME_MARGIN = 52;
@@ -145,11 +155,20 @@ function drawSphericalPolarCap(
  *   directional shadows, felt bounce reflections, crisp speculars, & real vertical gravity pocket drop.
  * - Two-piece tournament spliced maple & rosewood cue stick with Irish linen wrap & felt shadow.
  */
+// Pre-allocated zero-GC scratch objects reused across every ball in the 60/120fps rAF loop
+const SCRATCH_QUAT: PoolQuatScratch = { qx: 0, qy: 0, qz: 0, qw: 1 };
+const SCRATCH_BASIS: PoolBasis3x3 = {
+  ux: 1, uy: 0, uz: 0,
+  vx: 0, vy: 1, vz: 0,
+  nx: 0, ny: 0, nz: 1,
+};
+
 export function PoolCanvasTable({
   renderStateRef,
   onAimChange,
   onCueBallMove,
   onCueBallCommit,
+  onCallPocket,
 }: PoolCanvasTableProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -672,28 +691,34 @@ export function PoolCanvasTable({
       return { base: staticBaseCanvas, railOverlay: staticRailOverlayCanvas };
     };
 
-    const drawBall = (b: PoolBall, isPortrait: boolean, skin: PoolTableSkin) => {
+    const drawBall = (b: PoolBall, isPortrait: boolean, skin: PoolTableSkin, interpAlpha: number) => {
       const style = POOL_BALL_STYLES[b.id] ?? POOL_BALL_STYLES[0];
       const theme = POOL_SKIN_THEMES[skin];
       const isDropping = Boolean(b.pocketing);
-      const dropZ = isDropping ? Math.max(0, Math.min(1, b.pocketDropZ ?? b.sinkProgress ?? 0)) : 0;
+      const currDropZ = isDropping ? Math.max(0, Math.min(1, b.pocketDropZ ?? b.sinkProgress ?? 0)) : 0;
+      const prevDropZ = isDropping ? Math.max(0, Math.min(1, b.prevDropZ ?? currDropZ)) : 0;
+      const dropZ = isDropping ? prevDropZ + (currDropZ - prevDropZ) * interpAlpha : 0;
       if ((b.pocketed && !isDropping) || dropZ >= 1) return;
+
+      // Sub-frame linear interpolation of position for razor-smooth 60/90/120Hz motion
+      const bx = b.prevX !== undefined ? b.prevX + (b.x - b.prevX) * interpAlpha : b.x;
+      const by = b.prevY !== undefined ? b.prevY + (b.y - b.prevY) * interpAlpha : b.y;
 
       // Subtle authentic perspective scale from depth z (1.0 -> 0.82 — zero cartoon bubble shrink)
       const scale = isDropping ? 1 - 0.18 * dropZ : 1;
-      const alpha = isDropping ? (dropZ > 0.78 ? Math.max(0, 1 - (dropZ - 0.78) / 0.22) : 1) : 1;
+      const dropOpacity = isDropping ? (dropZ > 0.78 ? Math.max(0, 1 - (dropZ - 0.78) / 0.22) : 1) : 1;
       const r = POOL_BALL_RADIUS * scale;
 
       ctx.save();
-      ctx.globalAlpha = alpha;
+      ctx.globalAlpha = dropOpacity;
+      const alpha = interpAlpha;
 
       // 1. Directional Overhead-Lamp Ground Shadow + Tight Dark Ambient-Occlusion Contact Shadow
       if (!isDropping) {
-        // Soft directional shadow cast radially away from overhead center lamp
-        const lightDx = (b.x - POOL_TABLE_W * 0.5) * 0.017;
-        const lightDy = (b.y - POOL_TABLE_H * 0.5) * 0.021;
-        const sx = b.x + 1.6 + lightDx;
-        const sy = b.y + 2.4 + lightDy;
+        const lightDx = (bx - POOL_TABLE_W * 0.5) * 0.017;
+        const lightDy = (by - POOL_TABLE_H * 0.5) * 0.021;
+        const sx = bx + 1.6 + lightDx;
+        const sy = by + 2.4 + lightDy;
 
         const dirShadow = ctx.createRadialGradient(sx, sy, r * 0.22, sx, sy, r * 1.18);
         dirShadow.addColorStop(0, 'rgba(3, 8, 11, 0.38)');
@@ -704,58 +729,85 @@ export function PoolCanvasTable({
         ctx.arc(sx, sy, r * 1.18, 0, Math.PI * 2);
         ctx.fill();
 
-        // Tight dark ambient-occlusion shadow directly beneath the ball's felt contact point
         ctx.beginPath();
-        ctx.ellipse(b.x + 0.4, b.y + 1.1, r * 0.64, r * 0.54, 0, 0, Math.PI * 2);
+        ctx.ellipse(bx + 0.4, by + 1.1, r * 0.64, r * 0.54, 0, 0, Math.PI * 2);
         ctx.fillStyle = 'rgba(2, 6, 8, 0.52)';
         ctx.fill();
       } else {
-        // Subtle deepening pocket shadow beneath the falling sphere
         ctx.beginPath();
-        ctx.arc(b.x, b.y, r * 1.05, 0, Math.PI * 2);
+        ctx.arc(bx, by, r * 1.05, 0, Math.PI * 2);
         ctx.fillStyle = `rgba(2, 4, 6, ${0.46 + dropZ * 0.42})`;
         ctx.fill();
       }
 
-      // Exact 3x3 orthonormal 3D sphere basis from quaternion
-      const basis = quatToBasis3x3(b.qx, b.qy, b.qz, b.qw);
+      // Zero-GC shortest-arc quaternion slerp + 3x3 basis extraction
+      if (
+        alpha < 0.999 &&
+        b.prevQx !== undefined &&
+        b.prevQy !== undefined &&
+        b.prevQz !== undefined &&
+        b.prevQw !== undefined
+      ) {
+        slerpBallQuaternionInto(
+          SCRATCH_QUAT,
+          b.prevQx,
+          b.prevQy,
+          b.prevQz,
+          b.prevQw,
+          b.qx,
+          b.qy,
+          b.qz,
+          b.qw,
+          alpha,
+        );
+        quatToBasis3x3Into(
+          SCRATCH_BASIS,
+          SCRATCH_QUAT.qx,
+          SCRATCH_QUAT.qy,
+          SCRATCH_QUAT.qz,
+          SCRATCH_QUAT.qw,
+        );
+      } else {
+        quatToBasis3x3Into(SCRATCH_BASIS, b.qx, b.qy, b.qz, b.qw);
+      }
+      const basis = SCRATCH_BASIS;
 
       // Clip inside sphere (ZERO cartoon outline stroke!)
       ctx.save();
       ctx.beginPath();
-      ctx.arc(b.x, b.y, r, 0, Math.PI * 2);
+      ctx.arc(bx, by, r, 0, Math.PI * 2);
       ctx.clip();
 
       // 2. Deep Tournament Aramith Phenolic Resin Sphere Base
       const baseGrad = ctx.createRadialGradient(
-        b.x - r * 0.28,
-        b.y - r * 0.32,
+        bx - r * 0.28,
+        by - r * 0.32,
         r * 0.06,
-        b.x + r * 0.08,
-        b.y + r * 0.1,
+        bx + r * 0.08,
+        by + r * 0.1,
         r * 1.08,
       );
       baseGrad.addColorStop(0, style.base);
       baseGrad.addColorStop(0.68, style.base);
       baseGrad.addColorStop(1, style.dark);
       ctx.fillStyle = baseGrad;
-      ctx.fillRect(b.x - r, b.y - r, r * 2, r * 2);
+      ctx.fillRect(bx - r, by - r, r * 2, r * 2);
 
       // 3. True 3D Spherical Warm Ivory Polar Caps for Striped Balls (9..15)
       if (style.stripe) {
         ctx.save();
-        ctx.translate(b.x, b.y);
+        ctx.translate(bx, by);
         ctx.fillStyle = '#F5F2EA';
         drawSphericalPolarCap(ctx, r, basis.vx, basis.vy, basis.vz);
         drawSphericalPolarCap(ctx, r, -basis.vx, -basis.vy, -basis.vz);
         ctx.restore();
       }
 
-      // 4. Mathematically Foreshortened Number Medallion (with realistic horizon darkening) or 6-Dot Cue Ball
+      // 4. Mathematically Foreshortened Number Medallion or 6-Dot Cue Ball
       if (b.id > 0) {
         if (basis.nz > 0.06) {
-          const cx = b.x + basis.nx * r * MEDALLION_COS_RHO;
-          const cy = b.y + basis.ny * r * MEDALLION_COS_RHO;
+          const cx = bx + basis.nx * r * MEDALLION_COS_RHO;
+          const cy = by + basis.ny * r * MEDALLION_COS_RHO;
           const discR = r * 0.45;
           const horizonShade = Math.max(0.45, Math.min(1, basis.nz * 1.35));
 
@@ -776,7 +828,6 @@ export function PoolCanvasTable({
           ctx.textBaseline = 'middle';
           ctx.fillText(String(b.id), 0, 0.4);
 
-          // Natural horizon darkening as the medallion curves around the sphere limb
           if (horizonShade < 0.99) {
             ctx.beginPath();
             ctx.arc(0, 0, discR + 0.4, 0, Math.PI * 2);
@@ -786,38 +837,32 @@ export function PoolCanvasTable({
           ctx.restore();
         }
       } else {
-        // Authentic Aramith Pro-Cup 6 crimson-red dots on warm ivory cue ball
-        const spots = [
-          [basis.ux, basis.uy, basis.uz],
-          [-basis.ux, -basis.uy, -basis.uz],
-          [basis.vx, basis.vy, basis.vz],
-          [-basis.vx, -basis.vy, -basis.vz],
-          [basis.nx, basis.ny, basis.nz],
-          [-basis.nx, -basis.ny, -basis.nz],
-        ];
+        // Authentic Aramith Pro-Cup 6 crimson-red dots (zero array allocations)
         ctx.fillStyle = 'rgba(186, 28, 34, 0.82)';
-        for (let s = 0; s < spots.length; s += 1) {
-          const sx = spots[s][0];
-          const sy = spots[s][1];
-          const sz = spots[s][2];
-          if (sz <= 0.08) continue;
-          const px = b.x + sx * r * 0.94;
-          const py = b.y + sy * r * 0.94;
-          const dotR = r * 0.105;
-          const rot = Math.atan2(sy, sx);
+        const dotR = r * 0.105;
+        const drawSpot = (sx: number, sy: number, sz: number) => {
+          if (sz <= 0.08) return;
+          const px = bx + sx * r * 0.94;
+          const py = by + sy * r * 0.94;
           ctx.beginPath();
-          ctx.ellipse(px, py, Math.max(0.45, dotR * sz), dotR, rot, 0, Math.PI * 2);
+          ctx.ellipse(px, py, Math.max(0.45, dotR * sz), dotR, Math.atan2(sy, sx), 0, Math.PI * 2);
           ctx.fill();
-        }
+        };
+        drawSpot(basis.ux, basis.uy, basis.uz);
+        drawSpot(-basis.ux, -basis.uy, -basis.uz);
+        drawSpot(basis.vx, basis.vy, basis.vz);
+        drawSpot(-basis.vx, -basis.vy, -basis.vz);
+        drawSpot(basis.nx, basis.ny, basis.nz);
+        drawSpot(-basis.nx, -basis.ny, -basis.nz);
       }
 
       // 5. Fixed Overhead Lambertian Spherical Shading (NEVER rotates with ball)
       const shadeGrad = ctx.createRadialGradient(
-        b.x - r * 0.25,
-        b.y - r * 0.28,
+        bx - r * 0.25,
+        by - r * 0.28,
         r * 0.14,
-        b.x + r * 0.14,
-        b.y + r * 0.18,
+        bx + r * 0.14,
+        by + r * 0.18,
         r * 1.14,
       );
       shadeGrad.addColorStop(0, 'rgba(255, 253, 246, 0.12)');
@@ -825,29 +870,29 @@ export function PoolCanvasTable({
       shadeGrad.addColorStop(0.84, 'rgba(6, 10, 14, 0.34)');
       shadeGrad.addColorStop(1, 'rgba(3, 6, 10, 0.56)');
       ctx.fillStyle = shadeGrad;
-      ctx.fillRect(b.x - r, b.y - r, r * 2, r * 2);
+      ctx.fillRect(bx - r, by - r, r * 2, r * 2);
 
       // 6. Subtle Felt-Color Bounce Reflection around Lower/Outer Limb
       if (!isDropping) {
         const bounceGrad = ctx.createRadialGradient(
-          b.x + r * 0.36,
-          b.y + r * 0.42,
+          bx + r * 0.36,
+          by + r * 0.42,
           r * 0.12,
-          b.x + r * 0.12,
-          b.y + r * 0.18,
+          bx + r * 0.12,
+          by + r * 0.18,
           r * 0.96,
         );
         bounceGrad.addColorStop(0, theme.feltBounce);
         bounceGrad.addColorStop(0.6, 'rgba(0, 0, 0, 0)');
         bounceGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
         ctx.fillStyle = bounceGrad;
-        ctx.fillRect(b.x - r, b.y - r, r * 2, r * 2);
+        ctx.fillRect(bx - r, by - r, r * 2, r * 2);
       }
 
-      // 7. Crisp Curved Overhead Pool-Lamp Specular Reflection (fixed in world light direction)
+      // 7. Crisp Curved Overhead Pool-Lamp Specular Reflection
       const specFade = isDropping ? Math.max(0.15, 1 - dropZ * 0.82) : 1;
       ctx.save();
-      ctx.translate(b.x - r * 0.32, b.y - r * 0.34);
+      ctx.translate(bx - r * 0.32, by - r * 0.34);
       ctx.rotate(-0.62);
       const specGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, r * 0.34);
       specGrad.addColorStop(0, `rgba(255, 254, 248, ${0.86 * specFade})`);
@@ -859,27 +904,35 @@ export function PoolCanvasTable({
       ctx.fill();
       ctx.restore();
 
-      // Tiny sharp overhead fluorescent tube glint
       ctx.beginPath();
-      ctx.ellipse(b.x - r * 0.35, b.y - r * 0.37, r * 0.11, r * 0.055, -0.62, 0, Math.PI * 2);
+      ctx.ellipse(bx - r * 0.35, by - r * 0.37, r * 0.11, r * 0.055, -0.62, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(255, 255, 255, ${0.92 * specFade})`;
       ctx.fill();
 
       // 8. Natural Deep-Pocket Shadow Darkening while dropping below the slate edge
       if (isDropping) {
         ctx.fillStyle = `rgba(3, 5, 8, ${Math.min(0.92, Math.pow(dropZ, 0.92) * 0.92)})`;
-        ctx.fillRect(b.x - r, b.y - r, r * 2, r * 2);
+        ctx.fillRect(bx - r, by - r, r * 2, r * 2);
       }
 
       ctx.restore(); // end sphere clip (NO cartoon outline!)
 
-      // Clean minimal ivory placement guide for Ball-in-Hand (no cartoon neon glow)
-      if (b.id === 0 && renderStateRef.current.ballInHand && !b.pocketed && !isDropping) {
+      // Clean minimal ivory placement guide for Ball-in-Hand / Pre-Break Kitchen placement
+      if (
+        b.id === 0 &&
+        renderStateRef.current.ballInHand &&
+        renderStateRef.current.canInteract &&
+        !b.pocketed &&
+        !isDropping
+      ) {
+        const isDraggingCue = pointerRef.current.active && pointerRef.current.mode === 'place';
         ctx.beginPath();
-        ctx.arc(b.x, b.y, r + 6.5, 0, Math.PI * 2);
-        ctx.strokeStyle = 'rgba(245, 242, 234, 0.78)';
-        ctx.lineWidth = 1.5;
-        ctx.setLineDash([4, 4]);
+        ctx.arc(bx, by, r + (isDraggingCue ? 7.5 : 6.2), 0, Math.PI * 2);
+        ctx.strokeStyle = isDraggingCue
+          ? 'rgba(255, 248, 224, 0.92)'
+          : 'rgba(245, 242, 234, 0.76)';
+        ctx.lineWidth = isDraggingCue ? 1.85 : 1.5;
+        ctx.setLineDash([4.5, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
 
@@ -888,7 +941,7 @@ export function PoolCanvasTable({
           const fy = pointerRef.current.fingerTableY;
           ctx.beginPath();
           ctx.moveTo(fx, fy);
-          ctx.lineTo(b.x, b.y);
+          ctx.lineTo(bx, by);
           ctx.strokeStyle = 'rgba(245, 242, 234, 0.45)';
           ctx.lineWidth = 1.2;
           ctx.setLineDash([3, 4]);
@@ -1082,15 +1135,19 @@ export function PoolCanvasTable({
 
     let lastFrameSig = '';
 
-    const renderFrame = () => {
+    const renderFrame = (nowMs: number) => {
       const state = renderStateRef.current;
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       const cssW = layoutRef.current.cssW;
       const cssH = layoutRef.current.cssH;
+      const alpha = Math.max(0, Math.min(1, state.renderAlpha));
 
       const hasActiveEffects =
         state.contactChalkPuff.length > 0 ||
         state.cameraPunch.active ||
+        state.needsCallPocket ||
+        state.calledPocketId !== null ||
+        alpha < 0.999 ||
         Math.abs(state.cueVisualPower - state.power) > 0.002;
 
       let ballHash = 0;
@@ -1106,9 +1163,10 @@ export function PoolCanvasTable({
           (b.pocketing ? 19 : 0) +
           Math.round((b.pocketDropZ ?? b.sinkProgress ?? 0) * 60) * 23;
       }
-      const sig = `${cssW}x${cssH}@${dpr}|${state.tableSkin}|${state.isPortrait ? 1 : 0}|${state.isFullscreen ? 1 : 0}|${state.guideEnabled ? 1 : 0}|${state.showCue ? 1 : 0}|${state.aimAngle.toFixed(4)}|${state.cueVisualPower.toFixed(3)}|${state.cueEnglishOffsetY.toFixed(1)}|${state.cueStrikeOffset.toFixed(1)}|${state.cueOpacity.toFixed(2)}|${ballHash}`;
+      const isPlacingCue = pointerRef.current.active && pointerRef.current.mode === 'place';
+      const sig = `${cssW}x${cssH}@${dpr}|${state.tableSkin}|${state.isPortrait ? 1 : 0}|${state.isFullscreen ? 1 : 0}|${state.guideEnabled ? 1 : 0}|${state.showCue ? 1 : 0}|${state.ballInHand ? 1 : 0}|${state.ballInHandBehindHeadString ? 1 : 0}|${state.canInteract ? 1 : 0}|${isPlacingCue ? 1 : 0}|${state.aimAngle.toFixed(4)}|${state.cueVisualPower.toFixed(3)}|${state.cueEnglishOffsetY.toFixed(1)}|${state.cueStrikeOffset.toFixed(1)}|${state.cueOpacity.toFixed(2)}|${ballHash}`;
 
-      if (!state.ballInHand && !hasActiveEffects && sig === lastFrameSig) {
+      if (!isPlacingCue && !hasActiveEffects && sig === lastFrameSig) {
         rafId = requestAnimationFrame(renderFrame);
         return;
       }
@@ -1169,10 +1227,32 @@ export function PoolCanvasTable({
         STATIC_H,
       );
 
+      // 1.5 Subtle Pre-Break Kitchen Zone Accent behind Head String (restrained boutique ivory wash)
+      if (state.ballInHand && state.ballInHandBehindHeadString && state.canInteract) {
+        const isPlacing = pointerRef.current.active && pointerRef.current.mode === 'place';
+        ctx.save();
+        ctx.fillStyle = isPlacing
+          ? 'rgba(250, 247, 242, 0.085)'
+          : 'rgba(250, 247, 242, 0.038)';
+        ctx.fillRect(0, 0, POOL_HEAD_STRING_X, POOL_TABLE_H);
+
+        ctx.beginPath();
+        ctx.moveTo(POOL_HEAD_STRING_X, 4);
+        ctx.lineTo(POOL_HEAD_STRING_X, POOL_TABLE_H - 4);
+        ctx.strokeStyle = isPlacing
+          ? 'rgba(255, 246, 214, 0.56)'
+          : 'rgba(245, 242, 234, 0.30)';
+        ctx.lineWidth = isPlacing ? 1.5 : 1.1;
+        ctx.setLineDash([6, 6]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
+
       // 2. Dropping balls rendered BEHIND the overhanging hardwood rails, brass plates, leather hoods, & rubber jaws
       for (let i = 0; i < state.balls.length; i += 1) {
         if (state.balls[i].pocketing) {
-          drawBall(state.balls[i], state.isPortrait, state.tableSkin);
+          drawBall(state.balls[i], state.isPortrait, state.tableSkin, alpha);
         }
       }
 
@@ -1184,6 +1264,46 @@ export function PoolCanvasTable({
         STATIC_W,
         STATIC_H,
       );
+
+      // 3.5 Refined Call 8-Ball Pocket Target Rings (subtle brushed-gold ring — ZERO cartoon arrows or neon)
+      if (state.needsCallPocket || state.calledPocketId !== null) {
+        const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.0042);
+        ctx.save();
+        for (let pIdx = 0; pIdx < POOL_POCKETS.length; pIdx += 1) {
+          const pocket = POOL_POCKETS[pIdx];
+          const isCalled = state.calledPocketId === pocket.index;
+          if (!isCalled && !(state.needsCallPocket && state.canInteract)) {
+            continue;
+          }
+
+          if (isCalled) {
+            // Subtle pulsing brushed-gold tournament ring over the nominated pocket
+            const outerR = pocket.radius + 3.5 + pulse * 2.4;
+            ctx.beginPath();
+            ctx.arc(pocket.x, pocket.y, outerR, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(232, 185, 49, ${0.42 + pulse * 0.34})`;
+            ctx.lineWidth = 2.1;
+            ctx.stroke();
+
+            ctx.beginPath();
+            ctx.arc(pocket.x, pocket.y, pocket.radius + 0.8, 0, Math.PI * 2);
+            ctx.strokeStyle = 'rgba(255, 245, 206, 0.88)';
+            ctx.lineWidth = 1.4;
+            ctx.stroke();
+          } else {
+            // Understated tappable pocket ring cue while awaiting selection
+            const ringR = pocket.radius + 2.2 + pulse * 1.4;
+            ctx.beginPath();
+            ctx.arc(pocket.x, pocket.y, ringR, 0, Math.PI * 2);
+            ctx.strokeStyle = `rgba(244, 224, 158, ${0.32 + pulse * 0.24})`;
+            ctx.lineWidth = 1.35;
+            ctx.setLineDash([4, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+          }
+        }
+        ctx.restore();
+      }
 
       // 4. Clean Precision Aiming Guide (restrained translucent ivory — zero neon glow halos)
       const cueBall = state.balls.find((b) => b.id === 0);
@@ -1295,7 +1415,7 @@ export function PoolCanvasTable({
       // 5. Active felt balls rendered cleanly on top of the playing surface
       for (let i = 0; i < state.balls.length; i += 1) {
         if (!state.balls[i].pocketed && !state.balls[i].pocketing) {
-          drawBall(state.balls[i], state.isPortrait, state.tableSkin);
+          drawBall(state.balls[i], state.isPortrait, state.tableSkin, alpha);
         }
       }
 
@@ -1353,6 +1473,25 @@ export function PoolCanvasTable({
     if (!cueBall || cueBall.pocketed || cueBall.pocketing) return;
 
     const rawPt = clientToTableCoords(e.clientX, e.clientY, false);
+
+    // Call 8-Ball Pocket: direct tap on any of the 6 pockets selects & highlights it cleanly
+    if (state.needsCallPocket && onCallPocket) {
+      let bestPocketIdx = -1;
+      let bestPocketDist = Infinity;
+      for (let i = 0; i < POOL_POCKETS.length; i += 1) {
+        const pocket = POOL_POCKETS[i];
+        const d = Math.hypot(rawPt.x - pocket.x, rawPt.y - pocket.y);
+        if (d <= pocket.radius + 28 && d < bestPocketDist) {
+          bestPocketDist = d;
+          bestPocketIdx = pocket.index;
+        }
+      }
+      if (bestPocketIdx >= 0) {
+        onCallPocket(bestPocketIdx);
+        return;
+      }
+    }
+
     const distToCue = Math.hypot(rawPt.x - cueBall.x, rawPt.y - cueBall.y);
 
     e.currentTarget.setPointerCapture(e.pointerId);
