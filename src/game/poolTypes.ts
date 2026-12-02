@@ -47,6 +47,10 @@ export interface PoolBall {
   /** Preserved horizontal momentum inside the pocket well (px/s) */
   pocketVelX?: number;
   pocketVelY?: number;
+  /** True once the falling ball has slammed the curved back leather pocket wall */
+  pocketHitBackWall?: boolean;
+  /** Short countdown (s) set when grazing a pocket jaw knuckle right before entry */
+  jawGrazeTimer?: number;
 }
 
 /** Compact resting ball snapshot persisted in Firestore (NEVER streamed at 60fps). */

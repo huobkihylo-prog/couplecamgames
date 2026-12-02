@@ -1,11 +1,20 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  POOL_BACK_WALL_RESTITUTION,
+  POOL_BALL_DIAMETER,
   POOL_BALL_RADIUS,
+  POOL_CORNER_MOUTH_OPENING,
+  POOL_CUSHION_RESTITUTION,
+  POOL_CUSHION_VISUALS,
   POOL_FOOT_SPOT_Y,
   POOL_HEAD_STRING_X,
+  POOL_JAW_POSTS,
+  POOL_JAW_RADIUS,
+  POOL_JAW_RESTITUTION,
   POOL_POCKETS,
   POOL_POCKET_FACINGS,
+  POOL_SIDE_MOUTH_OPENING,
   POOL_TABLE_H,
   POOL_TABLE_W,
   canvasToTablePoint,
@@ -44,6 +53,9 @@ import {
   stepContactChalkPuff,
 } from './poolCueStrike';
 import {
+  POOL_AUDIO_COMPRESSOR_ATTACK_S,
+  POOL_AUDIO_COMPRESSOR_RELEASE_S,
+  POOL_AUDIO_COMPRESSOR_THRESHOLD_DB,
   POOL_AUDIO_MAX_GAIN,
   POOL_AUDIO_MAX_PAN,
   POOL_AUDIO_PAIR_THROTTLE_MS,
@@ -51,12 +63,16 @@ import {
   makeBallPairKey,
   organicVariance,
   playBallClack,
+  playBallHit,
   playCueStrike,
   playCushionBounce,
+  playCushionHit,
+  playPocketBackWallThud,
   playPocketDrop,
   playPocketJawKnock,
   playPoolFoulCue,
   playPoolWinChime,
+  resetPoolAudioBusForTests,
   resetPoolAudioThrottles,
   shouldTriggerThrottledEvent,
 } from '../utils/poolAudio';
@@ -68,7 +84,8 @@ import {
   safeLockLandscape,
   safeRequestDocumentFullscreen,
   safeUnlockOrientation,
-} from './poolFullscreen';
+  shouldLockLandscapeForGame,
+} from './gameFullscreen';
 import { TRANSLATIONS } from '../i18n/i18n';
 
 test('createLegalRackBalls produces 16 balls with 8-ball at center of row 3 and opposite groups in back corners', () => {
@@ -357,13 +374,39 @@ test('3D quaternion rolling preserves unit length and tumbles sphere around perp
   );
 });
 
-test('pocket entry triggers real gravity free-fall drop (pocketDropZ) with zero magnetic suction outside slate shelf', () => {
+test('pocket calibration: exact 2.15x/2.25x openings, zero-protrusion tangent jaws, angled side-pocket drop, real hangers, and 220-320ms ballistic drop with back-wall thud', () => {
   assert.equal(POOL_POCKET_FACINGS.length, 12, 'Must define all 12 angled tournament pocket facing segments');
+  assert.equal(POOL_CUSHION_VISUALS.length, 6, 'Must export all 6 single-source-of-truth cushion rail polygons');
+  assert.equal(POOL_CUSHION_RESTITUTION, 0.78);
+  assert.equal(POOL_JAW_RESTITUTION, 0.72);
+  assert.equal(POOL_BACK_WALL_RESTITUTION, 0.18);
 
-  // Zero magnetic suction check: a ball sitting at rest just outside the slate lip MUST NOT be pulled into the pocket
+  // 1. Verify exact calibrated pocket mouth openings (~2.15xD corner, ~2.25xD side)
+  const cornerRatio = POOL_CORNER_MOUTH_OPENING / POOL_BALL_DIAMETER;
+  const sideRatio = POOL_SIDE_MOUTH_OPENING / POOL_BALL_DIAMETER;
+  assert.ok(cornerRatio >= 2.12 && cornerRatio <= 2.2, `Corner mouth should be ~2.15xD, got ${cornerRatio.toFixed(3)}xD`);
+  assert.ok(sideRatio >= 2.22 && sideRatio <= 2.3, `Side mouth should be ~2.25xD, got ${sideRatio.toFixed(3)}xD`);
+
+  // 2. Verify every rounded jaw knuckle is strictly tangent to the rail line (ZERO protrusion into felt!)
+  for (const jaw of POOL_JAW_POSTS) {
+    assert.ok(Math.abs(jaw.r - POOL_JAW_RADIUS) < 1e-6);
+    const protrudesIntoFelt =
+      jaw.x - jaw.r > -1e-4 &&
+      jaw.x + jaw.r < POOL_TABLE_W + 1e-4 &&
+      jaw.y - jaw.r > -1e-4 &&
+      jaw.y + jaw.r < POOL_TABLE_H + 1e-4;
+    assert.equal(protrudesIntoFelt, false, `Jaw at (${jaw.x}, ${jaw.y}) must never protrude into felt`);
+  }
+
+  // 3. Zero magnetic suction check: a ball sitting at rest just outside the slate lip MUST NOT be pulled in
   const topLeftPocket = POOL_POCKETS[0];
   const restingEdgeBall = hydratePoolBalls([
-    { id: 2, x: topLeftPocket.x + topLeftPocket.lipRadius + 6, y: topLeftPocket.y + topLeftPocket.lipRadius + 6, pocketed: false },
+    {
+      id: 2,
+      x: topLeftPocket.x + topLeftPocket.lipRadius / Math.SQRT2 + 2.5,
+      y: topLeftPocket.y + topLeftPocket.lipRadius / Math.SQRT2 + 2.5,
+      pocketed: false,
+    },
   ]);
   const startX = restingEdgeBall[0].x;
   const startY = restingEdgeBall[0].y;
@@ -374,15 +417,39 @@ test('pocket entry triggers real gravity free-fall drop (pocketDropZ) with zero 
   assert.equal(restingEdgeBall[0].pocketed, false);
   assert.ok(Math.hypot(restingEdgeBall[0].x - startX, restingEdgeBall[0].y - startY) < 0.01);
 
-  // Real physical free-fall drop when rolling cleanly over the curved slate edge
+  // 4. Ball rolling parallel along the top rail past the side pocket MUST stay on the felt (never falsely sucked in)
+  const parallelBall = hydratePoolBalls([{ id: 6, x: POOL_TABLE_W / 2 - 90, y: POOL_BALL_RADIUS + 0.5, pocketed: false }]);
+  parallelBall[0].vx = 360;
+  parallelBall[0].vy = 0;
+  for (let i = 0; i < 40; i += 1) {
+    stepPoolSimulation(parallelBall, 1 / 60);
+  }
+  assert.equal(parallelBall[0].pocketed, false, 'Parallel rail roll must pass side pocket cleanly');
+  assert.ok(parallelBall[0].x > POOL_TABLE_W / 2 + 50);
+
+  // 5. Angled cross-table shot into middle (side) pocket drops cleanly instead of rattling out
+  const sidePocket = POOL_POCKETS[1];
+  const crossShotBalls = hydratePoolBalls([{ id: 7, x: sidePocket.x - 150, y: 175, pocketed: false }]);
+  const aimDx = sidePocket.x - crossShotBalls[0].x;
+  const aimDy = -2 - crossShotBalls[0].y;
+  const aimLen = Math.hypot(aimDx, aimDy);
+  crossShotBalls[0].vx = (aimDx / aimLen) * 580;
+  crossShotBalls[0].vy = (aimDy / aimLen) * 580;
+  for (let i = 0; i < 90; i += 1) {
+    stepPoolSimulation(crossShotBalls, 1 / 60);
+  }
+  assert.equal(crossShotBalls[0].pocketed, true, 'Angled cross-table shot into side pocket should drop cleanly');
+
+  // 6. Fast corner shot triggers 220-320ms ballistic drop + physical back-wall leather impact + heavy damping
   const pocket = POOL_POCKETS[2]; // top-right corner
-  const balls = hydratePoolBalls([{ id: 3, x: pocket.x - 42, y: pocket.y + 38, pocketed: false }]);
-  balls[0].vx = 320;
-  balls[0].vy = -270;
+  const balls = hydratePoolBalls([{ id: 3, x: pocket.x - 62, y: pocket.y + 62, pocketed: false }]);
+  balls[0].vx = 540;
+  balls[0].vy = -540;
   balls[0].wy = balls[0].vx / POOL_BALL_RADIUS;
   balls[0].wx = -balls[0].vy / POOL_BALL_RADIUS;
 
   let sawPocketingMidFrame = false;
+  let sawBackWallEvent = false;
   let pocketFrame = -1;
   let completeFrame = -1;
 
@@ -391,6 +458,7 @@ test('pocket entry triggers real gravity free-fall drop (pocketDropZ) with zero 
     stepPoolSimulation(balls, 1 / 60, undefined, frameEvents);
     for (const ev of frameEvents) {
       if (ev.type === 'pocket' && pocketFrame < 0) pocketFrame = frame;
+      if (ev.type === 'pocket_backwall') sawBackWallEvent = true;
       if (ev.type === 'pocket_complete' && completeFrame < 0) completeFrame = frame;
     }
     const dropZ = balls[0].pocketDropZ ?? 0;
@@ -402,20 +470,22 @@ test('pocket entry triggers real gravity free-fall drop (pocketDropZ) with zero 
 
   assert.ok(pocketFrame > 0, 'Ball should enter pocket lip');
   assert.ok(sawPocketingMidFrame, 'Ball should accelerate downward through pocketDropZ');
-  assert.ok(completeFrame > pocketFrame, 'pocket_complete should fire after real vertical gravity drop');
+  assert.equal(sawBackWallEvent, true, 'Fast shot should slam curved back leather pocket wall and emit pocket_backwall');
+  assert.ok(completeFrame > pocketFrame, 'pocket_complete should fire after rapid ballistic drop');
   const dropMs = ((completeFrame - pocketFrame) / 60) * 1000;
-  assert.ok(dropMs >= 240 && dropMs <= 500, `Gravity drop duration should be ~260-460ms, got ${dropMs.toFixed(0)}ms`);
+  assert.ok(dropMs >= 210 && dropMs <= 325, `Ballistic drop duration should be ~220-320ms, got ${dropMs.toFixed(0)}ms`);
   assert.equal(balls[0].pocketed, true);
   assert.equal(balls[0].pocketing, false);
   assert.equal(balls[0].pocketDropZ, 1);
 });
 
-test('off-center angled shot into tight side pocket triggers authentic jaw / facing rattle event', () => {
+test('off-center angled shot into side pocket knuckle triggers authentic jaw / facing rattle event', () => {
   const sidePocket = POOL_POCKETS[1]; // top-center side pocket
+  // Aim directly into the left rounded knuckle & 106° facing of top side pocket (x = 460 - 36.45 = 423.55)
   const balls = hydratePoolBalls([
     { id: 5, x: sidePocket.x - 42, y: 80, pocketed: false },
   ]);
-  balls[0].vx = 140;
+  balls[0].vx = 110;
   balls[0].vy = -640;
 
   let jawCount = 0;
@@ -426,7 +496,7 @@ test('off-center angled shot into tight side pocket triggers authentic jaw / fac
       if (ev.type === 'jaw') jawCount += 1;
     }
   }
-  assert.ok(jawCount >= 1, `Expected jaw/facing rattle bounce on angled side pocket, got ${jawCount}`);
+  assert.ok(jawCount >= 1, `Expected jaw/facing rattle bounce on off-center side pocket knuckle, got ${jawCount}`);
 });
 
 test('portrait vertical projection maps Head-String to BOTTOM, Rack to TOP, and round-trips touch input exactly', () => {
@@ -652,33 +722,42 @@ test('pro cue strike computes quadratic 55-75ms snap, spin-biased 10-26px follow
   assert.equal(punchDone.y, 0);
 });
 
-test('poolAudio maps Landscape & Portrait stereo pan to [-0.75, +0.75], throttles pairs >= 18ms, caps master gain <= 0.28, and synthesizes all 6 pro sounds safely', () => {
-  // Stereo pan mapping: Landscape uses table X, Portrait uses table Y
-  assert.ok(Math.abs(computePoolStereoPan(0, 230, false) - -POOL_AUDIO_MAX_PAN) < 1e-6);
+test('poolAudio: ultra-dry oscillator-free ball clacks, -12dB/2ms/60ms compressor, <=0.30 master gain, ±0.65 stereo pan, >=14ms throttle, ±4% variance', () => {
+  // Stereo pan mapping: Landscape uses table X, Portrait uses table Y, strictly clamped to [-0.65, +0.65]
+  assert.equal(POOL_AUDIO_MAX_PAN, 0.65);
+  assert.ok(Math.abs(computePoolStereoPan(0, 230, false) - -0.65) < 1e-6);
   assert.ok(Math.abs(computePoolStereoPan(POOL_TABLE_W / 2, 230, false)) < 1e-6);
-  assert.ok(Math.abs(computePoolStereoPan(POOL_TABLE_W, 230, false) - POOL_AUDIO_MAX_PAN) < 1e-6);
+  assert.ok(Math.abs(computePoolStereoPan(POOL_TABLE_W, 230, false) - 0.65) < 1e-6);
 
-  assert.ok(Math.abs(computePoolStereoPan(460, 0, true) - -POOL_AUDIO_MAX_PAN) < 1e-6);
+  assert.ok(Math.abs(computePoolStereoPan(460, 0, true) - -0.65) < 1e-6);
   assert.ok(Math.abs(computePoolStereoPan(460, POOL_TABLE_H / 2, true)) < 1e-6);
-  assert.ok(Math.abs(computePoolStereoPan(460, POOL_TABLE_H, true) - POOL_AUDIO_MAX_PAN) < 1e-6);
+  assert.ok(Math.abs(computePoolStereoPan(460, POOL_TABLE_H, true) - 0.65) < 1e-6);
 
-  // Organic ±5% variance
-  assert.ok(Math.abs(organicVariance(() => 0) - 0.95) < 1e-6);
-  assert.ok(Math.abs(organicVariance(() => 1) - 1.05) < 1e-6);
+  // Organic ±4% variance
+  assert.ok(Math.abs(organicVariance(() => 0) - 0.96) < 1e-6);
+  assert.ok(Math.abs(organicVariance(() => 1) - 1.04) < 1e-6);
 
-  // Unordered ball pair throttle (>= 18ms)
+  // Unordered ball pair throttle (>= 14ms)
+  assert.equal(POOL_AUDIO_PAIR_THROTTLE_MS, 14);
   assert.equal(makeBallPairKey(5, 2), '2:5');
   const throttleMap = new Map<string | number, number>();
   assert.equal(shouldTriggerThrottledEvent(throttleMap, '2:5', 100, POOL_AUDIO_PAIR_THROTTLE_MS), true);
   assert.equal(shouldTriggerThrottledEvent(throttleMap, '2:5', 110, POOL_AUDIO_PAIR_THROTTLE_MS), false);
-  assert.equal(shouldTriggerThrottledEvent(throttleMap, '2:5', 119, POOL_AUDIO_PAIR_THROTTLE_MS), true);
+  assert.equal(shouldTriggerThrottledEvent(throttleMap, '2:5', 115, POOL_AUDIO_PAIR_THROTTLE_MS), true);
 
-  // Master gain cap strictly <= 0.28
-  assert.ok(POOL_AUDIO_MAX_GAIN <= 0.28);
+  // Master gain cap strictly <= 0.30 & compressor settings
+  assert.ok(POOL_AUDIO_MAX_GAIN <= 0.3);
+  assert.equal(POOL_AUDIO_COMPRESSOR_THRESHOLD_DB, -12);
+  assert.equal(POOL_AUDIO_COMPRESSOR_ATTACK_S, 0.002);
+  assert.equal(POOL_AUDIO_COMPRESSOR_RELEASE_S, 0.06);
 
-  // Mock Web Audio API to confirm DynamicsCompressorNode, StereoPannerNode, and all 6 sounds execute cleanly
-  let createdCompressor = false;
+  // Mock Web Audio API to confirm DynamicsCompressorNode params, zero oscillators on playBallHit, and all sounds
+  let compressorThreshold = 0;
+  let compressorAttack = 0;
+  let compressorRelease = 0;
   let createdPannerCount = 0;
+  let oscillatorCount = 0;
+  let bufferSourceCount = 0;
   let masterGainValue = 1;
 
   const makeParam = (onSet?: (v: number) => void) => ({
@@ -696,13 +775,18 @@ test('poolAudio maps Landscape & Portrait stereo pan to [-0.75, +0.75], throttle
       return Promise.resolve();
     }
     createDynamicsCompressor() {
-      createdCompressor = true;
       return {
-        threshold: makeParam(),
+        threshold: makeParam((v) => {
+          compressorThreshold = v;
+        }),
         knee: makeParam(),
         ratio: makeParam(),
-        attack: makeParam(),
-        release: makeParam(),
+        attack: makeParam((v) => {
+          compressorAttack = v;
+        }),
+        release: makeParam((v) => {
+          compressorRelease = v;
+        }),
         connect: () => {},
       };
     }
@@ -730,6 +814,7 @@ test('poolAudio maps Landscape & Portrait stereo pan to [-0.75, +0.75], throttle
       };
     }
     createOscillator() {
+      oscillatorCount += 1;
       return {
         type: 'sine',
         frequency: makeParam(),
@@ -743,6 +828,7 @@ test('poolAudio maps Landscape & Portrait stereo pan to [-0.75, +0.75], throttle
       return { getChannelData: () => data };
     }
     createBufferSource() {
+      bufferSourceCount += 1;
       return {
         buffer: null,
         connect: () => {},
@@ -755,23 +841,36 @@ test('poolAudio maps Landscape & Portrait stereo pan to [-0.75, +0.75], throttle
   const prevWindow = (globalThis as unknown as { window?: unknown }).window;
   (globalThis as unknown as { window: unknown }).window = { AudioContext: MockAudioContext };
   try {
+    resetPoolAudioBusForTests();
     resetPoolAudioThrottles();
+
+    // Verify playBallHit / playBallClack uses PURE noise transient + bandpass bursts (ZERO oscillators!)
+    oscillatorCount = 0;
+    bufferSourceCount = 0;
+    assert.equal(playBallHit(620, 0.35, false, 0, 1, 1000), true);
+    assert.equal(oscillatorCount, 0, 'Phenolic ball-to-ball clack MUST NOT use any melodic sine/triangle oscillator');
+    assert.equal(bufferSourceCount, 3, 'Ball clack should fire 3ms high-pass transient + 2 inharmonic bandpass bursts');
+    assert.equal(playBallClack(620, 0.35, false, 1, 0, 1008), false); // throttled < 14ms
+    assert.equal(playBallClack(620, 0.35, false, 1, 0, 1016), true); // allowed >= 14ms
+
     playCueStrike(0.95, 0.4, -0.4, false);
-    assert.equal(playBallClack(620, 0.35, false, 0, 1, 1000), true);
-    assert.equal(playBallClack(620, 0.35, false, 1, 0, 1005), false); // throttled < 18ms
-    assert.equal(playBallClack(620, 0.35, false, 1, 0, 1025), true); // allowed >= 18ms
-    assert.equal(playCushionBounce(420, -0.6, false, 2, 1000), true);
+    assert.equal(playCushionHit(420, -0.6, false, 2, 1000), true);
+    assert.equal(playCushionBounce(420, -0.6, false, 2, 1005), false); // throttled
     assert.equal(playPocketJawKnock(310, 0.65, false, 3, 1000), true);
-    playPocketDrop(360, 0.7, false, true);
+    assert.equal(playPocketBackWallThud(440, 0.65, false, 3, 1000), true);
+    playPocketDrop(360, 0.65, false, false);
     playPoolWinChime(false);
     playPoolFoulCue(false);
 
     // Muted calls stay strictly silent
-    assert.equal(playBallClack(800, 0, true, 4, 5, 2000), false);
-    assert.equal(createdCompressor, true, 'Must route pool audio through DynamicsCompressorNode');
-    assert.ok(masterGainValue <= 0.28, `Master gain must stay <= 0.28, got ${masterGainValue}`);
-    assert.ok(createdPannerCount >= 6, 'Spatialized cues must use StereoPannerNode');
+    assert.equal(playBallHit(800, 0, true, 4, 5, 2000), false);
+    assert.equal(compressorThreshold, -12);
+    assert.equal(compressorAttack, 0.002);
+    assert.equal(compressorRelease, 0.06);
+    assert.ok(masterGainValue <= 0.3, `Master gain must stay <= 0.30, got ${masterGainValue}`);
+    assert.ok(createdPannerCount >= 7, 'Spatialized cues must use StereoPannerNode');
   } finally {
+    resetPoolAudioBusForTests();
     if (prevWindow === undefined) {
       delete (globalThis as unknown as { window?: unknown }).window;
     } else {
@@ -806,15 +905,17 @@ test('poolFullscreen targets documentElement, auto-locks landscape on mobile, fa
   assert.equal(requestedOnRoot, true);
   assert.equal(isNativeFullscreenActive(nativeDoc), true);
 
-  // Mobile touch viewport detection & safe landscape orientation lock/unlock
-  assert.equal(
-    isMobileTouchViewport({ innerWidth: 390, innerHeight: 844, navigator: { maxTouchPoints: 5 } }),
-    true,
-  );
-  assert.equal(
-    isMobileTouchViewport({ innerWidth: 1440, innerHeight: 900, navigator: { maxTouchPoints: 0 } }),
-    false,
-  );
+  // Mobile touch viewport detection & orientation intelligence:
+  // Pool (lockLandscape=true) auto-locks on mobile touch;
+  // Parcheesi / Monopoly / MIRAGE (lockLandscape=false) keep current orientation!
+  const mobileTouchWin = { innerWidth: 390, innerHeight: 844, navigator: { maxTouchPoints: 5 } };
+  const desktopWin = { innerWidth: 1440, innerHeight: 900, navigator: { maxTouchPoints: 0 } };
+  assert.equal(isMobileTouchViewport(mobileTouchWin), true);
+  assert.equal(isMobileTouchViewport(desktopWin), false);
+  assert.equal(shouldLockLandscapeForGame(true, mobileTouchWin), true);
+  assert.equal(shouldLockLandscapeForGame(true, desktopWin), false);
+  assert.equal(shouldLockLandscapeForGame(false, mobileTouchWin), false);
+  assert.equal(shouldLockLandscapeForGame(false, desktopWin), false);
 
   let lockedTo = '';
   let unlocked = false;

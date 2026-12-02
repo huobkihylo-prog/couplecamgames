@@ -54,9 +54,10 @@ import type {
 } from '../../game/poolTypes';
 import {
   computePoolStereoPan,
-  playBallClack,
+  playBallHit,
   playCueStrike,
-  playCushionBounce,
+  playCushionHit,
+  playPocketBackWallThud,
   playPocketDrop,
   playPocketJawKnock,
   playPoolFoulCue,
@@ -678,18 +679,21 @@ export function PoolGameView({
         for (const ev of frameEvents) {
           if (ev.type === 'ball') {
             const pan = computePoolStereoPan(ev.x, ev.y, rs.isPortrait);
-            playBallClack(ev.speed, pan, sfxMutedRef.current, ev.ballA, ev.ballB, now);
+            playBallHit(ev.speed, pan, sfxMutedRef.current, ev.ballA, ev.ballB, now);
           } else if (ev.type === 'cushion') {
             const pan = computePoolStereoPan(ev.x, ev.y, rs.isPortrait);
-            playCushionBounce(ev.speed, pan, sfxMutedRef.current, ev.ballId, now);
+            playCushionHit(ev.speed, pan, sfxMutedRef.current, ev.ballId, now);
           } else if (ev.type === 'jaw') {
             const pan = computePoolStereoPan(ev.x, ev.y, rs.isPortrait);
             playPocketJawKnock(ev.speed, pan, sfxMutedRef.current, ev.ballId, now);
           } else if (ev.type === 'pocket') {
             const pan = computePoolStereoPan(ev.x, ev.y, rs.isPortrait);
-            playPocketDrop(ev.speed, pan, sfxMutedRef.current, true);
+            playPocketDrop(ev.speed, pan, sfxMutedRef.current, ev.grazedJaw);
+          } else if (ev.type === 'pocket_backwall') {
+            const pan = computePoolStereoPan(ev.x, ev.y, rs.isPortrait);
+            playPocketBackWallThud(ev.speed, pan, sfxMutedRef.current, ev.ballId, now);
           } else if (ev.type === 'pocket_complete') {
-            // ONLY after the ball finishes dropping into the dark pocket (~320-480ms),
+            // ONLY after the ball finishes dropping into the dark pocket (~220-320ms),
             // smoothly reveal it in the return rail & pop highlight in the top ball tray!
             if (ev.ballId !== 0) {
               setLivePocketedIds((prev) =>

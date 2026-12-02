@@ -23,6 +23,7 @@ import { SplashScreen } from './components/SplashScreen';
 import { LanguageProvider, useI18n } from './i18n/LanguageContext';
 import { getMirageQuickBluffChips } from './i18n/i18n';
 import { RoomProvider, useRoom } from './context/RoomContext';
+import { useGameFullscreen } from './hooks/useGameFullscreen';
 
 export default function App() {
   return (
@@ -156,6 +157,19 @@ function TitritGamesApp() {
           : activeGame === 'pool'
             ? 'pool'
             : 'room-menu';
+
+  const isBoardGameScreen =
+    screen === 'parcheesi' || screen === 'monopoly' || screen === 'mirage';
+
+  const { isFullscreen: isBoardFullscreen, toggleFullscreen: toggleBoardFullscreen } =
+    useGameFullscreen({
+      lockLandscape: false,
+      active: isBoardGameScreen,
+    });
+
+  const handleToggleBoardFullscreen = useCallback(() => {
+    void toggleBoardFullscreen();
+  }, [toggleBoardFullscreen]);
 
   useEffect(() => {
     setRulesOpen(false);
@@ -376,7 +390,7 @@ function TitritGamesApp() {
         </motion.div>
       ) : (
         <div className="h-[100dvh] overflow-hidden flex flex-col bg-[#FAF7F2] text-[#1F242D]">
-          {screen !== 'pool' && (
+          {screen !== 'pool' && !isBoardFullscreen && (
             <SessionToolbar
               screen={screen}
               connectionMode={connectionMode}
@@ -396,6 +410,8 @@ function TitritGamesApp() {
               onReturnToRoomMenu={handleReturnToRoomMenu}
               onRequestLeaveRoom={() => setLeaveModalOpen(true)}
               onNotify={pushToast}
+              isFullscreen={isBoardFullscreen}
+              onToggleFullscreen={isBoardGameScreen ? handleToggleBoardFullscreen : undefined}
             />
           )}
 
@@ -474,8 +490,8 @@ function TitritGamesApp() {
             >
               <motion.div
                 key="parcheesi-screen"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
               >
@@ -493,17 +509,24 @@ function TitritGamesApp() {
                   micMuted={micMuted}
                   hasLocalMic={hasLocalMic}
                   localAudioLevel={localAudioLevel}
+                  voiceStatus={voiceStatus}
                   partnerMicMuted={partnerMicMuted}
                   localSpeaking={localSpeaking}
                   remoteSpeaking={remoteSpeaking}
                   remoteSpeakingBySeat={remoteSpeakingBySeat}
                   onToggleMic={toggleMic}
+                  onRetryVoiceCall={retryVoiceCall}
                   rulesOpen={rulesOpen}
+                  onOpenRules={() => setRulesOpen(true)}
                   onCloseRules={() => setRulesOpen(false)}
                   onRecordVictory={recordParchisiVictory}
                   onSendPeerMessage={sendData}
                   registerPeerHandler={registerPeerHandler}
+                  isHostOrAi={isHost || isAIMode}
                   onReturnToRoomMenu={handleReturnToRoomMenu}
+                  onRequestLeaveRoom={() => setLeaveModalOpen(true)}
+                  isFullscreen={isBoardFullscreen}
+                  onToggleFullscreen={handleToggleBoardFullscreen}
                   onThrowReaction={(item, targetSeat) => {
                     void sendRoomReaction('throw', item, targetSeat);
                   }}
@@ -513,7 +536,7 @@ function TitritGamesApp() {
                 {floatingReactions.length > 0 && (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center overflow-hidden"
+                    className="pointer-events-none fixed inset-x-0 bottom-20 z-[45] flex justify-center overflow-hidden"
                   >
                     <div className="relative w-72 h-36">
                       {floatingReactions.map((r) => (
@@ -546,8 +569,8 @@ function TitritGamesApp() {
             >
               <motion.div
                 key="monopoly-screen"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
               >
@@ -565,12 +588,24 @@ function TitritGamesApp() {
                   onRecordVictory={recordMonopolyVictory}
                   onSendPeerMessage={sendData}
                   registerPeerHandler={registerPeerHandler}
+                  isHostOrAi={isHost || isAIMode}
                   onReturnToRoomMenu={handleReturnToRoomMenu}
+                  onRequestLeaveRoom={() => setLeaveModalOpen(true)}
+                  micMuted={micMuted}
+                  hasLocalMic={hasLocalMic}
+                  localAudioLevel={localAudioLevel}
+                  voiceStatus={voiceStatus}
+                  onToggleMic={toggleMic}
+                  onRetryVoiceCall={retryVoiceCall}
                   rulesOpen={rulesOpen}
+                  onOpenRules={() => setRulesOpen(true)}
                   onCloseRules={() => setRulesOpen(false)}
                   tradeOpen={tradeOpen}
+                  onOpenTrade={() => setTradeOpen(true)}
                   onCloseTrade={() => setTradeOpen(false)}
                   onCanOpenTradeChange={setMonopolyCanOpenTrade}
+                  isFullscreen={isBoardFullscreen}
+                  onToggleFullscreen={handleToggleBoardFullscreen}
                   onThrowReaction={(item, targetSeat) => {
                     void sendRoomReaction('throw', item, targetSeat);
                   }}
@@ -580,7 +615,7 @@ function TitritGamesApp() {
                 {floatingReactions.length > 0 && (
                   <div
                     aria-hidden="true"
-                    className="pointer-events-none fixed inset-x-0 bottom-20 z-40 flex justify-center overflow-hidden"
+                    className="pointer-events-none fixed inset-x-0 bottom-20 z-[45] flex justify-center overflow-hidden"
                   >
                     <div className="relative w-72 h-36">
                       {floatingReactions.map((r) => (
@@ -613,19 +648,27 @@ function TitritGamesApp() {
             >
               <motion.div
                 key="mirage-screen"
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
               >
                 <MirageGameView
                   connectionMode={connectionMode}
                   isHost={isHost}
+                  isHostOrAi={isHost || isAIMode}
                   localSeat={localSeat}
                   roomPlayers={roomPlayers}
                   roomMirageState={roomMirageState}
                   sfxMuted={sfxMuted}
                   rulesOpen={rulesOpen}
+                  onOpenRules={() => setRulesOpen(true)}
+                  micMuted={micMuted}
+                  hasLocalMic={hasLocalMic}
+                  localAudioLevel={localAudioLevel}
+                  voiceStatus={voiceStatus}
+                  onToggleMic={toggleMic}
+                  onRetryVoiceCall={retryVoiceCall}
                   localSpeaking={localSpeaking}
                   remoteSpeakingBySeat={remoteSpeakingBySeat}
                   onCloseRules={() => setRulesOpen(false)}
@@ -637,6 +680,9 @@ function TitritGamesApp() {
                   onAppendSoloBotChat={appendSoloBotChatMessage}
                   onVictory={recordMirageVictory}
                   onBackToRoomMenu={handleReturnToRoomMenu}
+                  onRequestLeaveRoom={() => setLeaveModalOpen(true)}
+                  isFullscreen={isBoardFullscreen}
+                  onToggleFullscreen={handleToggleBoardFullscreen}
                 />
               </motion.div>
             </GameErrorBoundary>

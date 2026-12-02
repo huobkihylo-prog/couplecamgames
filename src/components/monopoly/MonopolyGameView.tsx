@@ -1,12 +1,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
+  BookOpen,
   Bot,
   Briefcase,
   Check,
   Clock,
   Dices,
   Flag,
+  Handshake,
+  Mic,
+  MicOff,
   RotateCcw,
   Trophy,
 } from 'lucide-react';
@@ -38,6 +42,7 @@ import type {
   PeerMessage,
   RoomPlayerSlot,
   RoomSeatIndex,
+  VoiceConnectionStatus,
 } from '../../types/duoplay';
 import { getDefaultAiName, getDefaultPlayerName } from '../../i18n/i18n';
 import { useI18n } from '../../i18n/LanguageContext';
@@ -57,6 +62,8 @@ import { MonopolyAuctionModal } from './MonopolyAuctionModal';
 import { MonopolyPropertiesDrawer } from './MonopolyPropertiesDrawer';
 import { MonopolyTradeModal } from './MonopolyTradeModal';
 import { ThrowablePopover } from '../ThrowableArtwork';
+import { GameFullscreenButton } from '../GameFullscreenIcon';
+import { LocalSpeakingBars } from '../VoiceStatusBadge';
 
 interface MonopolyGameViewProps {
   localName: string;
@@ -72,12 +79,24 @@ interface MonopolyGameViewProps {
   onRecordVictory: () => void;
   onSendPeerMessage: (msg: PeerMessage) => void;
   registerPeerHandler: (handler: ((msg: PeerMessage) => void) | null) => void;
+  isHostOrAi?: boolean;
   onReturnToRoomMenu: () => void;
+  onRequestLeaveRoom?: () => void;
+  micMuted?: boolean;
+  hasLocalMic?: boolean;
+  localAudioLevel?: number;
+  voiceStatus?: VoiceConnectionStatus;
+  onToggleMic?: () => void;
+  onRetryVoiceCall?: () => void;
   rulesOpen?: boolean;
+  onOpenRules?: () => void;
   onCloseRules?: () => void;
   tradeOpen?: boolean;
+  onOpenTrade?: () => void;
   onCloseTrade?: () => void;
   onCanOpenTradeChange?: (canOpen: boolean) => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onThrowReaction?: (
     item: import('../../types/duoplay').ThrowableItemId,
     targetSeat: RoomSeatIndex,
@@ -121,12 +140,24 @@ export function MonopolyGameView({
   onRecordVictory,
   onSendPeerMessage,
   registerPeerHandler,
+  isHostOrAi = true,
   onReturnToRoomMenu,
+  onRequestLeaveRoom,
+  micMuted = false,
+  hasLocalMic = true,
+  localAudioLevel = 0,
+  voiceStatus = 'idle',
+  onToggleMic,
+  onRetryVoiceCall,
   rulesOpen: controlledRulesOpen,
+  onOpenRules,
   onCloseRules,
   tradeOpen: controlledTradeOpen,
+  onOpenTrade,
   onCloseTrade,
   onCanOpenTradeChange,
+  isFullscreen = false,
+  onToggleFullscreen,
   onThrowReaction,
   reactionCooldownActive = false,
 }: MonopolyGameViewProps) {
@@ -615,9 +646,176 @@ export function MonopolyGameView({
     <main
       data-testid="monopoly-game-view"
       data-player-count={playerOrder.length}
-      className="flex-1 min-h-0 w-full flex flex-col bg-[#FAF7F2] text-[#1F242D] overflow-hidden"
+      data-fullscreen={isFullscreen ? 'true' : 'false'}
+      className={`${
+        isFullscreen
+          ? 'fixed inset-0 z-40 h-[100dvh] w-[100dvw] pt-[env(safe-area-inset-top)]'
+          : 'flex-1 min-h-0 w-full'
+      } flex flex-col bg-[#FAF7F2] text-[#1F242D] overflow-hidden`}
     >
-      {/* Slim 2-4 Player Strip */}
+      {/* Whisper-Slim Fullscreen Floating Top Bar OR Normal 2-4 Player Strip */}
+      {isFullscreen ? (
+        <header
+          data-testid="monopoly-fullscreen-hud"
+          className="w-full min-h-[40px] sm:min-h-[44px] shrink-0 z-30 backdrop-blur-md bg-[#FAF7F2]/88 border-b border-[#EAE4DC]/80 shadow-[0_4px_14px_rgba(31,36,45,0.07)] flex items-center justify-between gap-1.5 px-1.5 sm:px-3 py-1 pl-[max(0.4rem,env(safe-area-inset-left))] pr-[max(0.4rem,env(safe-area-inset-right))]"
+        >
+          <button
+            type="button"
+            data-testid="monopoly-fs-lobby-btn"
+            onClick={isHostOrAi ? onReturnToRoomMenu : (onRequestLeaveRoom ?? onReturnToRoomMenu)}
+            aria-label={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+            title={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+            className="w-8 h-8 rounded-full bg-white/95 hover:bg-[#FFE8E2] border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-[#FF6B57] rtl:rotate-180" />
+          </button>
+
+          {/* Compact Player Cash & Turn Badges (tappable for Avatar Throwables / Tomato Splat) */}
+          <div className="flex-1 min-w-0 overflow-x-auto no-scrollbar">
+            <div className="flex items-center gap-1 sm:gap-1.5 mx-auto w-max py-0.5 px-0.5">
+              {playerOrder.map((pid, idx) => {
+                const p = state.players[pid];
+                if (!p) return null;
+                const isTurn = state.turn === pid && state.phase !== 'GAME_OVER';
+                const accentHex = MONOPOLY_PLAYER_ACCENTS[pid] ?? '#FF6B57';
+                const isSpeakingNow =
+                  pid === localPlayerId ? localSpeaking : Boolean(remoteSpeakingBySeat[idx]);
+                const isOpponent = pid !== localPlayerId;
+                const seatIdx = idx as RoomSeatIndex;
+                const badgeCls = `relative inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-full border shrink-0 transition-all ${
+                  p.bankrupt
+                    ? 'opacity-50 bg-[#F3EFE8] border-[#E5DDD0]'
+                    : isTurn
+                      ? 'bg-white shadow-xs'
+                      : 'bg-white/90 border-[#EAE4DC] opacity-90'
+                }`;
+                const inner = (
+                  <>
+                    <span
+                      className={`w-4.5 h-4.5 sm:w-5 sm:h-5 rounded-full bg-[#FAF7F2] border flex items-center justify-center p-0.5 shrink-0 ${
+                        isSpeakingNow ? 'border-[#16A34A] ring-2 ring-[#16A34A]/30' : 'border-[#EAE4DC]'
+                      }`}
+                    >
+                      <MonopolyTokenSvg token={p.token} accentColor={accentHex} />
+                    </span>
+                    <span className="hidden sm:inline text-[11px] font-extrabold text-[#1F242D] max-w-[74px] truncate">
+                      {p.name}
+                    </span>
+                    <BanknoteBadge
+                      amount={displayCash[pid] ?? p.cash}
+                      testId={`monopoly-cash-${pid}`}
+                      className="text-[9.5px] sm:text-[10px]"
+                    />
+                  </>
+                );
+
+                if (isOpponent && onThrowReaction) {
+                  return (
+                    <button
+                      key={pid}
+                      type="button"
+                      data-testid={`monopoly-hud-${pid}`}
+                      data-reaction-target={`seat-${seatIdx}`}
+                      aria-label={`${t.reactionTapToThrowAria} ${p.name}`}
+                      style={{
+                        borderColor: isTurn ? accentHex : undefined,
+                        boxShadow: isTurn ? `0 0 0 2px ${accentHex}28` : undefined,
+                      }}
+                      onClick={(e) =>
+                        setThrowTarget({
+                          seat: seatIdx,
+                          name: p.name,
+                          rect: e.currentTarget.getBoundingClientRect(),
+                        })
+                      }
+                      className={`${badgeCls} cursor-pointer hover:brightness-[0.98]`}
+                    >
+                      {inner}
+                    </button>
+                  );
+                }
+                return (
+                  <div
+                    key={pid}
+                    data-testid={`monopoly-hud-${pid}`}
+                    data-reaction-target={`seat-${seatIdx}`}
+                    style={{
+                      borderColor: isTurn ? accentHex : undefined,
+                      boxShadow: isTurn ? `0 0 0 2px ${accentHex}28` : undefined,
+                    }}
+                    className={badgeCls}
+                  >
+                    {inner}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {onOpenTrade && canOpenTrade && (
+              <button
+                type="button"
+                data-testid="monopoly-fs-trade-btn"
+                onClick={onOpenTrade}
+                aria-label={t.tradeShort}
+                title={t.tradeShort}
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/95 hover:bg-[#E6F6EF] border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#16A34A] shrink-0 cursor-pointer transition-colors"
+              >
+                <Handshake className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {onOpenRules && (
+              <button
+                type="button"
+                data-testid="monopoly-fs-rules-btn"
+                onClick={onOpenRules}
+                aria-label={t.rulesShort}
+                title={t.rulesShort}
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/95 hover:bg-[#FEF6DC] border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#FF6B57] shrink-0 cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {onToggleMic && (
+              <button
+                type="button"
+                data-testid="monopoly-fs-mic-btn"
+                onClick={
+                  voiceStatus === 'blocked-failed' && onRetryVoiceCall ? onRetryVoiceCall : onToggleMic
+                }
+                aria-label={micMuted ? t.micMuted : t.micActive}
+                title={micMuted ? t.micMuted : t.micActive}
+                className={`h-7 sm:h-8 px-1.5 sm:px-2 rounded-full border shadow-xs inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                  micMuted || !hasLocalMic
+                    ? 'bg-[#FFF0EE] border-[#FFC7BF] text-[#DC2626]'
+                    : 'bg-white/95 border-[#EAE4DC] text-[#15803D]'
+                }`}
+              >
+                {micMuted || !hasLocalMic ? (
+                  <MicOff className="w-3.5 h-3.5" />
+                ) : (
+                  <>
+                    <Mic className="w-3.5 h-3.5" />
+                    <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
+                  </>
+                )}
+              </button>
+            )}
+
+            {onToggleFullscreen && (
+              <GameFullscreenButton
+                isFullscreen={true}
+                onToggle={onToggleFullscreen}
+                testId="monopoly-fullscreen-exit-btn"
+                size="sm"
+              />
+            )}
+          </div>
+        </header>
+      ) : (
       <div
         className={`shrink-0 w-full mx-auto px-2 sm:px-4 pt-1 pb-0.5 ${
           playerOrder.length >= 3 ? 'max-w-5xl' : 'max-w-3xl'
@@ -742,6 +940,7 @@ export function MonopolyGameView({
           })}
         </div>
       </div>
+      )}
 
       {/* Opponent Throwable Popover */}
       <ThrowablePopover
@@ -758,7 +957,11 @@ export function MonopolyGameView({
       />
 
       {/* Main Maximized Responsive Square Board */}
-      <div className="flex-1 min-h-0 w-full flex items-center justify-center px-1 sm:px-2 py-0.5 sm:py-1 overflow-hidden [container-type:size]">
+      <div
+        className={`flex-1 min-h-0 w-full flex items-center justify-center overflow-hidden [container-type:size] ${
+          isFullscreen ? 'px-0.5 py-0.5' : 'px-1 sm:px-2 py-0.5 sm:py-1'
+        }`}
+      >
         <div className="w-[min(100cqw,100cqh)] h-[min(100cqw,100cqh)] flex items-center justify-center">
           <MonopolyBoard
             state={state}
@@ -837,7 +1040,9 @@ export function MonopolyGameView({
       {/* Ergonomic Bottom Action Bar */}
       <div
         data-testid="monopoly-bottom-bar"
-        className="pwa-safe-bottom-lg shrink-0 w-full max-w-3xl mx-auto px-2.5 sm:px-4 pt-1 pb-4 flex items-center gap-2"
+        className={`pwa-safe-bottom-lg shrink-0 w-full max-w-3xl mx-auto px-2.5 sm:px-4 flex items-center gap-2 ${
+          isFullscreen ? 'pt-0.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'pt-1 pb-4'
+        }`}
       >
         <button
           type="button"

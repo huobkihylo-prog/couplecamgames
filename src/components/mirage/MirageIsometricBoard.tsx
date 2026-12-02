@@ -39,6 +39,7 @@ interface MirageIsometricBoardProps {
     isMoveTarget: boolean,
     isXRayTarget: boolean,
   ) => string;
+  isFullscreen?: boolean;
 }
 
 export function MirageIsometricBoard({
@@ -54,6 +55,7 @@ export function MirageIsometricBoard({
   waveFlipActive,
   onTileClick,
   getTileAriaLabel,
+  isFullscreen = false,
 }: MirageIsometricBoardProps) {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const [stageBounds, setStageBounds] = useState<{ width: number; height: number }>({
@@ -105,11 +107,14 @@ export function MirageIsometricBoard({
 
   // Compute responsive square island side so the 3D diamond + clouds + upright figurines fit cleanly with zero clipping
   const { slabSize, slabPad, gridSize, tileGap, figurineScale } = useMemo(() => {
-    const availW = Math.max(260, stageBounds.width - 20);
-    const availH = Math.max(220, stageBounds.height - 52);
+    const padW = isFullscreen ? 12 : 20;
+    const padH = isFullscreen ? 30 : 52;
+    const maxCap = isFullscreen ? 520 : 404;
+    const availW = Math.max(260, stageBounds.width - padW);
+    const availH = Math.max(220, stageBounds.height - padH);
     const maxByW = availW / 1.43;
     const maxByH = availH / 0.84;
-    const computedSlab = Math.max(198, Math.min(404, Math.floor(Math.min(maxByW, maxByH))));
+    const computedSlab = Math.max(198, Math.min(maxCap, Math.floor(Math.min(maxByW, maxByH))));
     const pad = computedSlab >= 290 ? 15 : 10;
     const gap = computedSlab >= 290 ? 7 : 5;
     const innerGrid = computedSlab - pad * 2;
@@ -121,7 +126,7 @@ export function MirageIsometricBoard({
       tileGap: gap,
       figurineScale: scale,
     };
-  }, [stageBounds.width, stageBounds.height]);
+  }, [stageBounds.width, stageBounds.height, isFullscreen]);
 
   const crownPos = useMemo(() => {
     const { row, col } = tileToRowCol(state.crownTile);

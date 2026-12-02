@@ -1,13 +1,14 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import {
   POOL_BALL_RADIUS,
-  POOL_CORNER_MOUTH_GAP,
+  POOL_CUSHION_DEPTH,
+  POOL_CUSHION_VISUALS,
   POOL_FOOT_SPOT_X,
   POOL_FOOT_SPOT_Y,
   POOL_HEAD_STRING_X,
   POOL_POCKETS,
   POOL_POCKET_FACINGS,
-  POOL_SIDE_MOUTH_GAP,
+  POOL_POCKET_THROATS,
   POOL_TABLE_H,
   POOL_TABLE_W,
   canvasToTablePoint,
@@ -229,52 +230,252 @@ export function PoolCanvasTable({
     // Shared procedural worsted wool grain tile (created once per mount)
     const feltGrainTile = createFeltGrainTile(144);
 
-    // Offscreen static tournament table cache (2x internal supersampling for razor-sharp grain & brass)
+    // Offscreen static tournament table caches:
+    // 1) staticBaseCanvas: cabinet ground shadow, worsted felt + pocket throat shelves, dark slate cavities
+    // 2) staticRailOverlayCanvas: hardwood rails, diamond sights, metallic castings, stitched leather collars,
+    //    and single-source-of-truth cloth-wrapped rubber cushions + rounded jaws (transparent felt & pocket wells)
+    //    drawn OVER dropping balls for pixel-perfect under-rail & leather-hood occlusion!
     let cachedSkin: PoolTableSkin | null = null;
     const SHADOW_PAD = 36;
     const STATIC_W = FULL_LOGICAL_W + SHADOW_PAD * 2;
     const STATIC_H = FULL_LOGICAL_H + SHADOW_PAD * 2;
     const BAKE_SCALE = 1.5;
-    let staticTableCanvas: HTMLCanvasElement | null = null;
+    let staticBaseCanvas: HTMLCanvasElement | null = null;
+    let staticRailOverlayCanvas: HTMLCanvasElement | null = null;
 
-    const getStaticTableCanvas = (skin: PoolTableSkin): HTMLCanvasElement => {
-      if (staticTableCanvas && cachedSkin === skin) {
-        return staticTableCanvas;
+    const tracePoly = (c: CanvasRenderingContext2D, pts: readonly [number, number][]) => {
+      if (pts.length === 0) return;
+      c.moveTo(pts[0][0], pts[0][1]);
+      for (let i = 1; i < pts.length; i += 1) {
+        c.lineTo(pts[i][0], pts[i][1]);
+      }
+      c.closePath();
+    };
+
+    const getStaticTableLayers = (
+      skin: PoolTableSkin,
+    ): { base: HTMLCanvasElement; railOverlay: HTMLCanvasElement } => {
+      if (staticBaseCanvas && staticRailOverlayCanvas && cachedSkin === skin) {
+        return { base: staticBaseCanvas, railOverlay: staticRailOverlayCanvas };
       }
       cachedSkin = skin;
-      if (!staticTableCanvas) {
-        staticTableCanvas = document.createElement('canvas');
-        staticTableCanvas.width = Math.round(STATIC_W * BAKE_SCALE);
-        staticTableCanvas.height = Math.round(STATIC_H * BAKE_SCALE);
+      if (!staticBaseCanvas) {
+        staticBaseCanvas = document.createElement('canvas');
+        staticBaseCanvas.width = Math.round(STATIC_W * BAKE_SCALE);
+        staticBaseCanvas.height = Math.round(STATIC_H * BAKE_SCALE);
       }
-      const sctx = staticTableCanvas.getContext('2d');
-      if (!sctx) return staticTableCanvas;
+      if (!staticRailOverlayCanvas) {
+        staticRailOverlayCanvas = document.createElement('canvas');
+        staticRailOverlayCanvas.width = Math.round(STATIC_W * BAKE_SCALE);
+        staticRailOverlayCanvas.height = Math.round(STATIC_H * BAKE_SCALE);
+      }
+
+      const bctx = staticBaseCanvas.getContext('2d');
+      const rctx = staticRailOverlayCanvas.getContext('2d');
+      if (!bctx || !rctx) {
+        return { base: staticBaseCanvas, railOverlay: staticRailOverlayCanvas };
+      }
 
       const theme = POOL_SKIN_THEMES[skin];
-      sctx.setTransform(BAKE_SCALE, 0, 0, BAKE_SCALE, 0, 0);
-      sctx.clearRect(0, 0, STATIC_W, STATIC_H);
-      sctx.save();
-      sctx.translate(SHADOW_PAD + FRAME_MARGIN, SHADOW_PAD + FRAME_MARGIN);
+
+      // =========================================================================
+      // LAYER 1: BASE CANVAS (Shadow + Recessed Felt + Pocket Shelves + Dark Holes)
+      // =========================================================================
+      bctx.setTransform(BAKE_SCALE, 0, 0, BAKE_SCALE, 0, 0);
+      bctx.clearRect(0, 0, STATIC_W, STATIC_H);
+      bctx.save();
+      bctx.translate(SHADOW_PAD + FRAME_MARGIN, SHADOW_PAD + FRAME_MARGIN);
 
       // 1. Natural Ambient Ground Shadow under Solid Hardwood Cabinet
-      sctx.save();
-      sctx.shadowColor = 'rgba(20, 18, 16, 0.28)';
-      sctx.shadowBlur = 28;
-      sctx.shadowOffsetX = 0;
-      sctx.shadowOffsetY = 12;
-      sctx.fillStyle = theme.railOuterDark;
-      sctx.beginPath();
-      sctx.roundRect(-FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FULL_LOGICAL_H, 28);
-      sctx.fill();
-      sctx.restore();
+      bctx.save();
+      bctx.shadowColor = 'rgba(20, 18, 16, 0.28)';
+      bctx.shadowBlur = 28;
+      bctx.shadowOffsetX = 0;
+      bctx.shadowOffsetY = 12;
+      bctx.fillStyle = theme.railOuterDark;
+      bctx.beginPath();
+      bctx.roundRect(-FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FULL_LOGICAL_H, 28);
+      bctx.fill();
+      bctx.restore();
 
-      // 2. Varnished Hardwood Rails with Procedural Wood Grain & Satin Varnish Sheens
-      sctx.save();
-      sctx.beginPath();
-      sctx.roundRect(-FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FULL_LOGICAL_H, 28);
-      sctx.clip();
+      // Backing dark surround under cushion seams (eliminates any 1px subpixel gaps)
+      bctx.fillStyle = theme.cushionDark;
+      bctx.beginPath();
+      bctx.roundRect(
+        -POOL_CUSHION_DEPTH - 2,
+        -POOL_CUSHION_DEPTH - 2,
+        POOL_TABLE_W + (POOL_CUSHION_DEPTH + 2) * 2,
+        POOL_TABLE_H + (POOL_CUSHION_DEPTH + 2) * 2,
+        12,
+      );
+      bctx.fill();
 
-      const woodGrad = sctx.createLinearGradient(
+      // 2. Photorealistic Worsted Tournament Felt + Continuous Pocket Throat Shelves
+      bctx.save();
+      bctx.beginPath();
+      bctx.rect(0, 0, POOL_TABLE_W, POOL_TABLE_H);
+      for (const throat of POOL_POCKET_THROATS) {
+        tracePoly(bctx, throat.points);
+      }
+      bctx.clip();
+
+      const feltGrad = bctx.createRadialGradient(
+        POOL_TABLE_W * 0.5,
+        POOL_TABLE_H * 0.48,
+        40,
+        POOL_TABLE_W * 0.5,
+        POOL_TABLE_H * 0.5,
+        POOL_TABLE_W * 0.62,
+      );
+      feltGrad.addColorStop(0, theme.feltCenter);
+      feltGrad.addColorStop(0.62, theme.feltMid);
+      feltGrad.addColorStop(1, theme.feltEdge);
+      bctx.fillStyle = feltGrad;
+      bctx.fillRect(
+        -POOL_CUSHION_DEPTH - 12,
+        -POOL_CUSHION_DEPTH - 12,
+        POOL_TABLE_W + (POOL_CUSHION_DEPTH + 12) * 2,
+        POOL_TABLE_H + (POOL_CUSHION_DEPTH + 12) * 2,
+      );
+
+      // Tiled procedural worsted wool micro-grain weave
+      const grainPattern = bctx.createPattern(feltGrainTile, 'repeat');
+      if (grainPattern) {
+        bctx.fillStyle = grainPattern;
+        bctx.fillRect(
+          -POOL_CUSHION_DEPTH - 12,
+          -POOL_CUSHION_DEPTH - 12,
+          POOL_TABLE_W + (POOL_CUSHION_DEPTH + 12) * 2,
+          POOL_TABLE_H + (POOL_CUSHION_DEPTH + 12) * 2,
+        );
+      }
+
+      // Natural Overhead Tournament Pool-Lamp Illumination
+      bctx.save();
+      bctx.translate(POOL_TABLE_W * 0.5, POOL_TABLE_H * 0.5);
+      bctx.scale(1.65, 1);
+      const lampGrad = bctx.createRadialGradient(0, 0, 12, 0, 0, POOL_TABLE_H * 0.68);
+      lampGrad.addColorStop(0, 'rgba(255, 250, 236, 0.14)');
+      lampGrad.addColorStop(0.45, 'rgba(255, 250, 236, 0.05)');
+      lampGrad.addColorStop(0.82, 'rgba(6, 14, 18, 0.08)');
+      lampGrad.addColorStop(1, 'rgba(4, 10, 14, 0.24)');
+      bctx.fillStyle = lampGrad;
+      bctx.fillRect(-POOL_TABLE_W, -POOL_TABLE_H, POOL_TABLE_W * 2, POOL_TABLE_H * 2);
+      bctx.restore();
+
+      // Authentic Dark Cushion-Nose Overhang Shadows along the 4 straight rails
+      const overhangDepth = 11;
+      const topShadow = bctx.createLinearGradient(0, 0, 0, overhangDepth);
+      topShadow.addColorStop(0, 'rgba(4, 10, 14, 0.44)');
+      topShadow.addColorStop(0.55, 'rgba(4, 10, 14, 0.15)');
+      topShadow.addColorStop(1, 'rgba(4, 10, 14, 0)');
+      bctx.fillStyle = topShadow;
+      bctx.fillRect(0, 0, POOL_TABLE_W, overhangDepth);
+
+      const botShadow = bctx.createLinearGradient(0, POOL_TABLE_H, 0, POOL_TABLE_H - overhangDepth);
+      botShadow.addColorStop(0, 'rgba(4, 10, 14, 0.42)');
+      botShadow.addColorStop(0.55, 'rgba(4, 10, 14, 0.14)');
+      botShadow.addColorStop(1, 'rgba(4, 10, 14, 0)');
+      bctx.fillStyle = botShadow;
+      bctx.fillRect(0, POOL_TABLE_H - overhangDepth, POOL_TABLE_W, overhangDepth);
+
+      const leftShadow = bctx.createLinearGradient(0, 0, overhangDepth, 0);
+      leftShadow.addColorStop(0, 'rgba(4, 10, 14, 0.40)');
+      leftShadow.addColorStop(0.55, 'rgba(4, 10, 14, 0.13)');
+      leftShadow.addColorStop(1, 'rgba(4, 10, 14, 0)');
+      bctx.fillStyle = leftShadow;
+      bctx.fillRect(0, 0, overhangDepth, POOL_TABLE_H);
+
+      const rightShadow = bctx.createLinearGradient(POOL_TABLE_W, 0, POOL_TABLE_W - overhangDepth, 0);
+      rightShadow.addColorStop(0, 'rgba(4, 10, 14, 0.40)');
+      rightShadow.addColorStop(0.55, 'rgba(4, 10, 14, 0.13)');
+      rightShadow.addColorStop(1, 'rgba(4, 10, 14, 0)');
+      bctx.fillStyle = rightShadow;
+      bctx.fillRect(POOL_TABLE_W - overhangDepth, 0, overhangDepth, POOL_TABLE_H);
+
+      // Subtle shaded depth right inside pocket throat shelves
+      for (const pocket of POOL_POCKETS) {
+        const shelfShade = bctx.createRadialGradient(
+          pocket.x,
+          pocket.y,
+          pocket.radius * 0.85,
+          pocket.x,
+          pocket.y,
+          pocket.radius + 14,
+        );
+        shelfShade.addColorStop(0, 'rgba(3, 8, 12, 0.34)');
+        shelfShade.addColorStop(1, 'rgba(3, 8, 12, 0)');
+        bctx.fillStyle = shelfShade;
+        bctx.beginPath();
+        bctx.arc(pocket.x, pocket.y, pocket.radius + 14, 0, Math.PI * 2);
+        bctx.fill();
+      }
+
+      // Faint Authentic Chalk-Dusted Head-String Line & Cloth Foot-Spot Decal
+      bctx.strokeStyle = 'rgba(232, 244, 248, 0.14)';
+      bctx.lineWidth = 1.15;
+      bctx.beginPath();
+      bctx.moveTo(POOL_HEAD_STRING_X, 2);
+      bctx.lineTo(POOL_HEAD_STRING_X, POOL_TABLE_H - 2);
+      bctx.stroke();
+
+      bctx.fillStyle = 'rgba(232, 244, 248, 0.22)';
+      bctx.beginPath();
+      bctx.arc(POOL_HEAD_STRING_X, POOL_FOOT_SPOT_Y, 2.2, 0, Math.PI * 2);
+      bctx.fill();
+
+      bctx.beginPath();
+      bctx.arc(POOL_FOOT_SPOT_X, POOL_FOOT_SPOT_Y, 4.4, 0, Math.PI * 2);
+      bctx.fillStyle = 'rgba(18, 20, 24, 0.78)';
+      bctx.fill();
+      bctx.beginPath();
+      bctx.arc(POOL_FOOT_SPOT_X, POOL_FOOT_SPOT_Y, 1.4, 0, Math.PI * 2);
+      bctx.fillStyle = 'rgba(244, 240, 232, 0.72)';
+      bctx.fill();
+
+      bctx.restore(); // end felt + throat shelf clip
+
+      // 3. Curved Slate Cutout Lip & Deep Matte-Black Pocket Cavities (on base layer beneath dropping balls)
+      for (const pocket of POOL_POCKETS) {
+        const slateGrad = bctx.createRadialGradient(
+          pocket.x,
+          pocket.y,
+          pocket.radius * 0.55,
+          pocket.x,
+          pocket.y,
+          pocket.radius + 1.4,
+        );
+        slateGrad.addColorStop(0, '#040507');
+        slateGrad.addColorStop(0.72, '#090B0F');
+        slateGrad.addColorStop(0.9, '#191D23');
+        slateGrad.addColorStop(1, '#282D35');
+        bctx.beginPath();
+        bctx.arc(pocket.x, pocket.y, pocket.radius + 0.8, 0, Math.PI * 2);
+        bctx.fillStyle = slateGrad;
+        bctx.fill();
+
+        bctx.beginPath();
+        bctx.arc(pocket.x, pocket.y, pocket.radius - 2.2, 0, Math.PI * 2);
+        bctx.fillStyle = '#050608';
+        bctx.fill();
+      }
+      bctx.restore();
+
+      // =========================================================================
+      // LAYER 2: RAIL & POCKET OVERHANG OVERLAY (Occludes dropping balls naturally!)
+      // =========================================================================
+      rctx.setTransform(BAKE_SCALE, 0, 0, BAKE_SCALE, 0, 0);
+      rctx.clearRect(0, 0, STATIC_W, STATIC_H);
+      rctx.save();
+      rctx.translate(SHADOW_PAD + FRAME_MARGIN, SHADOW_PAD + FRAME_MARGIN);
+
+      // 1. Varnished Hardwood Rails with Procedural Wood Grain & Satin Varnish Sheens
+      rctx.save();
+      rctx.beginPath();
+      rctx.roundRect(-FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FULL_LOGICAL_H, 28);
+      rctx.clip();
+
+      const woodGrad = rctx.createLinearGradient(
         -FRAME_MARGIN,
         -FRAME_MARGIN,
         POOL_TABLE_W + FRAME_MARGIN,
@@ -283,303 +484,85 @@ export function PoolCanvasTable({
       woodGrad.addColorStop(0, theme.railOuterLight);
       woodGrad.addColorStop(0.45, theme.railInnerBevel);
       woodGrad.addColorStop(1, theme.railOuterDark);
-      sctx.fillStyle = woodGrad;
-      sctx.fillRect(-FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FULL_LOGICAL_H);
+      rctx.fillStyle = woodGrad;
+      rctx.fillRect(-FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FULL_LOGICAL_H);
 
-      // Procedural hardwood grain fibers (walnut / mahogany / rose-walnut)
-      paintHardwoodGrain(sctx, -FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FULL_LOGICAL_H, skin);
+      paintHardwoodGrain(rctx, -FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FULL_LOGICAL_H, skin);
 
-      // Subtle overhead lamp specular sheen across top & left varnished rail bevels
-      const varnishTop = sctx.createLinearGradient(0, -FRAME_MARGIN, 0, -14);
+      const varnishTop = rctx.createLinearGradient(0, -FRAME_MARGIN, 0, -14);
       varnishTop.addColorStop(0, 'rgba(255, 248, 232, 0.19)');
       varnishTop.addColorStop(0.32, 'rgba(255, 248, 232, 0.05)');
       varnishTop.addColorStop(0.85, 'rgba(0, 0, 0, 0.14)');
       varnishTop.addColorStop(1, 'rgba(0, 0, 0, 0.34)');
-      sctx.fillStyle = varnishTop;
-      sctx.fillRect(-FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FRAME_MARGIN - 14);
+      rctx.fillStyle = varnishTop;
+      rctx.fillRect(-FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FRAME_MARGIN - 14);
 
-      const varnishBottom = sctx.createLinearGradient(0, POOL_TABLE_H + 14, 0, POOL_TABLE_H + FRAME_MARGIN);
+      const varnishBottom = rctx.createLinearGradient(
+        0,
+        POOL_TABLE_H + 14,
+        0,
+        POOL_TABLE_H + FRAME_MARGIN,
+      );
       varnishBottom.addColorStop(0, 'rgba(255, 248, 232, 0.13)');
       varnishBottom.addColorStop(0.45, 'rgba(0, 0, 0, 0.04)');
       varnishBottom.addColorStop(1, 'rgba(0, 0, 0, 0.28)');
-      sctx.fillStyle = varnishBottom;
-      sctx.fillRect(-FRAME_MARGIN, POOL_TABLE_H + 14, FULL_LOGICAL_W, FRAME_MARGIN - 14);
+      rctx.fillStyle = varnishBottom;
+      rctx.fillRect(-FRAME_MARGIN, POOL_TABLE_H + 14, FULL_LOGICAL_W, FRAME_MARGIN - 14);
 
       // Subtle rail miter seam lines at the 4 corners
-      sctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
-      sctx.lineWidth = 1;
-      sctx.beginPath();
-      sctx.moveTo(-FRAME_MARGIN, -FRAME_MARGIN);
-      sctx.lineTo(-14, -14);
-      sctx.moveTo(POOL_TABLE_W + FRAME_MARGIN, -FRAME_MARGIN);
-      sctx.lineTo(POOL_TABLE_W + 14, -14);
-      sctx.moveTo(-FRAME_MARGIN, POOL_TABLE_H + FRAME_MARGIN);
-      sctx.lineTo(-14, POOL_TABLE_H + 14);
-      sctx.moveTo(POOL_TABLE_W + FRAME_MARGIN, POOL_TABLE_H + FRAME_MARGIN);
-      sctx.lineTo(POOL_TABLE_W + 14, POOL_TABLE_H + 14);
-      sctx.stroke();
-      sctx.restore();
+      rctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
+      rctx.lineWidth = 1;
+      rctx.beginPath();
+      rctx.moveTo(-FRAME_MARGIN, -FRAME_MARGIN);
+      rctx.lineTo(-14, -14);
+      rctx.moveTo(POOL_TABLE_W + FRAME_MARGIN, -FRAME_MARGIN);
+      rctx.lineTo(POOL_TABLE_W + 14, -14);
+      rctx.moveTo(-FRAME_MARGIN, POOL_TABLE_H + FRAME_MARGIN);
+      rctx.lineTo(-14, POOL_TABLE_H + 14);
+      rctx.moveTo(POOL_TABLE_W + FRAME_MARGIN, POOL_TABLE_H + FRAME_MARGIN);
+      rctx.lineTo(POOL_TABLE_W + 14, POOL_TABLE_H + 14);
+      rctx.stroke();
+      rctx.restore();
 
       // Crisp cabinet outer border + subtle inner wood lip highlight
-      sctx.beginPath();
-      sctx.roundRect(-FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FULL_LOGICAL_H, 28);
-      sctx.strokeStyle = theme.railStroke;
-      sctx.lineWidth = 2;
-      sctx.stroke();
+      rctx.beginPath();
+      rctx.roundRect(-FRAME_MARGIN, -FRAME_MARGIN, FULL_LOGICAL_W, FULL_LOGICAL_H, 28);
+      rctx.strokeStyle = theme.railStroke;
+      rctx.lineWidth = 2;
+      rctx.stroke();
 
-      sctx.beginPath();
-      sctx.roundRect(-FRAME_MARGIN + 2, -FRAME_MARGIN + 2, FULL_LOGICAL_W - 4, FULL_LOGICAL_H - 4, 26);
-      sctx.strokeStyle = 'rgba(255, 246, 228, 0.18)';
-      sctx.lineWidth = 1.2;
-      sctx.stroke();
+      rctx.beginPath();
+      rctx.roundRect(-FRAME_MARGIN + 2, -FRAME_MARGIN + 2, FULL_LOGICAL_W - 4, FULL_LOGICAL_H - 4, 26);
+      rctx.strokeStyle = 'rgba(255, 246, 228, 0.18)';
+      rctx.lineWidth = 1.2;
+      rctx.stroke();
 
-      // 3. Recessed Cloth-Wrapped Rubber Cushions Surround
-      const cushionThickness = 17;
-      sctx.fillStyle = theme.cushionDark;
-      sctx.beginPath();
-      sctx.roundRect(
-        -cushionThickness,
-        -cushionThickness,
-        POOL_TABLE_W + cushionThickness * 2,
-        POOL_TABLE_H + cushionThickness * 2,
-        10,
-      );
-      sctx.fill();
-
-      // Top-lit cloth cushion bevel segments (6 tournament cushion rails)
-      const paintCushionRail = (
-        pts: [number, number][],
-        gradFrom: [number, number],
-        gradTo: [number, number],
-      ) => {
-        sctx.save();
-        sctx.beginPath();
-        sctx.moveTo(pts[0][0], pts[0][1]);
-        for (let i = 1; i < pts.length; i += 1) {
-          sctx.lineTo(pts[i][0], pts[i][1]);
-        }
-        sctx.closePath();
-        const cg = sctx.createLinearGradient(gradFrom[0], gradFrom[1], gradTo[0], gradTo[1]);
-        cg.addColorStop(0, theme.cushionTop);
-        cg.addColorStop(0.55, theme.cushionFace);
-        cg.addColorStop(1, theme.cushionDark);
-        sctx.fillStyle = cg;
-        sctx.fill();
-
-        // Fine cloth nose seam
-        sctx.strokeStyle = 'rgba(0, 0, 0, 0.26)';
-        sctx.lineWidth = 1;
-        sctx.stroke();
-        sctx.restore();
-      };
-
-      const cLeft = POOL_CORNER_MOUTH_GAP + 2.5;
-      const cRight = POOL_TABLE_W - POOL_CORNER_MOUTH_GAP - 2.5;
-      const sLeft = POOL_TABLE_W / 2 - POOL_SIDE_MOUTH_GAP - 1.2;
-      const sRight = POOL_TABLE_W / 2 + POOL_SIDE_MOUTH_GAP + 1.2;
-      const cTop = POOL_CORNER_MOUTH_GAP + 2.5;
-      const cBot = POOL_TABLE_H - POOL_CORNER_MOUTH_GAP - 2.5;
-
-      // Top-left & Top-right long cushions (with real angled pocket facings)
-      paintCushionRail(
-        [
-          [cLeft - 14, -cushionThickness],
-          [sLeft + 4, -cushionThickness],
-          [sLeft, 0],
-          [cLeft, 0],
-        ],
-        [0, -cushionThickness],
-        [0, 0],
-      );
-      paintCushionRail(
-        [
-          [sRight - 4, -cushionThickness],
-          [cRight + 14, -cushionThickness],
-          [cRight, 0],
-          [sRight, 0],
-        ],
-        [0, -cushionThickness],
-        [0, 0],
-      );
-      // Bottom-left & Bottom-right long cushions
-      paintCushionRail(
-        [
-          [cLeft, POOL_TABLE_H],
-          [sLeft, POOL_TABLE_H],
-          [sLeft + 4, POOL_TABLE_H + cushionThickness],
-          [cLeft - 14, POOL_TABLE_H + cushionThickness],
-        ],
-        [0, POOL_TABLE_H + cushionThickness],
-        [0, POOL_TABLE_H],
-      );
-      paintCushionRail(
-        [
-          [sRight, POOL_TABLE_H],
-          [cRight, POOL_TABLE_H],
-          [cRight + 14, POOL_TABLE_H + cushionThickness],
-          [sRight - 4, POOL_TABLE_H + cushionThickness],
-        ],
-        [0, POOL_TABLE_H + cushionThickness],
-        [0, POOL_TABLE_H],
-      );
-      // Left & Right short cushions
-      paintCushionRail(
-        [
-          [-cushionThickness, cTop - 14],
-          [0, cTop],
-          [0, cBot],
-          [-cushionThickness, cBot + 14],
-        ],
-        [-cushionThickness, 0],
-        [0, 0],
-      );
-      paintCushionRail(
-        [
-          [POOL_TABLE_W, cTop],
-          [POOL_TABLE_W + cushionThickness, cTop - 14],
-          [POOL_TABLE_W + cushionThickness, cBot + 14],
-          [POOL_TABLE_W, cBot],
-        ],
-        [POOL_TABLE_W + cushionThickness, 0],
-        [POOL_TABLE_W, 0],
-      );
-
-      // 4. Photorealistic Worsted Tournament Felt + Micro-Grain Weave + Overhead Pool-Lamp Illumination
-      sctx.save();
-      sctx.beginPath();
-      sctx.rect(0, 0, POOL_TABLE_W, POOL_TABLE_H);
-      sctx.clip();
-
-      const feltGrad = sctx.createRadialGradient(
-        POOL_TABLE_W * 0.5,
-        POOL_TABLE_H * 0.48,
-        40,
-        POOL_TABLE_W * 0.5,
-        POOL_TABLE_H * 0.5,
-        POOL_TABLE_W * 0.6,
-      );
-      feltGrad.addColorStop(0, theme.feltCenter);
-      feltGrad.addColorStop(0.62, theme.feltMid);
-      feltGrad.addColorStop(1, theme.feltEdge);
-      sctx.fillStyle = feltGrad;
-      sctx.fillRect(0, 0, POOL_TABLE_W, POOL_TABLE_H);
-
-      // Tiled procedural worsted wool micro-grain weave (alpha ~0.05)
-      const grainPattern = sctx.createPattern(feltGrainTile, 'repeat');
-      if (grainPattern) {
-        sctx.fillStyle = grainPattern;
-        sctx.fillRect(0, 0, POOL_TABLE_W, POOL_TABLE_H);
-      }
-
-      // Natural Overhead Tournament Pool-Lamp Illumination (soft elliptical warm-white light pool)
-      sctx.save();
-      sctx.translate(POOL_TABLE_W * 0.5, POOL_TABLE_H * 0.5);
-      sctx.scale(1.65, 1);
-      const lampGrad = sctx.createRadialGradient(0, 0, 12, 0, 0, POOL_TABLE_H * 0.68);
-      lampGrad.addColorStop(0, 'rgba(255, 250, 236, 0.14)');
-      lampGrad.addColorStop(0.45, 'rgba(255, 250, 236, 0.05)');
-      lampGrad.addColorStop(0.82, 'rgba(6, 14, 18, 0.08)');
-      lampGrad.addColorStop(1, 'rgba(4, 10, 14, 0.24)');
-      sctx.fillStyle = lampGrad;
-      sctx.fillRect(-POOL_TABLE_W, -POOL_TABLE_H, POOL_TABLE_W * 2, POOL_TABLE_H * 2);
-      sctx.restore();
-
-      // Authentic Dark Cushion-Nose Overhang Shadows (10px inward directional shadows along all 4 rails)
-      const overhangDepth = 11;
-      const topShadow = sctx.createLinearGradient(0, 0, 0, overhangDepth);
-      topShadow.addColorStop(0, 'rgba(4, 10, 14, 0.44)');
-      topShadow.addColorStop(0.55, 'rgba(4, 10, 14, 0.15)');
-      topShadow.addColorStop(1, 'rgba(4, 10, 14, 0)');
-      sctx.fillStyle = topShadow;
-      sctx.fillRect(0, 0, POOL_TABLE_W, overhangDepth);
-
-      const botShadow = sctx.createLinearGradient(0, POOL_TABLE_H, 0, POOL_TABLE_H - overhangDepth);
-      botShadow.addColorStop(0, 'rgba(4, 10, 14, 0.42)');
-      botShadow.addColorStop(0.55, 'rgba(4, 10, 14, 0.14)');
-      botShadow.addColorStop(1, 'rgba(4, 10, 14, 0)');
-      sctx.fillStyle = botShadow;
-      sctx.fillRect(0, POOL_TABLE_H - overhangDepth, POOL_TABLE_W, overhangDepth);
-
-      const leftShadow = sctx.createLinearGradient(0, 0, overhangDepth, 0);
-      leftShadow.addColorStop(0, 'rgba(4, 10, 14, 0.40)');
-      leftShadow.addColorStop(0.55, 'rgba(4, 10, 14, 0.13)');
-      leftShadow.addColorStop(1, 'rgba(4, 10, 14, 0)');
-      sctx.fillStyle = leftShadow;
-      sctx.fillRect(0, 0, overhangDepth, POOL_TABLE_H);
-
-      const rightShadow = sctx.createLinearGradient(POOL_TABLE_W, 0, POOL_TABLE_W - overhangDepth, 0);
-      rightShadow.addColorStop(0, 'rgba(4, 10, 14, 0.40)');
-      rightShadow.addColorStop(0.55, 'rgba(4, 10, 14, 0.13)');
-      rightShadow.addColorStop(1, 'rgba(4, 10, 14, 0)');
-      sctx.fillStyle = rightShadow;
-      sctx.fillRect(POOL_TABLE_W - overhangDepth, 0, overhangDepth, POOL_TABLE_H);
-
-      // Faint Authentic Chalk-Dusted Head-String Line & Subtle Cloth Foot-Spot Decal
-      sctx.strokeStyle = 'rgba(232, 244, 248, 0.14)';
-      sctx.lineWidth = 1.15;
-      sctx.beginPath();
-      sctx.moveTo(POOL_HEAD_STRING_X, 2);
-      sctx.lineTo(POOL_HEAD_STRING_X, POOL_TABLE_H - 2);
-      sctx.stroke();
-
-      // Subtle head spot chalk mark
-      sctx.fillStyle = 'rgba(232, 244, 248, 0.22)';
-      sctx.beginPath();
-      sctx.arc(POOL_HEAD_STRING_X, POOL_FOOT_SPOT_Y, 2.2, 0, Math.PI * 2);
-      sctx.fill();
-
-      // Tournament cloth foot-spot sticker (dark black ring with tiny ivory center dot)
-      sctx.beginPath();
-      sctx.arc(POOL_FOOT_SPOT_X, POOL_FOOT_SPOT_Y, 4.4, 0, Math.PI * 2);
-      sctx.fillStyle = 'rgba(18, 20, 24, 0.78)';
-      sctx.fill();
-      sctx.beginPath();
-      sctx.arc(POOL_FOOT_SPOT_X, POOL_FOOT_SPOT_Y, 1.4, 0, Math.PI * 2);
-      sctx.fillStyle = 'rgba(244, 240, 232, 0.72)';
-      sctx.fill();
-
-      sctx.restore(); // end felt clip
-
-      // Subtle angled pocket facing highlight seams matching exact physics segments
-      sctx.save();
-      sctx.strokeStyle = 'rgba(0, 0, 0, 0.34)';
-      sctx.lineWidth = 1.3;
-      for (const f of POOL_POCKET_FACINGS) {
-        sctx.beginPath();
-        sctx.moveTo(f.ax, f.ay);
-        sctx.lineTo(f.bx, f.by);
-        sctx.stroke();
-      }
-      sctx.restore();
-
-      // 5. Recessed Mother-of-Pearl / Brushed Brass Diamond Sights
+      // 2. Recessed Mother-of-Pearl / Brushed Brass Diamond Sights
       const drawDiamond = (cx: number, cy: number) => {
-        // Subtle recessed pocket shadow
-        sctx.beginPath();
-        sctx.moveTo(cx, cy - 4.6);
-        sctx.lineTo(cx + 4.6, cy);
-        sctx.lineTo(cx, cy + 4.6);
-        sctx.lineTo(cx - 4.6, cy);
-        sctx.closePath();
-        sctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
-        sctx.fill();
+        rctx.beginPath();
+        rctx.moveTo(cx, cy - 4.6);
+        rctx.lineTo(cx + 4.6, cy);
+        rctx.lineTo(cx, cy + 4.6);
+        rctx.lineTo(cx - 4.6, cy);
+        rctx.closePath();
+        rctx.fillStyle = 'rgba(0, 0, 0, 0.36)';
+        rctx.fill();
 
-        // Inlaid mother-of-pearl / brushed sight
-        const dg = sctx.createLinearGradient(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5);
+        const dg = rctx.createLinearGradient(cx - 3.5, cy - 3.5, cx + 3.5, cy + 3.5);
         dg.addColorStop(0, '#FFFFFF');
         dg.addColorStop(0.45, theme.diamondFill);
         dg.addColorStop(1, '#B8AE9A');
-        sctx.beginPath();
-        sctx.moveTo(cx, cy - 3.8);
-        sctx.lineTo(cx + 3.8, cy);
-        sctx.lineTo(cx, cy + 3.8);
-        sctx.lineTo(cx - 3.8, cy);
-        sctx.closePath();
-        sctx.fillStyle = dg;
-        sctx.fill();
-        sctx.strokeStyle = theme.diamondStroke;
-        sctx.lineWidth = 0.7;
-        sctx.stroke();
+        rctx.beginPath();
+        rctx.moveTo(cx, cy - 3.8);
+        rctx.lineTo(cx + 3.8, cy);
+        rctx.lineTo(cx, cy + 3.8);
+        rctx.lineTo(cx - 3.8, cy);
+        rctx.closePath();
+        rctx.fillStyle = dg;
+        rctx.fill();
+        rctx.strokeStyle = theme.diamondStroke;
+        rctx.lineWidth = 0.7;
+        rctx.stroke();
       };
 
       const longSights = [1, 2, 3, 5, 6, 7].map((i) => (POOL_TABLE_W / 8) * i);
@@ -593,16 +576,14 @@ export function PoolCanvasTable({
         drawDiamond(POOL_TABLE_W + FRAME_MARGIN * 0.66, sy);
       }
 
-      // 6. Brushed Metallic Corner & Side Pocket Castings + Stitched Dark-Leather Rim + Visible Slate Cutout
+      // 3. Brushed Metallic Corner & Side Pocket Castings + Stitched Dark-Leather Outer Collars
       for (const pocket of POOL_POCKETS) {
-        // Outer metallic casting bevel shadow
-        sctx.beginPath();
-        sctx.arc(pocket.x, pocket.y, pocket.radius + 9.2, 0, Math.PI * 2);
-        sctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
-        sctx.fill();
+        rctx.beginPath();
+        rctx.arc(pocket.x, pocket.y, pocket.radius + 9.2, 0, Math.PI * 2);
+        rctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+        rctx.fill();
 
-        // Brushed metallic pocket casting plate
-        const plateGrad = sctx.createLinearGradient(
+        const plateGrad = rctx.createLinearGradient(
           pocket.x - 28,
           pocket.y - 28,
           pocket.x + 28,
@@ -613,52 +594,82 @@ export function PoolCanvasTable({
         plateGrad.addColorStop(0.85, theme.plateDark);
         plateGrad.addColorStop(1, theme.plateMid);
 
-        sctx.beginPath();
-        sctx.arc(pocket.x, pocket.y, pocket.radius + 7.8, 0, Math.PI * 2);
-        sctx.fillStyle = plateGrad;
-        sctx.fill();
-        sctx.strokeStyle = 'rgba(18, 12, 8, 0.65)';
-        sctx.lineWidth = 1.2;
-        sctx.stroke();
+        rctx.beginPath();
+        rctx.arc(pocket.x, pocket.y, pocket.radius + 7.6, 0, Math.PI * 2);
+        rctx.fillStyle = plateGrad;
+        rctx.fill();
+        rctx.strokeStyle = 'rgba(18, 12, 8, 0.65)';
+        rctx.lineWidth = 1.2;
+        rctx.stroke();
 
-        // Stitched dark-leather inner pocket collar
-        sctx.beginPath();
-        sctx.arc(pocket.x, pocket.y, pocket.radius + 3.4, 0, Math.PI * 2);
-        sctx.fillStyle = '#1C1613';
-        sctx.fill();
-        sctx.strokeStyle = 'rgba(92, 70, 54, 0.42)';
-        sctx.lineWidth = 1;
-        sctx.setLineDash([2.5, 3]);
-        sctx.stroke();
-        sctx.setLineDash([]);
-
-        // Visible curved slate edge thickness right inside the mouth
-        const slateGrad = sctx.createRadialGradient(
-          pocket.x,
-          pocket.y,
-          pocket.radius * 0.55,
-          pocket.x,
-          pocket.y,
-          pocket.radius + 1.4,
-        );
-        slateGrad.addColorStop(0, '#040507');
-        slateGrad.addColorStop(0.68, '#0A0C10');
-        slateGrad.addColorStop(0.88, '#1B1E24');
-        slateGrad.addColorStop(1, '#2B2F37');
-        sctx.beginPath();
-        sctx.arc(pocket.x, pocket.y, pocket.radius + 0.5, 0, Math.PI * 2);
-        sctx.fillStyle = slateGrad;
-        sctx.fill();
-
-        // Deep matte-black pocket cavity
-        sctx.beginPath();
-        sctx.arc(pocket.x, pocket.y, pocket.radius - 2.4, 0, Math.PI * 2);
-        sctx.fillStyle = '#050608';
-        sctx.fill();
+        // Stitched dark-leather collar
+        rctx.beginPath();
+        rctx.arc(pocket.x, pocket.y, pocket.radius + 3.4, 0, Math.PI * 2);
+        rctx.fillStyle = '#1C1613';
+        rctx.fill();
+        rctx.strokeStyle = 'rgba(92, 70, 54, 0.42)';
+        rctx.lineWidth = 1;
+        rctx.setLineDash([2.5, 3]);
+        rctx.stroke();
+        rctx.setLineDash([]);
       }
 
-      sctx.restore();
-      return staticTableCanvas;
+      // 4. Punch out transparent openings for Felt, Pocket Throat Shelves, & Circular Dark Pocket Holes
+      //    so the dropping balls remain visible inside the pocket hole while slipping UNDER the rail/castings!
+      rctx.save();
+      rctx.globalCompositeOperation = 'destination-out';
+      rctx.fillStyle = '#000';
+      rctx.fillRect(0, 0, POOL_TABLE_W, POOL_TABLE_H);
+      for (const throat of POOL_POCKET_THROATS) {
+        rctx.beginPath();
+        tracePoly(rctx, throat.points);
+        rctx.fill();
+      }
+      for (const pocket of POOL_POCKETS) {
+        rctx.beginPath();
+        rctx.arc(pocket.x, pocket.y, pocket.radius, 0, Math.PI * 2);
+        rctx.fill();
+      }
+      rctx.restore();
+
+      // 5. Exact Single-Source-of-Truth Cloth-Wrapped Rubber Cushions with Rounded Jaw Knuckles & Angled Facings
+      for (const cushion of POOL_CUSHION_VISUALS) {
+        rctx.save();
+        rctx.beginPath();
+        tracePoly(rctx, cushion.points);
+        const cg = rctx.createLinearGradient(
+          cushion.gradFrom[0],
+          cushion.gradFrom[1],
+          cushion.gradTo[0],
+          cushion.gradTo[1],
+        );
+        cg.addColorStop(0, theme.cushionTop);
+        cg.addColorStop(0.58, theme.cushionFace);
+        cg.addColorStop(1, theme.cushionDark);
+        rctx.fillStyle = cg;
+        rctx.fill();
+
+        // Crisp subtle cloth cushion nose seam matching exact collision geometry
+        rctx.strokeStyle = 'rgba(0, 0, 0, 0.28)';
+        rctx.lineWidth = 1;
+        rctx.stroke();
+        rctx.restore();
+      }
+
+      // Subtle angled pocket facing seam accents matching exact physics segments
+      rctx.save();
+      rctx.strokeStyle = 'rgba(0, 0, 0, 0.34)';
+      rctx.lineWidth = 1.2;
+      for (const f of POOL_POCKET_FACINGS) {
+        rctx.beginPath();
+        rctx.moveTo(f.ax, f.ay);
+        rctx.lineTo(f.bx, f.by);
+        rctx.stroke();
+      }
+      rctx.restore();
+
+      rctx.restore();
+      return { base: staticBaseCanvas, railOverlay: staticRailOverlayCanvas };
     };
 
     const drawBall = (b: PoolBall, isPortrait: boolean, skin: PoolTableSkin) => {
@@ -668,27 +679,13 @@ export function PoolCanvasTable({
       const dropZ = isDropping ? Math.max(0, Math.min(1, b.pocketDropZ ?? b.sinkProgress ?? 0)) : 0;
       if ((b.pocketed && !isDropping) || dropZ >= 1) return;
 
-      // Realistic perspective depth shrink (1.0 -> 0.78 — zero cartoon bubble shrinking!)
-      const scale = isDropping ? 1 - 0.22 * dropZ : 1;
-      const alpha = isDropping ? (dropZ > 0.76 ? Math.max(0, 1 - (dropZ - 0.76) / 0.24) : 1) : 1;
+      // Subtle authentic perspective scale from depth z (1.0 -> 0.82 — zero cartoon bubble shrink)
+      const scale = isDropping ? 1 - 0.18 * dropZ : 1;
+      const alpha = isDropping ? (dropZ > 0.78 ? Math.max(0, 1 - (dropZ - 0.78) / 0.22) : 1) : 1;
       const r = POOL_BALL_RADIUS * scale;
 
       ctx.save();
       ctx.globalAlpha = alpha;
-
-      // Clip strictly inside the pocket opening so hardwood rail & metallic casting overlap the falling ball
-      if (isDropping && b.pocketIndex !== undefined) {
-        const pocket = POOL_POCKETS[b.pocketIndex];
-        if (pocket) {
-          const clipRadius =
-            dropZ < 0.12
-              ? pocket.radius + 11 * (1 - dropZ / 0.12)
-              : pocket.radius - 0.5;
-          ctx.beginPath();
-          ctx.arc(pocket.x, pocket.y, clipRadius, 0, Math.PI * 2);
-          ctx.clip();
-        }
-      }
 
       // 1. Directional Overhead-Lamp Ground Shadow + Tight Dark Ambient-Occlusion Contact Shadow
       if (!isDropping) {
@@ -1162,17 +1159,33 @@ export function PoolCanvasTable({
 
       ctx.translate(FRAME_MARGIN, FRAME_MARGIN);
 
-      // Single-blit baked photorealistic tournament table (cached offscreen)
-      const bakedTable = getStaticTableCanvas(state.tableSkin);
+      // 1. Baked base layer (ground shadow, worsted felt + pocket shelves, dark slate pocket cavities)
+      const tableLayers = getStaticTableLayers(state.tableSkin);
       ctx.drawImage(
-        bakedTable,
+        tableLayers.base,
         -(FRAME_MARGIN + SHADOW_PAD),
         -(FRAME_MARGIN + SHADOW_PAD),
         STATIC_W,
         STATIC_H,
       );
 
-      // Clean Precision Aiming Guide (restrained translucent ivory — zero neon glow halos)
+      // 2. Dropping balls rendered BEHIND the overhanging hardwood rails, brass plates, leather hoods, & rubber jaws
+      for (let i = 0; i < state.balls.length; i += 1) {
+        if (state.balls[i].pocketing) {
+          drawBall(state.balls[i], state.isPortrait, state.tableSkin);
+        }
+      }
+
+      // 3. Baked rail & pocket casting overlay (pixel-perfect under-rail clipping for falling balls!)
+      ctx.drawImage(
+        tableLayers.railOverlay,
+        -(FRAME_MARGIN + SHADOW_PAD),
+        -(FRAME_MARGIN + SHADOW_PAD),
+        STATIC_W,
+        STATIC_H,
+      );
+
+      // 4. Clean Precision Aiming Guide (restrained translucent ivory — zero neon glow halos)
       const cueBall = state.balls.find((b) => b.id === 0);
       if (
         state.showCue &&
@@ -1279,12 +1292,7 @@ export function PoolCanvasTable({
         }
       }
 
-      // Photorealistic Aramith Phenolic Balls (dropping balls clipped in pocket first, then active felt balls)
-      for (let i = 0; i < state.balls.length; i += 1) {
-        if (state.balls[i].pocketing) {
-          drawBall(state.balls[i], state.isPortrait, state.tableSkin);
-        }
-      }
+      // 5. Active felt balls rendered cleanly on top of the playing surface
       for (let i = 0; i < state.balls.length; i += 1) {
         if (!state.balls[i].pocketed && !state.balls[i].pocketing) {
           drawBall(state.balls[i], state.isPortrait, state.tableSkin);

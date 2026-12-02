@@ -12,15 +12,35 @@ export const POOL_HEAD_STRING_X = POOL_TABLE_W * 0.25; // 230
 export const POOL_FOOT_SPOT_X = POOL_TABLE_W * 0.75; // 690
 export const POOL_FOOT_SPOT_Y = POOL_TABLE_H * 0.5; // 230
 
-export const POOL_CORNER_POCKET_RADIUS = 25.5;
-export const POOL_SIDE_POCKET_RADIUS = 23;
-export const POOL_CORNER_MOUTH_GAP = 33.5;
-export const POOL_SIDE_MOUTH_GAP = 25.5;
+export const POOL_BALL_DIAMETER = POOL_BALL_RADIUS * 2; // 27
+/** Rounded rubber cushion knuckle radius (~0.45 * BALL_RADIUS = 6.075px), tangent to both flat rails & pocket facings */
+export const POOL_JAW_RADIUS = Math.round(POOL_BALL_RADIUS * 0.45 * 1000) / 1000; // 6.075
+/** Visual cushion rail depth from inner nose (0) to outer wood frame (-18) */
+export const POOL_CUSHION_DEPTH = 18;
+
+/**
+ * Exact tournament pocket mouth calibration:
+ * - Corner clear opening across 45° diagonal: (43.5 + 6.075)*sqrt(2) - 2*6.075 = 57.96px (~2.15 × BALL_DIAMETER)
+ * - Side clear opening between jaw noses: 2*(36.45 - 6.075) = 60.75px (2.25 × BALL_DIAMETER)
+ */
+export const POOL_CORNER_MOUTH_GAP = 43.5;
+export const POOL_SIDE_MOUTH_GAP = 36.45;
+export const POOL_CORNER_MOUTH_OPENING =
+  (POOL_CORNER_MOUTH_GAP + POOL_JAW_RADIUS) * Math.SQRT2 - 2 * POOL_JAW_RADIUS;
+export const POOL_SIDE_MOUTH_OPENING = 2 * (POOL_SIDE_MOUTH_GAP - POOL_JAW_RADIUS);
+
+export const POOL_CORNER_POCKET_RADIUS = 27.5;
+export const POOL_SIDE_POCKET_RADIUS = 24.5;
+/** Side pocket center recessed cleanly behind the long rail line so angled cross-table shots drop while parallel rail rolls stay on felt */
+export const POOL_SIDE_POCKET_OUTWARD_OFFSET = 11.5;
+export const POOL_CORNER_POCKET_OFFSET = -2.0;
 
 export const POOL_SUBSTEPS = 8;
 export const POOL_MAX_SHOT_SPEED = 1480;
 export const POOL_MIN_SHOT_SPEED = 155;
-export const POOL_CUSHION_RESTITUTION = 0.82;
+export const POOL_CUSHION_RESTITUTION = 0.78;
+export const POOL_JAW_RESTITUTION = 0.72;
+export const POOL_BACK_WALL_RESTITUTION = 0.18;
 export const POOL_BALL_RESTITUTION = 0.945;
 /** Sliding friction acceleration on felt (px/s^2) driving two-phase slide->roll transition */
 export const POOL_SLIDE_FRICTION = 410;
@@ -34,21 +54,73 @@ export interface PoolPocketDef {
   index: number;
   x: number;
   y: number;
+  /** Visual dark circular pocket cavity radius */
   radius: number;
-  /** Physical curved slate shelf cutout radius: ball tips & falls once center crosses this edge */
+  /** Physical curved slate shelf cutout radius (~0.92 * visualRadius): zero magnetic pull outside this edge */
   lipRadius: number;
   /** Inner leather pocket back-wall containment radius */
   wellWallRadius: number;
   isCorner: boolean;
 }
 
+const CORNER_LIP_RADIUS = Math.round(POOL_CORNER_POCKET_RADIUS * 0.92 * 100) / 100; // 25.3
+const SIDE_LIP_RADIUS = Math.round(POOL_SIDE_POCKET_RADIUS * 0.92 * 100) / 100; // 22.54
+
 export const POOL_POCKETS: readonly PoolPocketDef[] = [
-  { index: 0, x: 4, y: 4, radius: POOL_CORNER_POCKET_RADIUS, lipRadius: 23.2, wellWallRadius: 15.5, isCorner: true },
-  { index: 1, x: POOL_TABLE_W / 2, y: -5, radius: POOL_SIDE_POCKET_RADIUS, lipRadius: 21.4, wellWallRadius: 14.2, isCorner: false },
-  { index: 2, x: POOL_TABLE_W - 4, y: 4, radius: POOL_CORNER_POCKET_RADIUS, lipRadius: 23.2, wellWallRadius: 15.5, isCorner: true },
-  { index: 3, x: 4, y: POOL_TABLE_H - 4, radius: POOL_CORNER_POCKET_RADIUS, lipRadius: 23.2, wellWallRadius: 15.5, isCorner: true },
-  { index: 4, x: POOL_TABLE_W / 2, y: POOL_TABLE_H + 5, radius: POOL_SIDE_POCKET_RADIUS, lipRadius: 21.4, wellWallRadius: 14.2, isCorner: false },
-  { index: 5, x: POOL_TABLE_W - 4, y: POOL_TABLE_H - 4, radius: POOL_CORNER_POCKET_RADIUS, lipRadius: 23.2, wellWallRadius: 15.5, isCorner: true },
+  {
+    index: 0,
+    x: POOL_CORNER_POCKET_OFFSET,
+    y: POOL_CORNER_POCKET_OFFSET,
+    radius: POOL_CORNER_POCKET_RADIUS,
+    lipRadius: CORNER_LIP_RADIUS,
+    wellWallRadius: 15.5,
+    isCorner: true,
+  },
+  {
+    index: 1,
+    x: POOL_TABLE_W / 2,
+    y: -POOL_SIDE_POCKET_OUTWARD_OFFSET,
+    radius: POOL_SIDE_POCKET_RADIUS,
+    lipRadius: SIDE_LIP_RADIUS,
+    wellWallRadius: 15.0,
+    isCorner: false,
+  },
+  {
+    index: 2,
+    x: POOL_TABLE_W - POOL_CORNER_POCKET_OFFSET,
+    y: POOL_CORNER_POCKET_OFFSET,
+    radius: POOL_CORNER_POCKET_RADIUS,
+    lipRadius: CORNER_LIP_RADIUS,
+    wellWallRadius: 15.5,
+    isCorner: true,
+  },
+  {
+    index: 3,
+    x: POOL_CORNER_POCKET_OFFSET,
+    y: POOL_TABLE_H - POOL_CORNER_POCKET_OFFSET,
+    radius: POOL_CORNER_POCKET_RADIUS,
+    lipRadius: CORNER_LIP_RADIUS,
+    wellWallRadius: 15.5,
+    isCorner: true,
+  },
+  {
+    index: 4,
+    x: POOL_TABLE_W / 2,
+    y: POOL_TABLE_H + POOL_SIDE_POCKET_OUTWARD_OFFSET,
+    radius: POOL_SIDE_POCKET_RADIUS,
+    lipRadius: SIDE_LIP_RADIUS,
+    wellWallRadius: 15.0,
+    isCorner: false,
+  },
+  {
+    index: 5,
+    x: POOL_TABLE_W - POOL_CORNER_POCKET_OFFSET,
+    y: POOL_TABLE_H - POOL_CORNER_POCKET_OFFSET,
+    radius: POOL_CORNER_POCKET_RADIUS,
+    lipRadius: CORNER_LIP_RADIUS,
+    wellWallRadius: 15.5,
+    isCorner: true,
+  },
 ];
 
 export interface PoolJawPostDef {
@@ -66,69 +138,309 @@ export interface PoolPocketFacingDef {
   pocketIndex: number;
 }
 
+export interface PoolCushionVisualDef {
+  /** Closed polygon vertices [x, y] matching exact flat rail + rounded jaw tangents + angled facings */
+  points: readonly [number, number][];
+  /** Gradient direction from outer rail edge to inner cushion nose */
+  gradFrom: readonly [number, number];
+  gradTo: readonly [number, number];
+}
+
+export interface PoolPocketThroatPoly {
+  pocketIndex: number;
+  points: readonly [number, number][];
+}
+
 /**
- * Physical rounded rubber cushion knuckles (JAW_RADIUS) framing the 6 pocket mouths.
- * Paired with authentic angled pocket facings:
- * - Corner pockets: ~142° facing angle (38° inward off the rail line)
- * - Side pockets: ~104° tighter angle (76° steep inward wall off the long rail)
+ * Single-source-of-truth rounded rubber cushion knuckles (`POOL_JAW_RADIUS = 6.075`).
+ * Every knuckle center sits strictly at `-POOL_JAW_RADIUS` (or `W/H + POOL_JAW_RADIUS`)
+ * from the flat rail line so it meets the flat cushion nose with C1 tangency and ZERO felt protrusion.
  */
-const CORNER_JAW_R = 6.2;
-const SIDE_JAW_R = 6.4;
+const JR = POOL_JAW_RADIUS;
+const C_END = POOL_CORNER_MOUTH_GAP; // 43.5
+const S_HALF = POOL_SIDE_MOUTH_GAP; // 36.45
+const MID_X = POOL_TABLE_W / 2; // 460
+
 export const POOL_JAW_POSTS: readonly PoolJawPostDef[] = [
-  // Top-left corner jaws (pocket 0)
-  { x: POOL_CORNER_MOUTH_GAP + 2.5, y: -3.2, r: CORNER_JAW_R, pocketIndex: 0 },
-  { x: -3.2, y: POOL_CORNER_MOUTH_GAP + 2.5, r: CORNER_JAW_R, pocketIndex: 0 },
-  // Top-center side pocket jaws (pocket 1 — tighter parallel knuckles)
-  { x: POOL_TABLE_W / 2 - POOL_SIDE_MOUTH_GAP - 1.2, y: -3.8, r: SIDE_JAW_R, pocketIndex: 1 },
-  { x: POOL_TABLE_W / 2 + POOL_SIDE_MOUTH_GAP + 1.2, y: -3.8, r: SIDE_JAW_R, pocketIndex: 1 },
-  // Top-right corner jaws (pocket 2)
-  { x: POOL_TABLE_W - POOL_CORNER_MOUTH_GAP - 2.5, y: -3.2, r: CORNER_JAW_R, pocketIndex: 2 },
-  { x: POOL_TABLE_W + 3.2, y: POOL_CORNER_MOUTH_GAP + 2.5, r: CORNER_JAW_R, pocketIndex: 2 },
-  // Bottom-left corner jaws (pocket 3)
-  { x: POOL_CORNER_MOUTH_GAP + 2.5, y: POOL_TABLE_H + 3.2, r: CORNER_JAW_R, pocketIndex: 3 },
-  { x: -3.2, y: POOL_TABLE_H - POOL_CORNER_MOUTH_GAP - 2.5, r: CORNER_JAW_R, pocketIndex: 3 },
-  // Bottom-center side pocket jaws (pocket 4 — tighter parallel knuckles)
-  { x: POOL_TABLE_W / 2 - POOL_SIDE_MOUTH_GAP - 1.2, y: POOL_TABLE_H + 3.8, r: SIDE_JAW_R, pocketIndex: 4 },
-  { x: POOL_TABLE_W / 2 + POOL_SIDE_MOUTH_GAP + 1.2, y: POOL_TABLE_H + 3.8, r: SIDE_JAW_R, pocketIndex: 4 },
-  // Bottom-right corner jaws (pocket 5)
-  { x: POOL_TABLE_W - POOL_CORNER_MOUTH_GAP - 2.5, y: POOL_TABLE_H + 3.2, r: CORNER_JAW_R, pocketIndex: 5 },
-  { x: POOL_TABLE_W + 3.2, y: POOL_TABLE_H - POOL_CORNER_MOUTH_GAP - 2.5, r: CORNER_JAW_R, pocketIndex: 5 },
+  // Pocket 0 (top-left corner)
+  { x: C_END, y: -JR, r: JR, pocketIndex: 0 },
+  { x: -JR, y: C_END, r: JR, pocketIndex: 0 },
+  // Pocket 1 (top side)
+  { x: MID_X - S_HALF, y: -JR, r: JR, pocketIndex: 1 },
+  { x: MID_X + S_HALF, y: -JR, r: JR, pocketIndex: 1 },
+  // Pocket 2 (top-right corner)
+  { x: POOL_TABLE_W - C_END, y: -JR, r: JR, pocketIndex: 2 },
+  { x: POOL_TABLE_W + JR, y: C_END, r: JR, pocketIndex: 2 },
+  // Pocket 3 (bottom-left corner)
+  { x: C_END, y: POOL_TABLE_H + JR, r: JR, pocketIndex: 3 },
+  { x: -JR, y: POOL_TABLE_H - C_END, r: JR, pocketIndex: 3 },
+  // Pocket 4 (bottom side)
+  { x: MID_X - S_HALF, y: POOL_TABLE_H + JR, r: JR, pocketIndex: 4 },
+  { x: MID_X + S_HALF, y: POOL_TABLE_H + JR, r: JR, pocketIndex: 4 },
+  // Pocket 5 (bottom-right corner)
+  { x: POOL_TABLE_W - C_END, y: POOL_TABLE_H + JR, r: JR, pocketIndex: 5 },
+  { x: POOL_TABLE_W + JR, y: POOL_TABLE_H - C_END, r: JR, pocketIndex: 5 },
 ];
 
-// Facing vector offsets derived directly from real tournament angles:
-// Corner facing = 142° interior (38° off rail): cos(38°)≈0.788, sin(38°)≈0.616 over 24px depth
-const C_RUN = 18.9;
-const C_DEPTH = 14.8;
-// Side facing = 104° interior (76° off rail -> steep funnel): cos(76°)≈0.242, sin(76°)≈0.970 over 22px depth
-const S_RUN = 5.3;
-const S_DEPTH = 21.3;
+// Exact tangent angled pocket facings:
+// - Corner pockets: 140° interior (40° flare off the rail line into the pocket throat)
+// - Side pockets: 106° interior (74° flare off the long rail into the middle pocket throat)
+const CORNER_FLARE_RAD = (40 * Math.PI) / 180;
+const C_COS = Math.cos(CORNER_FLARE_RAD); // 0.7660
+const C_SIN = Math.sin(CORNER_FLARE_RAD); // 0.6428
+const C_LEN = 24;
+
+const SIDE_FLARE_RAD = (74 * Math.PI) / 180;
+const S_COS = Math.cos(SIDE_FLARE_RAD); // 0.2756
+const S_SIN = Math.sin(SIDE_FLARE_RAD); // 0.9613
+const S_LEN = 22;
+
+function makeTangentFacing(
+  jx: number,
+  jy: number,
+  nx: number,
+  ny: number,
+  dx: number,
+  dy: number,
+  len: number,
+  pocketIndex: number,
+): PoolPocketFacingDef {
+  const ax = jx + nx * JR;
+  const ay = jy + ny * JR;
+  return {
+    ax,
+    ay,
+    bx: ax + dx * len,
+    by: ay + dy * len,
+    pocketIndex,
+  };
+}
 
 export const POOL_POCKET_FACINGS: readonly PoolPocketFacingDef[] = [
-  // Pocket 0 (top-left corner, 142° angled facings)
-  { ax: POOL_CORNER_MOUTH_GAP + 2.5, ay: 0, bx: POOL_CORNER_MOUTH_GAP + 2.5 - C_RUN, by: -C_DEPTH, pocketIndex: 0 },
-  { ax: 0, ay: POOL_CORNER_MOUTH_GAP + 2.5, bx: -C_DEPTH, by: POOL_CORNER_MOUTH_GAP + 2.5 - C_RUN, pocketIndex: 0 },
-  // Pocket 1 (top side, 104° tighter angled facings)
-  { ax: POOL_TABLE_W / 2 - POOL_SIDE_MOUTH_GAP - 1.2, ay: 0, bx: POOL_TABLE_W / 2 - POOL_SIDE_MOUTH_GAP - 1.2 + S_RUN, by: -S_DEPTH, pocketIndex: 1 },
-  { ax: POOL_TABLE_W / 2 + POOL_SIDE_MOUTH_GAP + 1.2, ay: 0, bx: POOL_TABLE_W / 2 + POOL_SIDE_MOUTH_GAP + 1.2 - S_RUN, by: -S_DEPTH, pocketIndex: 1 },
-  // Pocket 2 (top-right corner, 142° angled facings)
-  { ax: POOL_TABLE_W - POOL_CORNER_MOUTH_GAP - 2.5, ay: 0, bx: POOL_TABLE_W - POOL_CORNER_MOUTH_GAP - 2.5 + C_RUN, by: -C_DEPTH, pocketIndex: 2 },
-  { ax: POOL_TABLE_W, ay: POOL_CORNER_MOUTH_GAP + 2.5, bx: POOL_TABLE_W + C_DEPTH, by: POOL_CORNER_MOUTH_GAP + 2.5 - C_RUN, pocketIndex: 2 },
-  // Pocket 3 (bottom-left corner, 142° angled facings)
-  { ax: POOL_CORNER_MOUTH_GAP + 2.5, ay: POOL_TABLE_H, bx: POOL_CORNER_MOUTH_GAP + 2.5 - C_RUN, by: POOL_TABLE_H + C_DEPTH, pocketIndex: 3 },
-  { ax: 0, ay: POOL_TABLE_H - POOL_CORNER_MOUTH_GAP - 2.5, bx: -C_DEPTH, by: POOL_TABLE_H - POOL_CORNER_MOUTH_GAP - 2.5 + C_RUN, pocketIndex: 3 },
-  // Pocket 4 (bottom side, 104° tighter angled facings)
-  { ax: POOL_TABLE_W / 2 - POOL_SIDE_MOUTH_GAP - 1.2, ay: POOL_TABLE_H, bx: POOL_TABLE_W / 2 - POOL_SIDE_MOUTH_GAP - 1.2 + S_RUN, by: POOL_TABLE_H + S_DEPTH, pocketIndex: 4 },
-  { ax: POOL_TABLE_W / 2 + POOL_SIDE_MOUTH_GAP + 1.2, ay: POOL_TABLE_H, bx: POOL_TABLE_W / 2 + POOL_SIDE_MOUTH_GAP + 1.2 - S_RUN, by: POOL_TABLE_H + S_DEPTH, pocketIndex: 4 },
-  // Pocket 5 (bottom-right corner, 142° angled facings)
-  { ax: POOL_TABLE_W - POOL_CORNER_MOUTH_GAP - 2.5, ay: POOL_TABLE_H, bx: POOL_TABLE_W - POOL_CORNER_MOUTH_GAP - 2.5 + C_RUN, by: POOL_TABLE_H + C_DEPTH, pocketIndex: 5 },
-  { ax: POOL_TABLE_W, ay: POOL_TABLE_H - POOL_CORNER_MOUTH_GAP - 2.5, bx: POOL_TABLE_W + C_DEPTH, by: POOL_TABLE_H - POOL_CORNER_MOUTH_GAP - 2.5 + C_RUN, pocketIndex: 5 },
+  // Pocket 0 (top-left corner, 140°)
+  makeTangentFacing(C_END, -JR, -C_SIN, C_COS, -C_COS, -C_SIN, C_LEN, 0),
+  makeTangentFacing(-JR, C_END, C_COS, -C_SIN, -C_SIN, -C_COS, C_LEN, 0),
+  // Pocket 1 (top side, 106°)
+  makeTangentFacing(MID_X - S_HALF, -JR, S_SIN, S_COS, S_COS, -S_SIN, S_LEN, 1),
+  makeTangentFacing(MID_X + S_HALF, -JR, -S_SIN, S_COS, -S_COS, -S_SIN, S_LEN, 1),
+  // Pocket 2 (top-right corner, 140°)
+  makeTangentFacing(POOL_TABLE_W - C_END, -JR, C_SIN, C_COS, C_COS, -C_SIN, C_LEN, 2),
+  makeTangentFacing(POOL_TABLE_W + JR, C_END, -C_COS, -C_SIN, C_SIN, -C_COS, C_LEN, 2),
+  // Pocket 3 (bottom-left corner, 140°)
+  makeTangentFacing(C_END, POOL_TABLE_H + JR, -C_SIN, -C_COS, -C_COS, C_SIN, C_LEN, 3),
+  makeTangentFacing(-JR, POOL_TABLE_H - C_END, C_COS, C_SIN, -C_SIN, C_COS, C_LEN, 3),
+  // Pocket 4 (bottom side, 106°)
+  makeTangentFacing(MID_X - S_HALF, POOL_TABLE_H + JR, S_SIN, -S_COS, S_COS, S_SIN, S_LEN, 4),
+  makeTangentFacing(MID_X + S_HALF, POOL_TABLE_H + JR, -S_SIN, -S_COS, -S_COS, S_SIN, S_LEN, 4),
+  // Pocket 5 (bottom-right corner, 140°)
+  makeTangentFacing(POOL_TABLE_W - C_END, POOL_TABLE_H + JR, C_SIN, -C_COS, C_COS, C_SIN, C_LEN, 5),
+  makeTangentFacing(POOL_TABLE_W + JR, POOL_TABLE_H - C_END, -C_COS, C_SIN, C_SIN, C_COS, C_LEN, 5),
+];
+
+/** Sample smooth circular arc points along a rounded cushion jaw knuckle from angle a0 to a1 */
+function sampleJawArc(
+  jx: number,
+  jy: number,
+  a0: number,
+  a1: number,
+  steps = 6,
+): [number, number][] {
+  const pts: [number, number][] = [];
+  for (let i = 0; i <= steps; i += 1) {
+    const a = a0 + ((a1 - a0) * i) / steps;
+    pts.push([jx + Math.cos(a) * JR, jy + Math.sin(a) * JR]);
+  }
+  return pts;
+}
+
+/** Intersect a facing ray (ax,ay)->(bx,by) with horizontal line y = yTarget or vertical line x = xTarget */
+function intersectFacingWithY(f: PoolPocketFacingDef, yTarget: number): [number, number] {
+  const dy = f.by - f.ay;
+  const t = Math.abs(dy) > 1e-5 ? (yTarget - f.ay) / dy : 1;
+  return [f.ax + (f.bx - f.ax) * t, yTarget];
+}
+
+function intersectFacingWithX(f: PoolPocketFacingDef, xTarget: number): [number, number] {
+  const dx = f.bx - f.ax;
+  const t = Math.abs(dx) > 1e-5 ? (xTarget - f.ax) / dx : 1;
+  return [xTarget, f.ay + (f.by - f.ay) * t];
+}
+
+/**
+ * Exact visual cushion rail polygons derived directly from `POOL_JAW_POSTS` and `POOL_POCKET_FACINGS`
+ * so the rendered rubber cushions, rounded knuckles, and angled pocket facings match physics 1:1.
+ */
+const CD = POOL_CUSHION_DEPTH;
+export const POOL_CUSHION_VISUALS: readonly PoolCushionVisualDef[] = [
+  // 0: Top-left long cushion (between pocket 0 top facing [0] and pocket 1 left facing [2])
+  {
+    points: [
+      intersectFacingWithY(POOL_POCKET_FACINGS[0], -CD),
+      intersectFacingWithY(POOL_POCKET_FACINGS[2], -CD),
+      ...sampleJawArc(MID_X - S_HALF, -JR, Math.atan2(S_COS, S_SIN), Math.PI / 2),
+      ...sampleJawArc(C_END, -JR, Math.PI / 2, Math.atan2(C_COS, -C_SIN)),
+    ],
+    gradFrom: [0, -CD],
+    gradTo: [0, 0],
+  },
+  // 1: Top-right long cushion (between pocket 1 right facing [3] and pocket 2 top facing [4])
+  {
+    points: [
+      intersectFacingWithY(POOL_POCKET_FACINGS[3], -CD),
+      intersectFacingWithY(POOL_POCKET_FACINGS[4], -CD),
+      ...sampleJawArc(POOL_TABLE_W - C_END, -JR, Math.atan2(C_COS, C_SIN), Math.PI / 2),
+      ...sampleJawArc(MID_X + S_HALF, -JR, Math.PI / 2, Math.atan2(S_COS, -S_SIN)),
+    ],
+    gradFrom: [0, -CD],
+    gradTo: [0, 0],
+  },
+  // 2: Bottom-left long cushion (between pocket 3 bottom facing [6] and pocket 4 left facing [8])
+  {
+    points: [
+      intersectFacingWithY(POOL_POCKET_FACINGS[6], POOL_TABLE_H + CD),
+      ...sampleJawArc(C_END, POOL_TABLE_H + JR, Math.atan2(-C_COS, -C_SIN), -Math.PI / 2),
+      ...sampleJawArc(MID_X - S_HALF, POOL_TABLE_H + JR, -Math.PI / 2, Math.atan2(-S_COS, S_SIN)),
+      intersectFacingWithY(POOL_POCKET_FACINGS[8], POOL_TABLE_H + CD),
+    ],
+    gradFrom: [0, POOL_TABLE_H + CD],
+    gradTo: [0, POOL_TABLE_H],
+  },
+  // 3: Bottom-right long cushion (between pocket 4 right facing [9] and pocket 5 bottom facing [10])
+  {
+    points: [
+      intersectFacingWithY(POOL_POCKET_FACINGS[9], POOL_TABLE_H + CD),
+      ...sampleJawArc(MID_X + S_HALF, POOL_TABLE_H + JR, Math.atan2(-S_COS, -S_SIN), -Math.PI / 2),
+      ...sampleJawArc(POOL_TABLE_W - C_END, POOL_TABLE_H + JR, -Math.PI / 2, Math.atan2(-C_COS, C_SIN)),
+      intersectFacingWithY(POOL_POCKET_FACINGS[10], POOL_TABLE_H + CD),
+    ],
+    gradFrom: [0, POOL_TABLE_H + CD],
+    gradTo: [0, POOL_TABLE_H],
+  },
+  // 4: Left short cushion (between pocket 0 left facing [1] and pocket 3 left facing [7])
+  {
+    points: [
+      intersectFacingWithX(POOL_POCKET_FACINGS[1], -CD),
+      ...sampleJawArc(-JR, C_END, Math.atan2(-C_SIN, C_COS), 0),
+      ...sampleJawArc(-JR, POOL_TABLE_H - C_END, 0, Math.atan2(C_SIN, C_COS)),
+      intersectFacingWithX(POOL_POCKET_FACINGS[7], -CD),
+    ],
+    gradFrom: [-CD, 0],
+    gradTo: [0, 0],
+  },
+  // 5: Right short cushion (between pocket 2 right facing [5] and pocket 5 right facing [11])
+  {
+    points: [
+      intersectFacingWithX(POOL_POCKET_FACINGS[5], POOL_TABLE_W + CD),
+      intersectFacingWithX(POOL_POCKET_FACINGS[11], POOL_TABLE_W + CD),
+      ...sampleJawArc(POOL_TABLE_W + JR, POOL_TABLE_H - C_END, Math.atan2(C_SIN, -C_COS), Math.PI),
+      ...sampleJawArc(POOL_TABLE_W + JR, C_END, -Math.PI, Math.atan2(-C_SIN, -C_COS)),
+    ],
+    gradFrom: [POOL_TABLE_W + CD, 0],
+    gradTo: [POOL_TABLE_W, 0],
+  },
+];
+
+/**
+ * Cloth pocket throat shelf polygons (between each pocket's two angled facings)
+ * so the felt cloth extends realistically into all 6 pocket jaws right up to the curved slate drop lip.
+ */
+export const POOL_POCKET_THROATS: readonly PoolPocketThroatPoly[] = [
+  // Pocket 0 (top-left)
+  {
+    pocketIndex: 0,
+    points: [
+      [C_END, 0],
+      [POOL_POCKET_FACINGS[0].ax, POOL_POCKET_FACINGS[0].ay],
+      [POOL_POCKET_FACINGS[0].bx, POOL_POCKET_FACINGS[0].by],
+      [POOL_POCKETS[0].x, POOL_POCKETS[0].y],
+      [POOL_POCKET_FACINGS[1].bx, POOL_POCKET_FACINGS[1].by],
+      [POOL_POCKET_FACINGS[1].ax, POOL_POCKET_FACINGS[1].ay],
+      [0, C_END],
+      [0, 0],
+    ],
+  },
+  // Pocket 1 (top side)
+  {
+    pocketIndex: 1,
+    points: [
+      [MID_X - S_HALF, 0],
+      [POOL_POCKET_FACINGS[2].ax, POOL_POCKET_FACINGS[2].ay],
+      [POOL_POCKET_FACINGS[2].bx, POOL_POCKET_FACINGS[2].by],
+      [POOL_POCKET_FACINGS[3].bx, POOL_POCKET_FACINGS[3].by],
+      [POOL_POCKET_FACINGS[3].ax, POOL_POCKET_FACINGS[3].ay],
+      [MID_X + S_HALF, 0],
+    ],
+  },
+  // Pocket 2 (top-right)
+  {
+    pocketIndex: 2,
+    points: [
+      [POOL_TABLE_W - C_END, 0],
+      [POOL_POCKET_FACINGS[4].ax, POOL_POCKET_FACINGS[4].ay],
+      [POOL_POCKET_FACINGS[4].bx, POOL_POCKET_FACINGS[4].by],
+      [POOL_POCKETS[2].x, POOL_POCKETS[2].y],
+      [POOL_POCKET_FACINGS[5].bx, POOL_POCKET_FACINGS[5].by],
+      [POOL_POCKET_FACINGS[5].ax, POOL_POCKET_FACINGS[5].ay],
+      [POOL_TABLE_W, C_END],
+      [POOL_TABLE_W, 0],
+    ],
+  },
+  // Pocket 3 (bottom-left)
+  {
+    pocketIndex: 3,
+    points: [
+      [C_END, POOL_TABLE_H],
+      [POOL_POCKET_FACINGS[6].ax, POOL_POCKET_FACINGS[6].ay],
+      [POOL_POCKET_FACINGS[6].bx, POOL_POCKET_FACINGS[6].by],
+      [POOL_POCKETS[3].x, POOL_POCKETS[3].y],
+      [POOL_POCKET_FACINGS[7].bx, POOL_POCKET_FACINGS[7].by],
+      [POOL_POCKET_FACINGS[7].ax, POOL_POCKET_FACINGS[7].ay],
+      [0, POOL_TABLE_H - C_END],
+      [0, POOL_TABLE_H],
+    ],
+  },
+  // Pocket 4 (bottom side)
+  {
+    pocketIndex: 4,
+    points: [
+      [MID_X - S_HALF, POOL_TABLE_H],
+      [POOL_POCKET_FACINGS[8].ax, POOL_POCKET_FACINGS[8].ay],
+      [POOL_POCKET_FACINGS[8].bx, POOL_POCKET_FACINGS[8].by],
+      [POOL_POCKET_FACINGS[9].bx, POOL_POCKET_FACINGS[9].by],
+      [POOL_POCKET_FACINGS[9].ax, POOL_POCKET_FACINGS[9].ay],
+      [MID_X + S_HALF, POOL_TABLE_H],
+    ],
+  },
+  // Pocket 5 (bottom-right)
+  {
+    pocketIndex: 5,
+    points: [
+      [POOL_TABLE_W - C_END, POOL_TABLE_H],
+      [POOL_POCKET_FACINGS[10].ax, POOL_POCKET_FACINGS[10].ay],
+      [POOL_POCKET_FACINGS[10].bx, POOL_POCKET_FACINGS[10].by],
+      [POOL_POCKETS[5].x, POOL_POCKETS[5].y],
+      [POOL_POCKET_FACINGS[11].bx, POOL_POCKET_FACINGS[11].by],
+      [POOL_POCKET_FACINGS[11].ax, POOL_POCKET_FACINGS[11].ay],
+      [POOL_TABLE_W, POOL_TABLE_H - C_END],
+      [POOL_TABLE_W, POOL_TABLE_H],
+    ],
+  },
 ];
 
 export type PoolPhysicsEvent =
   | { type: 'ball'; ballA: number; ballB: number; speed: number; x: number; y: number }
   | { type: 'cushion'; ballId: number; speed: number; x: number; y: number; nx: number; ny: number }
   | { type: 'jaw'; ballId: number; pocketIndex: number; speed: number; x: number; y: number }
-  | { type: 'pocket'; ballId: number; pocketIndex: number; speed: number; x: number; y: number }
+  | {
+      type: 'pocket';
+      ballId: number;
+      pocketIndex: number;
+      speed: number;
+      x: number;
+      y: number;
+      grazedJaw: boolean;
+    }
+  | { type: 'pocket_backwall'; ballId: number; pocketIndex: number; speed: number; x: number; y: number }
   | { type: 'pocket_complete'; ballId: number; pocketIndex: number };
 
 export interface PoolShotTelemetry {
@@ -463,6 +775,8 @@ export function applyShotToBalls(balls: PoolBall[], shot: PoolShotEvent): void {
   cue.pocketIndex = undefined;
   cue.sinkProgress = 0;
   cue.pocketDropTime = 0;
+  cue.pocketHitBackWall = false;
+  cue.jawGrazeTimer = 0;
   cue.x = shot.cueX;
   cue.y = shot.cueY;
   cue.vx = dirX * speed;
@@ -545,23 +859,34 @@ export function stepPoolSimulation(
   const minDist = POOL_BALL_RADIUS * 2;
   const minDistSq = minDist * minDist;
 
-  // 0. Advance physical slate-lip vertical free-fall drop (`pocketing` state: NO fake spirals!)
+  // 0. Advance physical slate-lip vertical free-fall drop (`pocketing` state: ~220-320ms ballistic drop)
   for (let i = 0; i < balls.length; i += 1) {
     const b = balls[i];
     if (!b.pocketing) continue;
     const pocket = b.pocketIndex !== undefined ? POOL_POCKETS[b.pocketIndex] : undefined;
     b.pocketDropTime = (b.pocketDropTime ?? 0) + dt;
 
-    // Real vertical gravity acceleration (z = 0 at slate surface, z = 1 at bottom of leather pocket well)
-    const vz = (b.pocketDropVz ?? 0.6) + 12.2 * dt;
+    // Rapid tournament ballistic gravity (completes in ~220-300ms, never floaty)
+    const vz = (b.pocketDropVz ?? 0.85) + 20.5 * dt;
     const z = clamp((b.pocketDropZ ?? 0) + vz * dt, 0, 1);
     b.pocketDropVz = vz;
     b.pocketDropZ = z;
     b.sinkProgress = z;
 
-    // Preserve real horizontal entry momentum inside the pocket well, deflecting softly off the curved leather back-wall
+    // Preserve incoming horizontal velocity while gently accelerating inward off the curved slate lip
     let pvx = b.pocketVelX ?? 0;
     let pvy = b.pocketVelY ?? 0;
+    if (pocket) {
+      const preDx = b.x - pocket.x;
+      const preDy = b.y - pocket.y;
+      const preDist = Math.hypot(preDx, preDy);
+      if (z < 0.36 && preDist > 1) {
+        const lipAccel = 145 * (1 - z / 0.36);
+        pvx -= (preDx / preDist) * lipAccel * dt;
+        pvy -= (preDy / preDist) * lipAccel * dt;
+      }
+    }
+
     b.x += pvx * dt;
     b.y += pvy * dt;
 
@@ -573,30 +898,38 @@ export function stepPoolSimulation(
       if (dist > maxDist && dist > 0.001) {
         const nx = dx / dist;
         const ny = dy / dist;
-        b.x = pocket.x + nx * maxDist;
-        b.y = pocket.y + ny * maxDist;
         const vn = pvx * nx + pvy * ny;
+        // Only collide & clamp when traveling OUTWARD into the curved back leather wall (zero front-lip snap!)
         if (vn > 0) {
-          // Padded leather pocket wall absorbs most horizontal rebound energy
-          pvx -= 1.28 * vn * nx;
-          pvy -= 1.28 * vn * ny;
+          b.x = pocket.x + nx * maxDist;
+          b.y = pocket.y + ny * maxDist;
+          if (!b.pocketHitBackWall && vn > 24) {
+            b.pocketHitBackWall = true;
+            eventsOut?.push({
+              type: 'pocket_backwall',
+              ballId: b.id,
+              pocketIndex: pocket.index,
+              speed: vn,
+              x: pocket.x,
+              y: pocket.y,
+            });
+          }
+          // Heavy padded leather back wall kills horizontal speed (restitution 0.18 + strong leather damping)
+          pvx -= (1 + POOL_BACK_WALL_RESTITUTION) * vn * nx;
+          pvy -= (1 + POOL_BACK_WALL_RESTITUTION) * vn * ny;
+          pvx *= 0.52;
+          pvy *= 0.52;
         }
-        pvx *= 0.72;
-        pvy *= 0.72;
-      }
-      // Subtle inward slate-bevel nudge only right as the sphere tips over the edge
-      if (z < 0.25 && dist > 1) {
-        pvx -= (dx / dist) * 55 * dt;
-        pvy -= (dy / dist) * 55 * dt;
       }
     }
-    // Gentle air/leather drag
-    const dropDrag = Math.exp(-dt * 2.6);
+
+    // Gentle air/leather cavity drag
+    const dropDrag = Math.exp(-dt * 2.4);
     b.pocketVelX = pvx * dropDrag;
     b.pocketVelY = pvy * dropDrag;
 
-    // Natural forward 3D tumble as the heavy resin sphere tips over the slate edge
-    const tumbleBoost = 1.15 + z * 0.65;
+    // Continuous 3D quaternion rolling & natural forward tumble as the resin sphere drops
+    const tumbleBoost = 1.1 + z * 0.55;
     rotateBallQuaternion(b, b.wx * tumbleBoost, b.wy * tumbleBoost, b.wz, dt);
 
     if (z >= 1) {
@@ -714,6 +1047,11 @@ export function stepPoolSimulation(
         b.spinX = 0;
       }
 
+      // Decay recent jaw-graze flag cleanly
+      if (b.jawGrazeTimer && b.jawGrazeTimer > 0) {
+        b.jawGrazeTimer = Math.max(0, b.jawGrazeTimer - subDt);
+      }
+
       // Maintain legacy rollDir/rollAngle for any listeners
       const curSpd = Math.hypot(b.vx, b.vy);
       if (curSpd > 0.5) {
@@ -735,9 +1073,10 @@ export function stepPoolSimulation(
         const dist = Math.hypot(dx, dy);
 
         // Ball tips & drops ONLY once its center of mass crosses the physical curved slate shelf cutout
-        if (dist < pocket.lipRadius) {
+        if (dist <= pocket.lipRadius) {
           const entrySpeed = Math.hypot(b.vx, b.vy);
           const safeDist = Math.max(1, dist);
+          const grazedJaw = (b.jawGrazeTimer ?? 0) > 0;
 
           b.pocketing = true;
           b.pocketed = true;
@@ -745,10 +1084,12 @@ export function stepPoolSimulation(
           b.sinkProgress = 0;
           b.pocketDropTime = 0;
           b.pocketDropZ = 0;
-          // Faster entry tips faster over the edge (~310ms), slow lip hangers tip gently (~410ms)
-          b.pocketDropVz = clamp(0.45 + (entrySpeed / 900) * 1.45, 0.45, 1.9);
-          // Preserve real linear entry trajectory inside the pocket well (damped slightly by lip friction)
-          const velCarry = clamp(0.55 + (entrySpeed / 1400) * 0.25, 0.55, 0.78);
+          b.pocketHitBackWall = false;
+          b.jawGrazeTimer = 0;
+          // Rapid tournament drop (~225ms fast shots, ~285ms slow lip hangers)
+          b.pocketDropVz = clamp(0.65 + (entrySpeed / 1050) * 1.45, 0.65, 2.1);
+          // Preserve real linear entry trajectory inside the pocket well
+          const velCarry = clamp(0.62 + (entrySpeed / 1400) * 0.22, 0.62, 0.84);
           b.pocketVelX = b.vx * velCarry;
           b.pocketVelY = b.vy * velCarry;
 
@@ -774,6 +1115,7 @@ export function stepPoolSimulation(
             speed: entrySpeed,
             x: pocket.x,
             y: pocket.y,
+            grazedJaw,
           });
           break;
         }
@@ -862,7 +1204,7 @@ export function stepPoolSimulation(
         }
       }
 
-      // Rounded rubber pocket jaw knuckles & angled pocket facings (~142° corners, ~104° sides)
+      // Rounded rubber pocket jaw knuckles & angled pocket facings (140° corners, 106° sides)
       let hitJawSpeed = 0;
       let hitJawPocket = -1;
       let hitJawX = b.x;
@@ -883,9 +1225,8 @@ export function stepPoolSimulation(
           const vn = b.vx * nx + b.vy * ny;
           if (vn < 0) {
             const impact = Math.abs(vn);
-            const jawRestitution = POOL_CUSHION_RESTITUTION * 0.88;
-            b.vx -= (1 + jawRestitution) * vn * nx;
-            b.vy -= (1 + jawRestitution) * vn * ny;
+            b.vx -= (1 + POOL_JAW_RESTITUTION) * vn * nx;
+            b.vy -= (1 + POOL_JAW_RESTITUTION) * vn * ny;
             const vt = -b.vx * ny + b.vy * nx;
             b.wz += clamp((vt / POOL_BALL_RADIUS) * 0.14, -14, 14);
             if (impact > hitJawSpeed) {
@@ -921,9 +1262,8 @@ export function stepPoolSimulation(
           const vn = b.vx * nx + b.vy * ny;
           if (vn < 0) {
             const impact = Math.abs(vn);
-            const facingRestitution = POOL_CUSHION_RESTITUTION * 0.84;
-            b.vx -= (1 + facingRestitution) * vn * nx;
-            b.vy -= (1 + facingRestitution) * vn * ny;
+            b.vx -= (1 + POOL_JAW_RESTITUTION) * vn * nx;
+            b.vy -= (1 + POOL_JAW_RESTITUTION) * vn * ny;
             if (impact > hitJawSpeed) {
               hitJawSpeed = impact;
               hitJawPocket = seg.pocketIndex;
@@ -934,23 +1274,24 @@ export function stepPoolSimulation(
         }
       }
 
-      // Hard outer safety clamp so no ball can ever escape table bounds even on max-power edge hits
-      if (b.x < -8) {
-        b.x = -8;
-        b.vx = Math.abs(b.vx) * 0.5;
-      } else if (b.x > POOL_TABLE_W + 8) {
-        b.x = POOL_TABLE_W + 8;
-        b.vx = -Math.abs(b.vx) * 0.5;
+      // Outer safety bounds sit well behind all 6 pocket throats so deep pocket shots never bounce off phantom walls
+      if (b.x < -28) {
+        b.x = -28;
+        b.vx = Math.abs(b.vx) * 0.4;
+      } else if (b.x > POOL_TABLE_W + 28) {
+        b.x = POOL_TABLE_W + 28;
+        b.vx = -Math.abs(b.vx) * 0.4;
       }
-      if (b.y < -8) {
-        b.y = -8;
-        b.vy = Math.abs(b.vy) * 0.5;
-      } else if (b.y > POOL_TABLE_H + 8) {
-        b.y = POOL_TABLE_H + 8;
-        b.vy = -Math.abs(b.vy) * 0.5;
+      if (b.y < -28) {
+        b.y = -28;
+        b.vy = Math.abs(b.vy) * 0.4;
+      } else if (b.y > POOL_TABLE_H + 28) {
+        b.y = POOL_TABLE_H + 28;
+        b.vy = -Math.abs(b.vy) * 0.4;
       }
 
       if (hitJawSpeed > 18 && hitJawPocket >= 0) {
+        b.jawGrazeTimer = 0.24;
         if (telemetry) {
           if (telemetry.firstHitBallId !== null) {
             telemetry.cushionContactAfterFirstHit = true;

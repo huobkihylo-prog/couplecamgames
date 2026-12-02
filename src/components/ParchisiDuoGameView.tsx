@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Bot, Crown, MicOff, RotateCcw } from 'lucide-react';
+import { ArrowLeft, BookOpen, Bot, Crown, Mic, MicOff, RotateCcw } from 'lucide-react';
 import type {
   ConnectionMode,
   DiceSkin,
@@ -11,6 +11,7 @@ import type {
   PeerMessage,
   RoomPlayerSlot,
   RoomSeatIndex,
+  VoiceConnectionStatus,
 } from '../types/duoplay';
 import { COLOR_PALETTE, PARCHISI_HOME_PROGRESS } from '../game/parchisiBoard';
 import {
@@ -32,6 +33,8 @@ import { ParchisiBoardSvg, type FloatingReactionItem } from './ParchisiBoardSvg'
 import { PARCHISI_DICE_ROLL_MS, ParchisiDice3D } from './ParchisiDice3D';
 import { ParchisiRulesModal } from './ParchisiRulesModal';
 import { ThrowablePopover } from './ThrowableArtwork';
+import { GameFullscreenButton } from './GameFullscreenIcon';
+import { LocalSpeakingBars } from './VoiceStatusBadge';
 
 interface ParchisiDuoGameViewProps {
   localName: string;
@@ -47,17 +50,24 @@ interface ParchisiDuoGameViewProps {
   micMuted: boolean;
   hasLocalMic: boolean;
   localAudioLevel: number;
+  voiceStatus?: VoiceConnectionStatus;
   partnerMicMuted: boolean;
   localSpeaking: boolean;
   remoteSpeaking: boolean;
   remoteSpeakingBySeat: Record<number, boolean>;
   onToggleMic: () => void;
+  onRetryVoiceCall?: () => void;
   rulesOpen: boolean;
+  onOpenRules?: () => void;
   onCloseRules: () => void;
   onRecordVictory: () => void;
   onSendPeerMessage: (msg: PeerMessage) => void;
   registerPeerHandler: (handler: ((msg: PeerMessage) => void) | null) => void;
+  isHostOrAi?: boolean;
   onReturnToRoomMenu: () => void;
+  onRequestLeaveRoom?: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
   onThrowReaction?: (item: import('../types/duoplay').ThrowableItemId, targetSeat: RoomSeatIndex) => void;
   reactionCooldownActive?: boolean;
 }
@@ -193,16 +203,26 @@ export function ParchisiDuoGameView({
   roomGameState,
   onCommitRoomGameState,
   micMuted,
+  hasLocalMic,
+  localAudioLevel,
+  voiceStatus = 'idle',
   partnerMicMuted,
   localSpeaking,
   remoteSpeaking,
   remoteSpeakingBySeat,
+  onToggleMic,
+  onRetryVoiceCall,
   rulesOpen,
+  onOpenRules,
   onCloseRules,
   onRecordVictory,
   onSendPeerMessage,
   registerPeerHandler,
+  isHostOrAi = true,
   onReturnToRoomMenu,
+  onRequestLeaveRoom,
+  isFullscreen = false,
+  onToggleFullscreen,
   onThrowReaction,
   reactionCooldownActive = false,
 }: ParchisiDuoGameViewProps) {
@@ -841,52 +861,208 @@ export function ParchisiDuoGameView({
       data-state-version={gameState.stateVersion}
       data-dice-count={gameState.diceCount}
       data-player-count={activeCount}
+      data-fullscreen={isFullscreen ? 'true' : 'false'}
       style={{
         backgroundImage:
           'radial-gradient(circle at 50% 42%, #FFFDF9 0%, #FAF7F2 60%, #F4EFE6 100%)',
         WebkitTapHighlightColor: 'transparent',
       }}
-      className="relative flex-1 min-h-0 h-full w-full overflow-hidden flex flex-col items-center justify-between px-1 sm:px-4 py-1 select-none touch-manipulation text-[#1F242D]"
+      className={`${
+        isFullscreen
+          ? 'fixed inset-0 z-40 h-[100dvh] w-[100dvw] pt-[env(safe-area-inset-top)] px-0.5 sm:px-2 pb-0'
+          : 'relative flex-1 min-h-0 h-full w-full px-1 sm:px-4 py-1'
+      } overflow-hidden flex flex-col items-center justify-between select-none touch-manipulation text-[#1F242D]`}
     >
-      {/* 1. SLIM 2-4 PLAYER HORIZONTAL STRIP */}
-      <div
-        data-testid="parchisi-players-strip"
-        className={`relative z-20 w-full max-w-[680px] grid gap-1.5 sm:gap-2 px-1 pt-0.5 shrink-0 ${stripGridClass}`}
-      >
-        {gameState.activeColors.map((color, idx) => {
-          const isLocal = color === localColor;
-          const slot = playerSlotByColor[color];
-          const isBot = isBotColor(color, gameState.mode);
-          const seatMuted = isLocal
-            ? micMuted
-            : !isBot && (slot ? slot.micMuted : partnerMicMuted);
-          const seatSpeaking = isLocal
-            ? localSpeaking
-            : !isBot && (remoteSpeakingBySeat[idx] ?? (idx === 1 ? remoteSpeaking : false));
+      {/* 1. WHISPER-SLIM FULLSCREEN FLOATING STRIP OR NORMAL 2-4 PLAYER STRIP */}
+      {isFullscreen ? (
+        <header
+          data-testid="parchisi-fullscreen-hud"
+          className="w-full min-h-[40px] sm:min-h-[44px] shrink-0 z-30 backdrop-blur-md bg-[#FAF7F2]/88 border-b border-[#EAE4DC]/80 shadow-[0_4px_14px_rgba(31,36,45,0.07)] flex items-center justify-between gap-1.5 px-1.5 sm:px-3 py-1 pl-[max(0.4rem,env(safe-area-inset-left))] pr-[max(0.4rem,env(safe-area-inset-right))]"
+        >
+          <button
+            type="button"
+            data-testid="parchisi-fs-lobby-btn"
+            onClick={isHostOrAi ? onReturnToRoomMenu : (onRequestLeaveRoom ?? onReturnToRoomMenu)}
+            aria-label={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+            title={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+            className="w-8 h-8 rounded-full bg-white/95 hover:bg-[#FFE8E2] border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-[#FF6B57] rtl:rotate-180" />
+          </button>
 
-          const seatIdx = (slot?.seat ?? idx) as RoomSeatIndex;
-          return (
-            <PlayerTagPill
-              key={color}
-              color={color}
-              seatIndex={seatIdx}
-              name={colorNames[color]}
-              homeCount={homeCount(color)}
-              isActiveTurn={gameState.turn === color && gameState.phase !== 'READY'}
-              turnSecondsLeft={turnSecondsLeft}
-              showMicMuted={seatMuted}
-              isSpeaking={seatSpeaking}
-              isBot={isBot}
-              mutedAriaLabel={t.micMuted}
-              canThrow={!isLocal && Boolean(onThrowReaction)}
-              throwAriaLabel={`${t.reactionTapToThrowAria} ${colorNames[color]}`}
-              onOpenThrowMenu={(rect) =>
-                setThrowTarget({ seat: seatIdx, name: colorNames[color], rect })
+          {/* Compact Player Status Pills (still tappable for Avatar Throwables / Tomato Splat) */}
+          <div
+            data-testid="parchisi-players-strip"
+            className="flex-1 min-w-0 overflow-x-auto no-scrollbar"
+          >
+            <div className="flex items-center gap-1 sm:gap-1.5 mx-auto w-max py-0.5 px-0.5">
+              {gameState.activeColors.map((color, idx) => {
+                const pal = COLOR_PALETTE[color];
+                const isLocal = color === localColor;
+                const slot = playerSlotByColor[color];
+                const isBot = isBotColor(color, gameState.mode);
+                const isTurn = gameState.turn === color && gameState.phase !== 'READY';
+                const seatIdx = (slot?.seat ?? idx) as RoomSeatIndex;
+                const seatSpeaking = isLocal
+                  ? localSpeaking
+                  : !isBot && (remoteSpeakingBySeat[idx] ?? (idx === 1 ? remoteSpeaking : false));
+                const wholeSec = Math.max(0, Math.ceil(turnSecondsLeft));
+                const pillCls = `inline-flex items-center gap-1 px-1.5 sm:px-2 py-0.5 rounded-full bg-white/95 border text-[10.5px] sm:text-[11px] font-extrabold shrink-0 transition-all ${
+                  isTurn ? 'shadow-xs' : 'border-[#EAE4DC] opacity-85'
+                }`;
+                const inner = (
+                  <>
+                    <span
+                      style={{ backgroundColor: pal.fill }}
+                      className={`w-3 h-3 sm:w-3.5 sm:h-3.5 rounded-full border border-white shrink-0 ${
+                        seatSpeaking ? 'ring-2 ring-[#22C55E]' : ''
+                      }`}
+                    />
+                    <span className="max-w-[48px] sm:max-w-[84px] truncate text-[#1F242D]">
+                      {colorNames[color]}
+                    </span>
+                    <span className="hidden sm:inline text-[10px] font-black text-[#6B7280] tabular-nums">
+                      {homeCount(color)}/4
+                    </span>
+                    {isTurn && (
+                      <span className="text-[9.5px] font-black text-[#FF6B57] tabular-nums">
+                        {wholeSec}s
+                      </span>
+                    )}
+                  </>
+                );
+
+                if (!isLocal && onThrowReaction) {
+                  return (
+                    <button
+                      key={color}
+                      type="button"
+                      data-testid={`parchisi-hud-${color}`}
+                      data-reaction-target={`seat-${seatIdx}`}
+                      aria-label={`${t.reactionTapToThrowAria} ${colorNames[color]}`}
+                      onClick={(e) =>
+                        setThrowTarget({
+                          seat: seatIdx,
+                          name: colorNames[color],
+                          rect: e.currentTarget.getBoundingClientRect(),
+                        })
+                      }
+                      style={{
+                        borderColor: isTurn ? pal.fill : undefined,
+                        boxShadow: isTurn ? `0 0 0 2px ${pal.fill}30` : undefined,
+                      }}
+                      className={`${pillCls} cursor-pointer hover:brightness-[0.98]`}
+                    >
+                      {inner}
+                    </button>
+                  );
+                }
+                return (
+                  <div
+                    key={color}
+                    data-testid={`parchisi-hud-${color}`}
+                    data-reaction-target={`seat-${seatIdx}`}
+                    style={{
+                      borderColor: isTurn ? pal.fill : undefined,
+                      boxShadow: isTurn ? `0 0 0 2px ${pal.fill}30` : undefined,
+                    }}
+                    className={pillCls}
+                  >
+                    {inner}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            <button
+              type="button"
+              data-testid="parchisi-fs-mic-btn"
+              onClick={
+                voiceStatus === 'blocked-failed' && onRetryVoiceCall ? onRetryVoiceCall : onToggleMic
               }
-            />
-          );
-        })}
-      </div>
+              aria-label={micMuted ? t.micMuted : t.micActive}
+              title={micMuted ? t.micMuted : t.micActive}
+              className={`h-7 sm:h-8 px-1.5 sm:px-2 rounded-full border shadow-xs inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                micMuted || !hasLocalMic
+                  ? 'bg-[#FFF0EE] border-[#FFC7BF] text-[#DC2626]'
+                  : 'bg-white/95 border-[#EAE4DC] text-[#15803D]'
+              }`}
+            >
+              {micMuted || !hasLocalMic ? (
+                <MicOff className="w-3.5 h-3.5" />
+              ) : (
+                <>
+                  <Mic className="w-3.5 h-3.5" />
+                  <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
+                </>
+              )}
+            </button>
+
+            {onOpenRules && (
+              <button
+                type="button"
+                data-testid="parchisi-fs-rules-btn"
+                onClick={onOpenRules}
+                aria-label={t.rulesShort}
+                title={t.rulesShort}
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white/95 hover:bg-[#FEF6DC] border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5 text-[#FF6B57]" />
+              </button>
+            )}
+
+            {onToggleFullscreen && (
+              <GameFullscreenButton
+                isFullscreen={true}
+                onToggle={onToggleFullscreen}
+                testId="parchisi-fullscreen-exit-btn"
+                size="sm"
+              />
+            )}
+          </div>
+        </header>
+      ) : (
+        <div
+          data-testid="parchisi-players-strip"
+          className={`relative z-20 w-full max-w-[680px] grid gap-1.5 sm:gap-2 px-1 pt-0.5 shrink-0 ${stripGridClass}`}
+        >
+          {gameState.activeColors.map((color, idx) => {
+            const isLocal = color === localColor;
+            const slot = playerSlotByColor[color];
+            const isBot = isBotColor(color, gameState.mode);
+            const seatMuted = isLocal
+              ? micMuted
+              : !isBot && (slot ? slot.micMuted : partnerMicMuted);
+            const seatSpeaking = isLocal
+              ? localSpeaking
+              : !isBot && (remoteSpeakingBySeat[idx] ?? (idx === 1 ? remoteSpeaking : false));
+
+            const seatIdx = (slot?.seat ?? idx) as RoomSeatIndex;
+            return (
+              <PlayerTagPill
+                key={color}
+                color={color}
+                seatIndex={seatIdx}
+                name={colorNames[color]}
+                homeCount={homeCount(color)}
+                isActiveTurn={gameState.turn === color && gameState.phase !== 'READY'}
+                turnSecondsLeft={turnSecondsLeft}
+                showMicMuted={seatMuted}
+                isSpeaking={seatSpeaking}
+                isBot={isBot}
+                mutedAriaLabel={t.micMuted}
+                canThrow={!isLocal && Boolean(onThrowReaction)}
+                throwAriaLabel={`${t.reactionTapToThrowAria} ${colorNames[color]}`}
+                onOpenThrowMenu={(rect) =>
+                  setThrowTarget({ seat: seatIdx, name: colorNames[color], rect })
+                }
+              />
+            );
+          })}
+        </div>
+      )}
 
       {/* Opponent Throwable Popover */}
       <ThrowablePopover
@@ -903,7 +1079,11 @@ export function ParchisiDuoGameView({
       />
 
       {/* 2. MAXIMIZED CENTER SQUARE PARCHEESI BOARD */}
-      <div className="relative z-10 w-full flex-1 min-h-0 flex items-center justify-center py-0.5 sm:py-1 [container-type:size]">
+      <div
+        className={`relative z-10 w-full flex-1 min-h-0 flex items-center justify-center ${
+          isFullscreen ? 'py-0.5' : 'py-0.5 sm:py-1'
+        } [container-type:size]`}
+      >
         <div className="relative w-[min(100cqw,100cqh)] h-[min(100cqw,100cqh)] flex items-center justify-center">
           <ParchisiBoardSvg
             state={gameState}
@@ -935,7 +1115,7 @@ export function ParchisiDuoGameView({
 
           {/* Victory Modal Overlay (GAME_OVER) */}
           {gameState.phase === 'GAME_OVER' && gameState.winner && (
-            <div className="absolute inset-0 z-40 flex items-center justify-center p-3 bg-[#1F242D]/40 backdrop-blur-xs rounded-2xl">
+            <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-[#1F242D]/40 backdrop-blur-xs">
               <div
                 data-testid="parchisi-victory-modal"
                 className="tactile-card w-full max-w-[336px] rounded-3xl bg-white p-5 text-center space-y-4"
@@ -1008,7 +1188,9 @@ export function ParchisiDuoGameView({
       {/* 3. ERGONOMIC BOTTOM COMMAND BAR (LOCKED 3D DICE + ROLL BUTTON AT BOTTOM FOR EVERY PLAYER) */}
       <div
         data-testid="parchisi-bottom-dock"
-        className="pwa-safe-bottom relative z-20 w-full max-w-[680px] px-1.5 sm:px-2 pt-1 pb-3 flex items-center gap-1.5 sm:gap-2 shrink-0"
+        className={`pwa-safe-bottom relative z-20 w-full max-w-[680px] px-1.5 sm:px-2 flex items-center gap-1.5 sm:gap-2 shrink-0 ${
+          isFullscreen ? 'pt-0.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'pt-1 pb-3'
+        }`}
       >
         {/* Center: 3D Styled Dice + Tactile 3D Coral Roll Button + Turn Indicator */}
         <div className="flex-1 min-w-0 flex flex-col items-center gap-1">

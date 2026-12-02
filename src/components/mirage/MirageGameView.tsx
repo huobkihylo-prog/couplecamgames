@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { RotateCcw, Shield, Sparkles } from 'lucide-react';
+import { ArrowLeft, BookOpen, Mic, MicOff, RotateCcw, Shield, Sparkles } from 'lucide-react';
 import {
   type ConnectionMode,
   type PeerMessage,
@@ -7,6 +7,7 @@ import {
   type RoomReactionKind,
   type RoomSeatIndex,
   type ThrowableItemId,
+  type VoiceConnectionStatus,
 } from '../../types/duoplay';
 import {
   applyMirageAction,
@@ -45,15 +46,25 @@ import {
   MirageChibiFigurineSvg,
 } from './MirageChibiArtwork';
 import { MirageIsometricBoard, type MirageDockMode } from './MirageIsometricBoard';
+import { GameFullscreenButton } from '../GameFullscreenIcon';
+import { LocalSpeakingBars } from '../VoiceStatusBadge';
 
 interface MirageGameViewProps {
   connectionMode: ConnectionMode;
   isHost: boolean;
+  isHostOrAi?: boolean;
   localSeat: RoomSeatIndex;
   roomPlayers: RoomPlayerSlot[];
   roomMirageState: MirageState | null;
   sfxMuted: boolean;
   rulesOpen: boolean;
+  onOpenRules?: () => void;
+  micMuted?: boolean;
+  hasLocalMic?: boolean;
+  localAudioLevel?: number;
+  voiceStatus?: VoiceConnectionStatus;
+  onToggleMic?: () => void;
+  onRetryVoiceCall?: () => void;
   localSpeaking?: boolean;
   remoteSpeakingBySeat?: Record<number, boolean>;
   onCloseRules: () => void;
@@ -69,6 +80,9 @@ interface MirageGameViewProps {
   onAppendSoloBotChat: (seat: RoomSeatIndex, senderName: string, text: string) => void;
   onVictory: () => void;
   onBackToRoomMenu: () => void;
+  onRequestLeaveRoom?: () => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 function playMirageTone(
@@ -141,11 +155,19 @@ function playMirageTone(
 export function MirageGameView({
   connectionMode,
   isHost,
+  isHostOrAi = true,
   localSeat,
   roomPlayers,
   roomMirageState,
   sfxMuted,
   rulesOpen,
+  onOpenRules,
+  micMuted = false,
+  hasLocalMic = true,
+  localAudioLevel = 0,
+  voiceStatus = 'idle',
+  onToggleMic,
+  onRetryVoiceCall,
   localSpeaking = false,
   remoteSpeakingBySeat = {},
   onCloseRules,
@@ -157,6 +179,9 @@ export function MirageGameView({
   onAppendSoloBotChat,
   onVictory,
   onBackToRoomMenu,
+  onRequestLeaveRoom,
+  isFullscreen = false,
+  onToggleFullscreen,
 }: MirageGameViewProps) {
   const { t, lang } = useI18n();
   const isSolo = connectionMode === 'solo';
@@ -598,15 +623,152 @@ export function MirageGameView({
   return (
     <div
       data-testid="mirage-game-view"
-      className="relative flex-1 min-h-0 w-full flex flex-col items-center justify-between overflow-hidden px-2.5 sm:px-5 pt-1.5 pb-2 select-none"
+      data-fullscreen={isFullscreen ? 'true' : 'false'}
+      className={`${
+        isFullscreen
+          ? 'fixed inset-0 z-40 h-[100dvh] w-[100dvw] pt-[env(safe-area-inset-top)] px-1 sm:px-3 pb-[max(0.4rem,env(safe-area-inset-bottom))] bg-[#FAF7F2]'
+          : 'relative flex-1 min-h-0 w-full px-2.5 sm:px-5 pt-1.5 pb-2'
+      } flex flex-col items-center justify-between overflow-hidden select-none`}
       style={{
         backgroundImage:
           'radial-gradient(680px 420px at 14% 8%, rgba(255, 232, 224, 0.52), transparent 68%), radial-gradient(620px 420px at 88% 18%, rgba(254, 245, 214, 0.56), transparent 68%), radial-gradient(540px 360px at 50% 92%, rgba(227, 244, 235, 0.45), transparent 72%)',
       }}
     >
-      {/* TOP SECTION: 4 Compact Chibi Player Pills + Crystal-Clear Vision Lens Pill */}
-      <div className="w-full max-w-2xl flex flex-col items-center gap-1.5 shrink-0 z-10">
-        {/* Compact Chibi Player Strip (clean 2x2 grid on mobile for 3-4P so zero pills ever clip; single centered row on desktop) */}
+      {/* FULLSCREEN SLIM TOP FLOATING STRIP */}
+      {isFullscreen && (
+        <header
+          data-testid="mirage-fullscreen-hud"
+          className="w-full min-h-[40px] sm:min-h-[44px] shrink-0 z-30 -mx-1 sm:-mx-3 px-2 sm:px-3 py-1 backdrop-blur-md bg-[#FAF7F2]/88 border-b border-[#EAE4DC]/80 shadow-[0_4px_14px_rgba(31,36,45,0.07)] flex items-center justify-between gap-1.5 pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))]"
+        >
+          <button
+            type="button"
+            data-testid="mirage-fs-lobby-btn"
+            onClick={isHostOrAi ? onBackToRoomMenu : (onRequestLeaveRoom ?? onBackToRoomMenu)}
+            aria-label={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+            title={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+            className="w-8 h-8 rounded-full bg-white/95 hover:bg-[#FFE8E2] border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5 text-[#FF6B57] rtl:rotate-180" />
+          </button>
+
+          {/* Compact Chibi Player Crown Pills (tappable for Avatar Throwables / Tomato Splat) */}
+          <div
+            data-testid="mirage-player-strip"
+            className="flex-1 min-w-0 overflow-x-auto no-scrollbar"
+          >
+            <div className="flex items-center gap-1 sm:gap-1.5 mx-auto w-max py-0.5 px-0.5">
+              {state.players.map((p) => {
+                const chibiMeta = getChibiMetaForSeat(p.seat);
+                const isCurrent = state.phase === 'PLAYING' && activePlayer.seat === p.seat;
+                const isMe = p.seat === localPlayer.seat;
+                const isSpeaking = isMe ? localSpeaking : Boolean(remoteSpeakingBySeat[p.seat]);
+
+                return (
+                  <button
+                    key={p.seat}
+                    type="button"
+                    data-testid={`mirage-player-pill-${p.seat}`}
+                    data-reaction-target={`seat-${p.seat}`}
+                    onClick={(e) => {
+                      if (!isMe) {
+                        setThrowTarget({
+                          seat: p.seat,
+                          name: p.name,
+                          rect: e.currentTarget.getBoundingClientRect(),
+                        });
+                      }
+                    }}
+                    aria-label={isMe ? p.name : `${t.reactionTapToThrowAria} ${p.name}`}
+                    style={{
+                      borderColor: isCurrent ? chibiMeta.ring : '#EAE4DC',
+                      boxShadow: isCurrent ? `0 0 0 2px ${chibiMeta.ring}40` : undefined,
+                    }}
+                    className={`inline-flex items-center gap-1 ps-1 pe-2 py-0.5 rounded-full bg-white/95 border shrink-0 transition-all touch-manipulation ${
+                      !isMe ? 'cursor-pointer hover:brightness-[0.98]' : 'cursor-default'
+                    }`}
+                  >
+                    <span
+                      className={`relative inline-flex items-center justify-center rounded-full shrink-0 ${
+                        isSpeaking ? 'ring-2 ring-[#22C55E]' : ''
+                      }`}
+                    >
+                      <MirageChibiFaceIcon seat={p.seat} className="w-5 h-5" />
+                    </span>
+                    <span className="hidden sm:inline text-[11px] font-extrabold text-[#1F242D] max-w-[74px] truncate">
+                      {p.name}
+                    </span>
+                    <span
+                      className="inline-flex items-center gap-0.5 text-[11px] font-black text-[#B47808] tabular-nums"
+                      title={`${p.crowns}/${MIRAGE_CROWNS_TO_WIN}`}
+                    >
+                      <span aria-hidden="true">👑</span>
+                      <span>{p.crowns}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1 shrink-0">
+            {onOpenRules && (
+              <button
+                type="button"
+                data-testid="mirage-fs-rules-btn"
+                onClick={onOpenRules}
+                aria-label={t.rulesShort}
+                title={t.rulesShort}
+                className="w-8 h-8 rounded-full bg-white/95 hover:bg-[#FEF6DC] border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#FF6B57] shrink-0 cursor-pointer transition-colors"
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+              </button>
+            )}
+
+            {onToggleMic && (
+              <button
+                type="button"
+                data-testid="mirage-fs-mic-btn"
+                onClick={
+                  voiceStatus === 'blocked-failed' && onRetryVoiceCall ? onRetryVoiceCall : onToggleMic
+                }
+                aria-label={micMuted ? t.micMuted : t.micActive}
+                title={micMuted ? t.micMuted : t.micActive}
+                className={`h-8 px-2 rounded-full border shadow-xs inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                  micMuted || !hasLocalMic
+                    ? 'bg-[#FFF0EE] border-[#FFC7BF] text-[#DC2626]'
+                    : 'bg-white/95 border-[#EAE4DC] text-[#15803D]'
+                }`}
+              >
+                {micMuted || !hasLocalMic ? (
+                  <MicOff className="w-3.5 h-3.5" />
+                ) : (
+                  <>
+                    <Mic className="w-3.5 h-3.5" />
+                    <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
+                  </>
+                )}
+              </button>
+            )}
+
+            {onToggleFullscreen && (
+              <GameFullscreenButton
+                isFullscreen={true}
+                onToggle={onToggleFullscreen}
+                testId="mirage-fullscreen-exit-btn"
+                size="sm"
+              />
+            )}
+          </div>
+        </header>
+      )}
+
+      {/* TOP SECTION: 4 Compact Chibi Player Pills (normal mode only) + Crystal-Clear Vision Lens Pill */}
+      <div
+        className={`w-full max-w-2xl flex flex-col items-center shrink-0 z-10 ${
+          isFullscreen ? 'mt-1 gap-0' : 'gap-1.5'
+        }`}
+      >
+        {!isFullscreen && (
         <div
           data-testid="mirage-player-strip"
           className={
@@ -692,6 +854,7 @@ export function MirageGameView({
             );
           })}
         </div>
+        )}
 
         {/* Crystal-Clear Vision Lens Pill (Directly Above Island) */}
         <div
@@ -753,6 +916,7 @@ export function MirageGameView({
           waveFlipActive={waveFlipActive}
           onTileClick={handleTileClick}
           getTileAriaLabel={getTileAriaLabel}
+          isFullscreen={isFullscreen}
         />
       </div>
 

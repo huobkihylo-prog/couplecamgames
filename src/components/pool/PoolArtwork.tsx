@@ -656,52 +656,6 @@ export function PoolRulesModal({
   );
 }
 
-/**
- * Crisp YouTube-style inline SVG icon for 8-Ball Pool Fullscreen toggle:
- * - Normal mode: 4 outward corner brackets (Enter Fullscreen)
- * - Fullscreen mode: 4 inward corner brackets (Exit Fullscreen)
- */
-export function PoolFullscreenIcon({
-  isFullscreen,
-  className = 'w-4 h-4',
-}: {
-  isFullscreen: boolean;
-  className?: string;
-}) {
-  if (isFullscreen) {
-    return (
-      <svg
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="2.35"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        className={className}
-        aria-hidden="true"
-      >
-        <path d="M9 4v5H4" />
-        <path d="M15 4v5h5" />
-        <path d="M9 20v-5H4" />
-        <path d="M15 20v-5h5" />
-      </svg>
-    );
-  }
-  return (
-    <svg
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.35"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={className}
-      aria-hidden="true"
-    >
-      <path d="M4 9V4h5" />
-      <path d="M20 9V4h-5" />
-      <path d="M4 15v5h5" />
-      <path d="M20 15v5h-5" />
-    </svg>
-  );
-}
+export { GameFullscreenIcon as PoolFullscreenIcon } from '../GameFullscreenIcon';
+
+

@@ -19,6 +19,7 @@ import { useI18n } from '../i18n/LanguageContext';
 import { TitritLogo3D } from './TitritLogo3D';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { LocalSpeakingBars, VoiceStatusBadge } from './VoiceStatusBadge';
+import { GameFullscreenButton } from './GameFullscreenIcon';
 
 interface SessionToolbarProps {
   screen: ScreenView;
@@ -39,6 +40,8 @@ interface SessionToolbarProps {
   onReturnToRoomMenu: () => void;
   onRequestLeaveRoom: () => void;
   onNotify?: (message: string, tone?: 'success' | 'info' | 'accent') => void;
+  isFullscreen?: boolean;
+  onToggleFullscreen?: () => void;
 }
 
 export function SessionToolbar({
@@ -60,6 +63,8 @@ export function SessionToolbar({
   onReturnToRoomMenu,
   onRequestLeaveRoom,
   onNotify,
+  isFullscreen = false,
+  onToggleFullscreen,
 }: SessionToolbarProps) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -234,6 +239,15 @@ export function SessionToolbar({
                 <Handshake className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
                 <span className="hidden sm:inline">{t.tradeShort}</span>
               </button>
+            )}
+
+            {onToggleFullscreen && (
+              <GameFullscreenButton
+                isFullscreen={isFullscreen}
+                onToggle={onToggleFullscreen}
+                testId="toolbar-fullscreen-btn"
+                size="sm"
+              />
             )}
           </div>
         </div>
