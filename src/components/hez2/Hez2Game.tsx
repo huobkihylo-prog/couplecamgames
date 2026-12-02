@@ -23,6 +23,7 @@ import {
   HEZ2_SUITS,
   type Hez2Action,
   type Hez2ActionToast,
+  type Hez2Card,
   type Hez2PlayerInfo,
   type Hez2State,
   type Hez2Suit,
@@ -32,8 +33,8 @@ import {
   computeAiHez2Action,
   createInitialHez2State,
   drawHez2Cards,
-  getPlayableCardIds,
   getTopDiscardCard,
+  isHez2CardPlayable,
   makeHez2PlayerId,
   playHez2Card,
 } from '../../game/hez2Rules';
@@ -207,18 +208,30 @@ export function Hez2Game({
   const [activeToast, setActiveToast] = useState<Hez2ActionToast | null>(null);
   const [suitPulseKey, setSuitPulseKey] = useState(0);
   const [skippedPlayerId, setSkippedPlayerId] = useState<string | null>(null);
+  const [rejectedShake, setRejectedShake] = useState<{ cardId: string; nonce: number } | null>(
+    null,
+  );
   const [throwTarget, setThrowTarget] = useState<{
     seat: RoomSeatIndex;
     name: string;
     rect: DOMRect;
   } | null>(null);
 
+  const rejectedShakeTimerRef = useRef<number | null>(null);
   const lastAudioSeqRef = useRef<number>(state.lastMove?.seq ?? 0);
   const lastToastSeqRef = useRef<number>(state.lastActionToast?.seq ?? 0);
   const victoryRecordedMatchRef = useRef<string>('');
   const prevSuitRef = useRef<Hez2Suit>(state.activeSuit);
   const prevDeckLenRef = useRef<number>(state.deck.length);
   const prevMatchIdRef = useRef<string>(state.matchId);
+
+  useEffect(() => {
+    return () => {
+      if (rejectedShakeTimerRef.current !== null) {
+        window.clearTimeout(rejectedShakeTimerRef.current);
+      }
+    };
+  }, []);
 
   // Preload the 12×4 Moroccan Ronda sprite sheet once on mount (zero flicker on 4G/5G)
   useEffect(() => {
@@ -488,18 +501,33 @@ export function Hez2Game({
   const localFinishIdx = state.finishedOrder.indexOf(localPlayerId);
   const isLocalFinished = localFinishIdx >= 0;
 
-  const playableSet = useMemo(() => {
-    if (!isMyTurn) return new Set<string>();
-    return new Set(getPlayableCardIds(state, localPlayerId));
-  }, [isMyTurn, state, localPlayerId]);
-
-  const mustDrawNow = isMyTurn && (playableSet.size === 0 || state.pendingDrawCount > 0);
   const topDiscard = getTopDiscardCard(state);
   const peekDiscards = useMemo(() => {
     if (state.discardPile.length <= 1) return [];
     const start = Math.max(0, state.discardPile.length - 4);
     return state.discardPile.slice(start, state.discardPile.length - 1);
   }, [state.discardPile]);
+
+  // Handle tapping a card in the local hand:
+  // Legal card plays normally; illegal card triggers a brief ~220ms horizontal shake with zero hints.
+  const handleHandCardTap = useCallback(
+    (card: Hez2Card) => {
+      if (!isMyTurn) return;
+      if (isHez2CardPlayable(stateRef.current, localPlayerId, card)) {
+        dispatchLocalAction({ type: 'PLAY_CARD', cardId: card.id });
+        return;
+      }
+      if (rejectedShakeTimerRef.current !== null) {
+        window.clearTimeout(rejectedShakeTimerRef.current);
+      }
+      setRejectedShake((prev) => ({ cardId: card.id, nonce: (prev?.nonce ?? 0) + 1 }));
+      rejectedShakeTimerRef.current = window.setTimeout(() => {
+        setRejectedShake(null);
+        rejectedShakeTimerRef.current = null;
+      }, 240);
+    },
+    [isMyTurn, localPlayerId, dispatchLocalAction],
+  );
 
   // Arrange opponents clockwise from local player's seat
   const arrangedOpponents = useMemo(() => {
@@ -667,25 +695,15 @@ export function Hez2Game({
       return `${chooser?.name ?? ''} · ${t.hez2ChoosingSuitWait}`;
     }
     if (isMyTurn) {
-      if (state.pendingAttackRank === 7) {
-        return t.hez2UnderAttack7Prompt.replace('{n}', String(state.pendingDrawCount));
-      }
-      if (state.pendingAttackRank === 6) {
-        return t.hez2UnderAttack6Prompt.replace('{n}', String(state.pendingDrawCount));
-      }
-      if (playableSet.size === 0) return t.hez2NoPlayableTapDraw;
-      return t.hez2YourTurnPrompt;
+      return t.parcheesiYourTurn;
     }
     return `${t.hez2WaitingTurn} ${currentPlayer?.name ?? ''}…`;
   }, [
     state.isRoundOver,
     state.awaitingSuitPlayerId,
     state.players,
-    state.pendingAttackRank,
-    state.pendingDrawCount,
     isAwaitingMySuit,
     isMyTurn,
-    playableSet.size,
     currentPlayer,
     t,
   ]);
@@ -1037,32 +1055,20 @@ export function Hez2Game({
 
                 {/* Draw Pile + Floating Coral Attack Badge + Discard Pile */}
                 <div className="relative flex items-center justify-center gap-5 sm:gap-9">
-                  {/* 3D STACKED DRAW PILE */}
+                  {/* 3D STACKED DRAW PILE (Strictly Neutral — Zero Hints or Halo) */}
                   <div className="relative flex flex-col items-center">
                     <button
                       type="button"
                       data-testid="hez2-draw-pile"
                       disabled={!isMyTurn}
                       onClick={() => dispatchLocalAction({ type: 'DRAW_CARD' })}
-                      aria-label={
-                        state.pendingDrawCount > 0
-                          ? `${t.hez2DrawAction} +${state.pendingDrawCount}`
-                          : t.hez2DrawAction
-                      }
+                      aria-label={t.hez2DrawAction}
                       className={`group relative transition-transform duration-200 ${
                         isMyTurn
                           ? 'cursor-pointer hover:-translate-y-1 active:translate-y-0.5'
-                          : 'cursor-default opacity-95'
+                          : 'cursor-default'
                       }`}
                     >
-                      {/* Pulsing warm-gold halo when local player must draw */}
-                      {mustDrawNow && (
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute -inset-2 rounded-2xl bg-[#E8B931]/35 ring-2 ring-[#F5DC93] animate-pulse"
-                        />
-                      )}
-
                       {/* Physical 3D stacked ivory card-edge thickness layers */}
                       {state.deck.length > 10 && (
                         <div className="absolute inset-0 translate-x-[5px] translate-y-[6px] rounded-[10px] bg-[#C8BA9F] border border-[#A89A7E] shadow-md" />
@@ -1086,18 +1092,6 @@ export function Hez2Game({
                         {state.deck.length}
                       </span>
                     </button>
-
-                    {/* Clear Draw CTA Tag when it's your turn and you need to draw */}
-                    {mustDrawNow && (
-                      <span
-                        dir={t.dir}
-                        className="mt-3.5 px-2.5 py-0.5 rounded-full bg-[#E8B931] text-[#1F242D] text-[10px] sm:text-[11px] font-black shadow-md whitespace-nowrap"
-                      >
-                        {state.pendingDrawCount > 0
-                          ? `${t.hez2DrawAction} +${state.pendingDrawCount}`
-                          : `${t.hez2DrawAction} +1`}
-                      </span>
-                    )}
                   </div>
 
                   {/* FLOATING GLOSSY 3D ATTACK STACK BADGE (+2/+4/+6/+8 or +1/+2/+3) */}
@@ -1242,11 +1236,17 @@ export function Hez2Game({
               className="flex items-end justify-center max-w-full overflow-visible"
             >
               {localHand.map((card, idx) => {
-                const playable = playableSet.has(card.id);
                 const mid = (localHand.length - 1) / 2;
                 const offset = idx - mid;
                 const angle = Math.max(-10, Math.min(10, offset * (localHand.length > 7 ? 2.0 : 3.1)));
                 const archDrop = Math.abs(offset) * (localHand.length > 7 ? 1.4 : 2.2);
+                const isShaking = rejectedShake?.cardId === card.id;
+                const shakeKeyframes =
+                  isShaking && rejectedShake
+                    ? rejectedShake.nonce % 2 === 0
+                      ? [0, -6, 6, -4, 3, 0]
+                      : [0, 6, -6, 4, -3, 0]
+                    : 0;
 
                 return (
                   <motion.button
@@ -1254,35 +1254,34 @@ export function Hez2Game({
                     type="button"
                     layout
                     data-testid={`hez2-hand-card-${card.id}`}
-                    data-playable={playable ? 'true' : 'false'}
-                    disabled={!playable}
-                    onClick={() => {
-                      if (playable) {
-                        dispatchLocalAction({ type: 'PLAY_CARD', cardId: card.id });
-                      }
-                    }}
+                    data-shaking={isShaking ? 'true' : 'false'}
+                    disabled={!isMyTurn}
+                    onClick={() => handleHandCardTap(card)}
                     style={{
                       marginLeft: idx === 0 ? 0 : cardOverlapPx,
                       zIndex: idx + 1,
                     }}
                     initial={{ opacity: 0, y: 28, scale: 0.88 }}
                     animate={{
-                      opacity: !isMyTurn ? 0.92 : playable ? 1 : 0.72,
-                      y: playable ? archDrop - 12 : archDrop + 2,
+                      opacity: 1,
+                      y: archDrop,
                       rotate: angle,
                       scale: 1,
                     }}
-                    whileHover={playable ? { y: archDrop - 24, scale: 1.06, zIndex: 40 } : undefined}
-                    whileTap={playable ? { scale: 0.96 } : undefined}
-                    transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                    whileHover={isMyTurn ? { y: archDrop - 12, scale: 1.04, zIndex: 40 } : undefined}
+                    whileTap={isMyTurn ? { y: archDrop - 6, scale: 0.98, zIndex: 40 } : undefined}
+                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
                     aria-label={`${card.rank} ${getLocalizedHez2SuitName(card.suit, lang)}`}
-                    className={`relative rounded-[11px] focus:outline-none transition-shadow ${
-                      playable
-                        ? 'cursor-pointer ring-2 ring-[#F1CE6B] shadow-[0_10px_24px_rgba(232,185,49,0.48)]'
-                        : 'cursor-default'
+                    className={`relative rounded-[11px] opacity-100 focus:outline-none ${
+                      isMyTurn ? 'cursor-pointer' : 'cursor-default'
                     }`}
                   >
-                    <CartaCard card={card} className="w-[68px] sm:w-[86px]" />
+                    <motion.div
+                      animate={{ x: shakeKeyframes }}
+                      transition={{ duration: 0.22, ease: 'easeInOut' }}
+                    >
+                      <CartaCard card={card} className="w-[68px] sm:w-[86px]" />
+                    </motion.div>
                   </motion.button>
                 );
               })}
