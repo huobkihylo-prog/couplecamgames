@@ -18,6 +18,7 @@ import { getDefaultPlayerName } from '../i18n/i18n';
 import { TitritLogo3D, WelcomeFloatingBackdrop } from './TitritLogo3D';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { InstallAppBanner } from './InstallAppBanner';
+import { WalletBadge } from './CasinoBettingUI';
 
 interface LobbyViewProps {
   playerName: string;
@@ -35,6 +36,8 @@ interface LobbyViewProps {
   onCancelRoom: () => void;
   onJoinRoom: (code: string) => void;
   onStartSoloMode: () => void;
+  walletCoins: number;
+  onClaimFreeRefill: () => void;
 }
 
 export function LobbyView({
@@ -53,6 +56,8 @@ export function LobbyView({
   onCancelRoom,
   onJoinRoom,
   onStartSoloMode,
+  walletCoins,
+  onClaimFreeRefill,
 }: LobbyViewProps) {
   const { lang, t } = useI18n();
   const [joinCodeInput, setJoinCodeInput] = useState(() => normalizeRoomCode(initialJoinCode));
@@ -107,7 +112,13 @@ export function LobbyView({
         <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
           <TitritLogo3D size="sm" />
 
-          <div className="flex items-center gap-1.5 sm:gap-2">
+          <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end">
+            <WalletBadge
+              coins={walletCoins}
+              onClaimRefill={onClaimFreeRefill}
+              compact
+              testIdPrefix="lobby-wallet"
+            />
             <LanguageSwitcher />
 
             <button

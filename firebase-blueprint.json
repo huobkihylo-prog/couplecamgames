@@ -19,7 +19,7 @@
         },
         "players": {
           "type": "object",
-          "description": "Map of 1 to 4 seated room players keyed by seat index ('0'..'3') with name, color, audio status, and 3D dice skin."
+          "description": "Map of 1 to 4 seated room players keyed by seat index ('0'..'3') with name, color, audio status, 3D dice skin, and virtual coin balance."
         },
         "status": {
           "type": "string",
@@ -28,8 +28,8 @@
         },
         "activeGame": {
           "type": ["string", "null"],
-          "enum": [null, "parcheesi", "monopoly", "mirage", "pool"],
-          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', 'mirage', or 'pool' only when Host launches that game."
+          "enum": [null, "parcheesi", "monopoly", "mirage", "pool", "hez2"],
+          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', 'mirage', 'pool', or 'hez2' only when Host launches that game."
         },
         "scores": {
           "type": "object",
@@ -60,6 +60,19 @@
         "poolState": {
           "type": ["object", "null"],
           "description": "Authoritative 8-Ball Pool match snapshot (resting ball positions, turn, groups, throttled aim, and single shot event) with monotonic stateVersion."
+        },
+        "hez2State": {
+          "type": ["object", "null"],
+          "description": "Authoritative 2-4 player Moroccan Hez 2 Carta card game snapshot with monotonic stateVersion."
+        },
+        "selectedStake": {
+          "type": "number",
+          "enum": [0, 50, 100, 250, 500],
+          "description": "Host-selected virtual coin entry stake tier in the Room Menu (0 = Free / Friendly match)."
+        },
+        "activeStake": {
+          "type": ["object", "null"],
+          "description": "Idempotent active match stake and pot settlement record ({ matchId, gameKey, entryBet, potTotal, participantIds, debitedMatchIds, settledMatchIds, payouts? })."
         },
         "voice": {
           "type": ["object", "null"],

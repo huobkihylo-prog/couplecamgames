@@ -66,6 +66,27 @@ import {
   REACTION_COOLDOWN_MS,
 } from '../utils/reactionsLogic';
 import { loadReactionSfxMuted, saveReactionSfxMuted } from '../utils/sfxEngine';
+import {
+  claimFreeRefill as applyFreeRefill,
+  clampStakeToAffordable,
+  createActiveMatchStake,
+  creditMatchPayoutForPlayer,
+  debitMatchEntryForPlayer,
+  extractMatchOutcome,
+  INITIAL_WALLET_COINS,
+  loadPersistedWallet,
+  normalizeStakeTier,
+  resolveRoomAffordableStake,
+  savePersistedWallet,
+  seatToPlayerId,
+  settleActiveMatchStake,
+  type ActiveMatchStake,
+  type CasinoGameKey,
+  type PersistedWalletState,
+  type StakeTier,
+} from '../game/coinsEngine';
+import { casinoAudio } from '../utils/casinoAudio';
+import type { CasinoAnimationEvent } from '../components/CasinoBettingUI';
 
 export interface RoomContextValue {
   // Core room state
@@ -176,6 +197,15 @@ export interface RoomContextValue {
   // Event channel
   sendData: (msg: PeerMessage) => void;
   onData: (handler: (msg: PeerMessage) => void) => () => void;
+
+  // Luxury VIP Casino Virtual Coin Betting (completely isolated from WebRTC Voice)
+  walletCoins: number;
+  selectedStake: StakeTier;
+  activeStake: ActiveMatchStake | null;
+  setSelectedStake: (tier: StakeTier) => void;
+  claimFreeRefill: () => boolean;
+  casinoAnimEvent: CasinoAnimationEvent | null;
+  dismissCasinoAnimEvent: (id: number) => void;
 }
 
 const RoomContext = createContext<RoomContextValue | null>(null);
@@ -295,6 +325,19 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [poolWins, setPoolWins] = useState<number>(0);
   const [hez2Wins, setHez2Wins] = useState<number>(0);
 
+  // Luxury VIP Casino Virtual Coin Betting state (strictly decoupled from WebRTC voice)
+  const [walletState, setWalletState] = useState<PersistedWalletState>(() => loadPersistedWallet());
+  const [selectedStake, setSelectedStakeState] = useState<StakeTier>(0);
+  const [activeStake, setActiveStakeState] = useState<ActiveMatchStake | null>(null);
+  const [casinoAnimEvent, setCasinoAnimEvent] = useState<CasinoAnimationEvent | null>(null);
+  const walletStateRef = useRef<PersistedWalletState>(walletState);
+  walletStateRef.current = walletState;
+  const selectedStakeRef = useRef<StakeTier>(selectedStake);
+  selectedStakeRef.current = selectedStake;
+  const activeStakeRef = useRef<ActiveMatchStake | null>(activeStake);
+  activeStakeRef.current = activeStake;
+  const casinoAnimSeqRef = useRef<number>(1);
+
   // Audio-only voice state
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
   const [micMuted, setMicMuted] = useState<boolean>(false);
@@ -398,6 +441,85 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       return next;
     });
   }, []);
+
+  const dismissCasinoAnimEvent = useCallback((id: number) => {
+    setCasinoAnimEvent((prev) => (prev && prev.id === id ? null : prev));
+  }, []);
+
+  const triggerCasinoAnim = useCallback(
+    (payload: Omit<CasinoAnimationEvent, 'id'>) => {
+      const id = casinoAnimSeqRef.current++;
+      setCasinoAnimEvent({ id, ...payload });
+    },
+    [],
+  );
+
+  const setSelectedStake = useCallback((tier: StakeTier) => {
+    if (activeGameRef.current !== null) return;
+    if (connectionModeRef.current === 'p2p-guest') return;
+    const normalized = normalizeStakeTier(tier, 0);
+    const safeTier = clampStakeToAffordable(normalized, walletStateRef.current.coins);
+    setSelectedStakeState(safeTier);
+    selectedStakeRef.current = safeTier;
+    casinoAudio.playChipSelect(safeTier);
+    if (connectionModeRef.current === 'p2p-host') {
+      serviceRef.current?.syncSelectedStake(safeTier);
+    }
+  }, []);
+
+  const claimFreeRefill = useCallback((): boolean => {
+    const res = applyFreeRefill(walletStateRef.current);
+    if (!res.refilled) return false;
+    walletStateRef.current = res.wallet;
+    setWalletState(res.wallet);
+    savePersistedWallet(res.wallet);
+    casinoAudio.playFreeRefillChime();
+    if (connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest') {
+      serviceRef.current?.syncLocalCoins(res.wallet.coins);
+    }
+    return true;
+  }, []);
+
+  const buildInitialStakeForMatch = useCallback(
+    (
+      gameKey: CasinoGameKey,
+      matchId: string,
+      participantIds: readonly string[],
+    ): ActiveMatchStake => {
+      const requested = selectedStakeRef.current;
+      const isSolo = connectionModeRef.current === 'solo';
+      let effectiveBet: StakeTier = 0;
+
+      if (requested > 0) {
+        if (isSolo) {
+          effectiveBet = clampStakeToAffordable(requested, walletStateRef.current.coins);
+        } else {
+          const roster = roomPlayersRef.current;
+          const balances: number[] = [];
+          for (const pid of participantIds) {
+            const seatNum = Number(pid.replace('seat-', ''));
+            if (seatNum === localSeatRef.current) {
+              balances.push(walletStateRef.current.coins);
+            } else {
+              const slot = roster.find((p) => p.seat === seatNum);
+              balances.push(slot?.coins ?? INITIAL_WALLET_COINS);
+            }
+          }
+          effectiveBet = resolveRoomAffordableStake(requested, balances);
+        }
+      }
+
+      return createActiveMatchStake({
+        matchId,
+        gameKey,
+        entryBet: effectiveBet,
+        participantIds,
+        prevDebitedMatchIds: activeStakeRef.current?.debitedMatchIds,
+        prevSettledMatchIds: activeStakeRef.current?.settledMatchIds,
+      });
+    },
+    [],
+  );
 
   const spawnFloatingReaction = useCallback(
     (emoji: QuickReactionEmoji, senderName: string) => {
@@ -555,6 +677,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             setRoomMirageState(null);
             setRoomPoolState(null);
             setRoomHez2State(null);
+            setActiveStakeState(null);
+            activeStakeRef.current = null;
             setGuestName('');
             setFirestorePlayers([]);
             setChatMessages([]);
@@ -577,6 +701,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setRoomMirageState(summary.mirageState);
           setRoomPoolState(summary.poolState);
           setRoomHez2State(summary.hez2State);
+          setSelectedStakeState(summary.selectedStake);
+          selectedStakeRef.current = summary.selectedStake;
+          setActiveStakeState(summary.activeStake);
+          activeStakeRef.current = summary.activeStake;
           setHostHasAudio(summary.hostHasAudio);
           setGuestHasAudio(summary.guestHasAudio);
           setHostMicMuted(summary.hostMicMuted);
@@ -746,6 +874,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
       const svc = ensureService();
       void requestLocalAudio();
+      const safeInitialStake = clampStakeToAffordable(
+        selectedStakeRef.current,
+        walletStateRef.current.coins,
+      );
+      setSelectedStakeState(safeInitialStake);
+      selectedStakeRef.current = safeInitialStake;
+      setActiveStakeState(null);
+      activeStakeRef.current = null;
       const createdCode = await svc.createHostRoom(
         initialCode,
         cleanName,
@@ -754,6 +890,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         diceCountRef.current,
         0,
         diceSkinRef.current,
+        walletStateRef.current.coins,
+        safeInitialStake,
       );
       if (createdCode) {
         savePersistedRoomSession({
@@ -792,6 +930,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         micMutedRef.current,
         diceSkinRef.current,
         (seat) => resolvePlayerNameForSeat('', seat, langRef.current),
+        walletStateRef.current.coins,
       );
       if (joined) {
         const assignedSeat = svc.getSeatIndex();
@@ -827,6 +966,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setGuestName('');
     setFirestorePlayers([]);
     setActiveGame(null);
+    setActiveStakeState(null);
+    activeStakeRef.current = null;
     setChatMessages([]);
     setUnreadChatCount(0);
   }, []);
@@ -849,6 +990,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomMirageState(null);
     setRoomPoolState(null);
     setRoomHez2State(null);
+    setActiveStakeState(null);
+    activeStakeRef.current = null;
     setChatMessages([]);
     setUnreadChatCount(0);
     setChatOpenState(false);
@@ -891,6 +1034,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomMirageState(null);
     setRoomPoolState(null);
     setRoomHez2State(null);
+    setActiveStakeState(null);
+    activeStakeRef.current = null;
+    const clampedSoloStake = clampStakeToAffordable(
+      selectedStakeRef.current,
+      walletStateRef.current.coins,
+    );
+    setSelectedStakeState(clampedSoloStake);
+    selectedStakeRef.current = clampedSoloStake;
     setChatMessages([
       {
         id: 'solo-welcome',
@@ -918,23 +1069,31 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           ? '3p'
           : getParchisiModeForPlayerCount(rosterCount);
     const initialState = startParchisiMatch(lockedMode, Date.now(), lockedDice);
+    const outcome = extractMatchOutcome('parcheesi', initialState);
+    const initialStake = outcome
+      ? buildInitialStakeForMatch('parcheesi', outcome.matchId, outcome.participantIds)
+      : null;
 
     if (connectionModeRef.current === 'solo') {
       setGameModeState(lockedMode);
       setRoomGameState(initialState);
+      setActiveStakeState(initialStake);
+      activeStakeRef.current = initialStake;
       setActiveGame('parcheesi');
       return;
     }
     if (connectionModeRef.current !== 'p2p-host') return;
     setGameModeState(lockedMode);
     setRoomGameState(initialState);
+    setActiveStakeState(initialStake);
+    activeStakeRef.current = initialStake;
     setActiveGame('parcheesi');
     try {
-      await serviceRef.current?.startParcheesi(lockedDice, lockedMode, initialState);
+      await serviceRef.current?.startParcheesi(lockedDice, lockedMode, initialState, initialStake);
     } catch (err) {
       console.warn('[TitritGames RoomContext] startParcheesi failed:', err);
     }
-  }, []);
+  }, [buildInitialStakeForMatch]);
 
   /**
    * Host-only launch of Monopoly (2, 3, or 4 players with distinct tokens).
@@ -985,22 +1144,30 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             ];
 
       const initialState = createInitialMonopolyStateForPlayers(participants, Date.now());
+      const outcome = extractMatchOutcome('monopoly', initialState);
+      const initialStake = outcome
+        ? buildInitialStakeForMatch('monopoly', outcome.matchId, outcome.participantIds)
+        : null;
 
       if (connectionModeRef.current === 'solo') {
         setRoomMonopolyState(initialState);
+        setActiveStakeState(initialStake);
+        activeStakeRef.current = initialStake;
         setActiveGame('monopoly');
         return;
       }
       if (connectionModeRef.current !== 'p2p-host') return;
       setRoomMonopolyState(initialState);
+      setActiveStakeState(initialStake);
+      activeStakeRef.current = initialStake;
       setActiveGame('monopoly');
       try {
-        await serviceRef.current?.startMonopoly(initialState);
+        await serviceRef.current?.startMonopoly(initialState, initialStake);
       } catch (err) {
         console.warn('[TitritGames RoomContext] startMonopoly failed:', err);
       }
     },
-    [],
+    [buildInitialStakeForMatch],
   );
 
   /**
@@ -1039,21 +1206,29 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           ];
 
     const initialState = createInitialMirageState(participants, Date.now());
+    const outcome = extractMatchOutcome('mirage', initialState);
+    const initialStake = outcome
+      ? buildInitialStakeForMatch('mirage', outcome.matchId, outcome.participantIds)
+      : null;
 
     if (isSolo) {
       setRoomMirageState(initialState);
+      setActiveStakeState(initialStake);
+      activeStakeRef.current = initialStake;
       setActiveGame('mirage');
       return;
     }
     if (connectionModeRef.current !== 'p2p-host') return;
     setRoomMirageState(initialState);
+    setActiveStakeState(initialStake);
+    activeStakeRef.current = initialStake;
     setActiveGame('mirage');
     try {
-      await serviceRef.current?.startMirage(initialState);
+      await serviceRef.current?.startMirage(initialState, initialStake);
     } catch (err) {
       console.warn('[TitritGames RoomContext] startMirage failed:', err);
     }
-  }, []);
+  }, [buildInitialStakeForMatch]);
 
   /**
    * Host-only launch of 8-Ball Pool (2 active seats; seats 2 & 3 spectate live & can swap on rematch).
@@ -1111,21 +1286,29 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     ] = [pickParticipant(seatA, 0), pickParticipant(seatB, 1)];
 
     const initialState = createInitialPoolState(participants, launchOpts, Date.now());
+    const outcome = extractMatchOutcome('pool', initialState);
+    const initialStake = outcome
+      ? buildInitialStakeForMatch('pool', outcome.matchId, outcome.participantIds)
+      : null;
 
     if (isSolo) {
       setRoomPoolState(initialState);
+      setActiveStakeState(initialStake);
+      activeStakeRef.current = initialStake;
       setActiveGame('pool');
       return;
     }
     if (connectionModeRef.current !== 'p2p-host') return;
     setRoomPoolState(initialState);
+    setActiveStakeState(initialStake);
+    activeStakeRef.current = initialStake;
     setActiveGame('pool');
     try {
-      await serviceRef.current?.startPool(initialState);
+      await serviceRef.current?.startPool(initialState, initialStake);
     } catch (err) {
       console.warn('[TitritGames RoomContext] startPool failed:', err);
     }
-  }, []);
+  }, [buildInitialStakeForMatch]);
 
   /**
    * Host-only (or Solo AI) launch of Moroccan "Hez 2" (2, 3, or 4 players).
@@ -1195,21 +1378,29 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     })();
 
     const initialState = createInitialHez2State(participants, Date.now());
+    const outcome = extractMatchOutcome('hez2', initialState);
+    const initialStake = outcome
+      ? buildInitialStakeForMatch('hez2', outcome.matchId, outcome.participantIds)
+      : null;
 
     if (isSolo) {
       setRoomHez2State(initialState);
+      setActiveStakeState(initialStake);
+      activeStakeRef.current = initialStake;
       setActiveGame('hez2');
       return;
     }
     if (connectionModeRef.current !== 'p2p-host') return;
     setRoomHez2State(initialState);
+    setActiveStakeState(initialStake);
+    activeStakeRef.current = initialStake;
     setActiveGame('hez2');
     try {
-      await serviceRef.current?.startHez2(initialState);
+      await serviceRef.current?.startHez2(initialState, initialStake);
     } catch (err) {
       console.warn('[TitritGames RoomContext] startHez2 failed:', err);
     }
-  }, []);
+  }, [buildInitialStakeForMatch]);
 
   const returnToRoomMenu = useCallback(async (): Promise<void> => {
     if (connectionModeRef.current === 'solo') {
@@ -1218,6 +1409,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setRoomMirageState(null);
       setRoomPoolState(null);
       setRoomHez2State(null);
+      setActiveStakeState(null);
+      activeStakeRef.current = null;
       setActiveGame(null);
       return;
     }
@@ -1227,6 +1420,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomMirageState(null);
     setRoomPoolState(null);
     setRoomHez2State(null);
+    setActiveStakeState(null);
+    activeStakeRef.current = null;
     setActiveGame(null);
     try {
       await serviceRef.current?.returnToRoomMenu();
@@ -1558,6 +1753,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         micMutedRef.current,
         savedSeat,
         diceSkinRef.current,
+        walletStateRef.current.coins,
       )
       .then((restored) => {
         if (cancelled) return;
@@ -1579,6 +1775,173 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // ============================================================================
+  // Luxury VIP Casino Betting Lifecycle (strictly isolated from WebRTC Voice)
+  // ============================================================================
+
+  // 1. Auto-clamp selectedStake when returning to Room Menu if balance dropped below tier
+  useEffect(() => {
+    if (activeGame !== null) return;
+    if (connectionMode === 'p2p-guest') return;
+    const clamped = clampStakeToAffordable(selectedStakeRef.current, walletState.coins);
+    if (clamped !== selectedStakeRef.current) {
+      setSelectedStakeState(clamped);
+      selectedStakeRef.current = clamped;
+      if (connectionMode === 'p2p-host') {
+        serviceRef.current?.syncSelectedStake(clamped);
+      }
+    }
+  }, [activeGame, connectionMode, walletState.coins]);
+
+  // 2. Create fresh ActiveMatchStake when an in-game Rematch starts (new matchId)
+  useEffect(() => {
+    if (connectionMode !== 'solo' && connectionMode !== 'p2p-host') return;
+    if (!activeGame) return;
+
+    const currentState =
+      activeGame === 'parcheesi'
+        ? roomGameState
+        : activeGame === 'monopoly'
+          ? roomMonopolyState
+          : activeGame === 'mirage'
+            ? roomMirageState
+            : activeGame === 'pool'
+              ? roomPoolState
+              : roomHez2State;
+
+    const outcome = extractMatchOutcome(activeGame, currentState);
+    if (!outcome || !outcome.matchId) return;
+
+    if (activeStakeRef.current?.matchId === outcome.matchId) return;
+
+    const nextStake = buildInitialStakeForMatch(
+      activeGame,
+      outcome.matchId,
+      outcome.participantIds,
+    );
+    activeStakeRef.current = nextStake;
+    setActiveStakeState(nextStake);
+
+    if (connectionMode === 'p2p-host') {
+      void serviceRef.current?.syncActiveStake(nextStake).catch(() => {});
+    }
+  }, [
+    activeGame,
+    connectionMode,
+    roomGameState,
+    roomMonopolyState,
+    roomMirageState,
+    roomPoolState,
+    roomHez2State,
+    buildInitialStakeForMatch,
+  ]);
+
+  // 3. Idempotent local buy-in debit once per matchId
+  useEffect(() => {
+    if (connectionMode === 'idle') return;
+    if (!activeStake || activeStake.entryBet <= 0) return;
+
+    const localPlayerId = seatToPlayerId(localSeat);
+    const res = debitMatchEntryForPlayer(walletStateRef.current, activeStake, localPlayerId);
+    if (res.wallet !== walletStateRef.current) {
+      walletStateRef.current = res.wallet;
+      setWalletState(res.wallet);
+      savePersistedWallet(res.wallet);
+      if (connectionMode === 'p2p-host' || connectionMode === 'p2p-guest') {
+        serviceRef.current?.syncLocalCoins(res.wallet.coins);
+      }
+    }
+    if (res.debited) {
+      casinoAudio.playAnteStack(activeStake.participantIds.length);
+      triggerCasinoAnim({
+        kind: 'ante',
+        entryBet: activeStake.entryBet,
+        potTotal: activeStake.potTotal,
+        payoutAmount: 0,
+        participantCount: activeStake.participantIds.length,
+      });
+    }
+  }, [activeStake, localSeat, connectionMode, triggerCasinoAnim]);
+
+  // 4. Idempotent Host/Solo match settlement + local payout credit across all 5 games
+  useEffect(() => {
+    if (connectionMode === 'idle') return;
+    if (!activeStake || activeStake.entryBet <= 0) return;
+
+    let effectiveStake = activeStake;
+
+    // Host / Solo settles the pot once when the active game finishes
+    if ((connectionMode === 'solo' || connectionMode === 'p2p-host') && activeGame) {
+      const currentState =
+        activeGame === 'parcheesi'
+          ? roomGameState
+          : activeGame === 'monopoly'
+            ? roomMonopolyState
+            : activeGame === 'mirage'
+              ? roomMirageState
+              : activeGame === 'pool'
+                ? roomPoolState
+                : roomHez2State;
+
+      const outcome = extractMatchOutcome(activeGame, currentState);
+      if (
+        outcome &&
+        outcome.isOver &&
+        outcome.matchId === activeStake.matchId &&
+        !activeStake.settledMatchIds.includes(activeStake.matchId)
+      ) {
+        const settled = settleActiveMatchStake(activeStake, outcome.rankedWinnerIds);
+        if (settled.settledNow) {
+          effectiveStake = settled.stake;
+          activeStakeRef.current = settled.stake;
+          setActiveStakeState(settled.stake);
+          if (connectionMode === 'p2p-host') {
+            void serviceRef.current?.syncActiveStake(settled.stake).catch(() => {});
+          }
+        }
+      }
+    }
+
+    // All players (Host, Guest, Solo) credit their own payout idempotently once settled
+    if (effectiveStake.settledMatchIds.includes(effectiveStake.matchId)) {
+      const localPlayerId = seatToPlayerId(localSeat);
+      const res = creditMatchPayoutForPlayer(
+        walletStateRef.current,
+        effectiveStake,
+        localPlayerId,
+      );
+      if (res.wallet !== walletStateRef.current) {
+        walletStateRef.current = res.wallet;
+        setWalletState(res.wallet);
+        savePersistedWallet(res.wallet);
+        if (connectionMode === 'p2p-host' || connectionMode === 'p2p-guest') {
+          serviceRef.current?.syncLocalCoins(res.wallet.coins);
+        }
+      }
+      if (res.credited && res.amount > 0) {
+        casinoAudio.playPotWinCascade(res.amount);
+        triggerCasinoAnim({
+          kind: 'payout',
+          entryBet: effectiveStake.entryBet,
+          potTotal: effectiveStake.potTotal,
+          payoutAmount: res.amount,
+          participantCount: effectiveStake.participantIds.length,
+        });
+      }
+    }
+  }, [
+    activeGame,
+    activeStake,
+    connectionMode,
+    localSeat,
+    roomGameState,
+    roomMonopolyState,
+    roomMirageState,
+    roomPoolState,
+    roomHez2State,
+    triggerCasinoAnim,
+  ]);
 
   // Cleanup local audio tracks ONLY on full provider unmount
   useEffect(() => {
@@ -1683,6 +2046,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       toggleMic,
       sendData,
       onData,
+      walletCoins: walletState.coins,
+      selectedStake,
+      activeStake,
+      setSelectedStake,
+      claimFreeRefill,
+      casinoAnimEvent,
+      dismissCasinoAnimEvent,
     }),
     [
       roomCode,
@@ -1778,6 +2148,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       toggleMic,
       sendData,
       onData,
+      walletState.coins,
+      selectedStake,
+      activeStake,
+      setSelectedStake,
+      claimFreeRefill,
+      casinoAnimEvent,
+      dismissCasinoAnimEvent,
     ],
   );
 

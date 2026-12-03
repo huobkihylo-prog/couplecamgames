@@ -200,9 +200,9 @@ export function createInitialHez2State(
 
 /**
  * Checks whether `card` is legal to play right now by `playerId`:
- * - Under active `7` (+2) attack: ONLY another `7` is legal.
- * - Under active `6` (+1) attack: ONLY another `6` is legal.
- *   (`6` NEVER counters `7`; `7` NEVER counters `6`; `11` NEVER cancels an attack.)
+ * - Under active `7` (+2) attack: any `7` (any suit) OR a `6` of the SAME `activeSuit` (+1 -> +3, etc.).
+ * - Under active `6` (+1) attack: any `6` (any suit) OR a `7` of the SAME `activeSuit` (+2 -> +3, etc.).
+ *   (Normal cards, `2`, `11`, and different-suit cross-counters can NEVER counter an attack.)
  * - Normal turn: matches `activeSuit`, OR matches top discard `rank`, OR is `11` (Wish).
  */
 export function isHez2CardPlayable(
@@ -216,12 +216,12 @@ export function isHez2CardPlayable(
   if (!currentPlayer || currentPlayer.id !== playerId) return false;
   if (isPlayerFinished(state, playerId)) return false;
 
-  // Active penalty stack: strict rank matching only
-  if (state.pendingAttackRank === 7) {
-    return card.rank === 7;
+  // Active penalty stack: same rank (any suit) OR cross-stack 6/7 of the SAME activeSuit
+  if (state.pendingDrawCount > 0 && state.pendingAttackRank === 7) {
+    return card.rank === 7 || (card.rank === 6 && card.suit === state.activeSuit);
   }
-  if (state.pendingAttackRank === 6) {
-    return card.rank === 6;
+  if (state.pendingDrawCount > 0 && state.pendingAttackRank === 6) {
+    return card.rank === 6 || (card.rank === 7 && card.suit === state.activeSuit);
   }
 
   // Normal turn
@@ -717,11 +717,14 @@ export function computeAiHez2Action(
     return { type: 'PLAY_CARD', cardId: playable[0].id };
   }
 
-  // Under active attack: stack immediately (prefer suit we hold more of)
-  if (state.pendingAttackRank !== null) {
+  // Under active attack: counter-stack immediately (including same-suit 6<->7 cross-counters)
+  if (state.pendingDrawCount > 0 && state.pendingAttackRank !== null) {
     const suitCounts: Record<Hez2Suit, number> = { dheb: 0, kbas: 0, sif: 0, zrawet: 0 };
     for (const c of hand) suitCounts[c.suit] += 1;
-    const bestStack = [...playable].sort((a, b) => suitCounts[b.suit] - suitCounts[a.suit])[0];
+    const bestStack = [...playable].sort((a, b) => {
+      if (b.rank !== a.rank) return b.rank - a.rank;
+      return suitCounts[b.suit] - suitCounts[a.suit];
+    })[0];
     return { type: 'PLAY_CARD', cardId: bestStack.id };
   }
 

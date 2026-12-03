@@ -1600,6 +1600,114 @@
   will-change: left;
 }
 
+/* --- Luxury VIP Casino 60fps GPU-Composited Animations (transform & opacity ONLY) --- */
+@keyframes casinoGoldSheen {
+  0%,
+  55% {
+    transform: translate3d(-150%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  70% {
+    opacity: 0.72;
+  }
+  88% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.casino-gold-sheen {
+  animation: casinoGoldSheen 3.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes casinoChipFlyIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--chip-sx, 0px), var(--chip-sy, 120px), 0) scale(0.65) rotate(-42deg);
+  }
+  24% {
+    opacity: 1;
+    transform: translate3d(calc(var(--chip-sx, 0px) * 0.35), calc(var(--chip-sy, 120px) * 0.35), 0) scale(1.12) rotate(12deg);
+  }
+  68% {
+    opacity: 1;
+    transform: translate3d(0px, var(--chip-ey, 0px), 0) scale(1) rotate(0deg);
+  }
+  88% {
+    opacity: 1;
+    transform: translate3d(0px, var(--chip-ey, 0px), 0) scale(1.03) rotate(0deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0px, calc(var(--chip-ey, 0px) - 24px), 0) scale(0.75) rotate(6deg);
+  }
+}
+
+.casino-chip-fly-in {
+  opacity: 0;
+  animation: casinoChipFlyIn 1050ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes casinoCoinCascade {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--coin-x, 0px), -70px, 0) scale(0.55) rotate(0deg);
+  }
+  14% {
+    opacity: 1;
+    transform: translate3d(calc(var(--coin-x, 0px) + var(--coin-drift, 14px) * 0.3), 18vh, 0) scale(1.06) rotate(140deg);
+  }
+  72% {
+    opacity: 0.96;
+    transform: translate3d(calc(var(--coin-x, 0px) + var(--coin-drift, 14px)), 66vh, 0) scale(0.95) rotate(420deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(var(--coin-x, 0px) + var(--coin-drift, 14px) * 1.25), 88vh, 0) scale(0.72) rotate(560deg);
+  }
+}
+
+.casino-coin-cascade {
+  opacity: 0;
+  animation: casinoCoinCascade 1550ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
+@keyframes casinoBannerPop {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.86);
+  }
+  16% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1.03);
+  }
+  26% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  84% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -12px, 0) scale(0.94);
+  }
+}
+
+.casino-banner-pop {
+  opacity: 0;
+  animation: casinoBannerPop 2200ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+  will-change: transform, opacity;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

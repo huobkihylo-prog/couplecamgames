@@ -20,6 +20,8 @@ import { TitritLogo3D } from './TitritLogo3D';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { LocalSpeakingBars, VoiceStatusBadge } from './VoiceStatusBadge';
 import { GameFullscreenButton } from './GameFullscreenIcon';
+import type { ActiveMatchStake } from '../game/coinsEngine';
+import { LivePotBadge } from './CasinoBettingUI';
 
 interface SessionToolbarProps {
   screen: ScreenView;
@@ -42,6 +44,7 @@ interface SessionToolbarProps {
   onNotify?: (message: string, tone?: 'success' | 'info' | 'accent') => void;
   isFullscreen?: boolean;
   onToggleFullscreen?: () => void;
+  activeStake?: ActiveMatchStake | null;
 }
 
 export function SessionToolbar({
@@ -65,6 +68,7 @@ export function SessionToolbar({
   onNotify,
   isFullscreen = false,
   onToggleFullscreen,
+  activeStake = null,
 }: SessionToolbarProps) {
   const { t } = useI18n();
   const [copied, setCopied] = useState(false);
@@ -120,24 +124,27 @@ export function SessionToolbar({
         className="pwa-safe-top sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/95 backdrop-blur-xl px-2 sm:px-4 py-1"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
-          {/* LEFT: Compact "← Lobby" button */}
-          <button
-            type="button"
-            data-testid="toolbar-back-room-menu"
-            onClick={isHostOrAi ? onReturnToRoomMenu : onRequestLeaveRoom}
-            title={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
-            aria-label={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
-            className="min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold bg-white text-[#1F242D] border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] hover:bg-[#FFFDF9] hover:border-[#FF6B57]/40 transition-all whitespace-nowrap cursor-pointer"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 text-[#FF6B57] shrink-0 rtl:rotate-180" />
-            <span>{t.lobbyShort}</span>
-          </button>
+          {/* LEFT: Compact "← Lobby" button + Live Pot Indicator when playing for coins */}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <button
+              type="button"
+              data-testid="toolbar-back-room-menu"
+              onClick={isHostOrAi ? onReturnToRoomMenu : onRequestLeaveRoom}
+              title={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+              aria-label={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+              className="min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold bg-white text-[#1F242D] border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] hover:bg-[#FFFDF9] hover:border-[#FF6B57]/40 transition-all whitespace-nowrap cursor-pointer shrink-0"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[#FF6B57] shrink-0 rtl:rotate-180" />
+              <span>{t.lobbyShort}</span>
+            </button>
+            <LivePotBadge activeStake={activeStake} compact />
+          </div>
 
           {/* CENTER (MIRAGE ONLY): Compact TitritGames + small MIRAGE sub-pill (ZERO room code) */}
           {screen === 'mirage' && (
             <div
               data-testid="mirage-topbar-brand"
-              className="flex items-center justify-center gap-1.5 min-w-0"
+              className="hidden sm:flex items-center justify-center gap-1.5 min-w-0"
             >
               <span className="font-extrabold tracking-tight text-sm sm:text-[15px] text-[#1F242D] whitespace-nowrap">
                 Titrit<span className="text-[#FF6B57]">Games</span>

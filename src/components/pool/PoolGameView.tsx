@@ -94,6 +94,8 @@ import {
 import { PoolCanvasTable, type PoolCanvasRenderState } from './PoolCanvasTable';
 import { PoolPowerGauge } from './PoolPowerGauge';
 import { usePoolFullscreen } from './usePoolFullscreen';
+import type { ActiveMatchStake } from '../../game/coinsEngine';
+import { LivePotBadge } from '../CasinoBettingUI';
 
 interface PoolGameViewProps {
   connectionMode: ConnectionMode;
@@ -118,6 +120,7 @@ interface PoolGameViewProps {
   reactionCooldownActive: boolean;
   onRecordVictory: () => void;
   onReturnToRoomMenu: () => void;
+  activeStake?: ActiveMatchStake | null;
 }
 
 function useIsPortraitViewport(): boolean {
@@ -228,6 +231,7 @@ export function PoolGameView({
   reactionCooldownActive,
   onRecordVictory,
   onReturnToRoomMenu,
+  activeStake = null,
 }: PoolGameViewProps) {
   const { t } = useI18n();
   const isPortrait = useIsPortraitViewport();
@@ -1653,17 +1657,20 @@ export function PoolGameView({
             </button>
           </div>
 
-          {/* Center: Tiny Guide: ON/OFF Badge Only (Static TitritGames Badge Hidden in Fullscreen) */}
-          <span
-            data-testid="pool-guide-status-pill"
-            className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold tracking-wide border whitespace-nowrap shrink-0 ${
-              roomPoolState.guideEnabled
-                ? 'bg-[#FEF6DC]/95 border-[#E8B931]/60 text-[#9A6A09]'
-                : 'bg-[#F3EFE9]/95 border-[#DFD7CA] text-[#596070]'
-            }`}
-          >
-            {roomPoolState.guideEnabled ? t.poolGuideBadgeOn : t.poolGuideBadgeOff}
-          </span>
+          {/* Center: Tiny Guide: ON/OFF Badge + Live Pot Indicator */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <span
+              data-testid="pool-guide-status-pill"
+              className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold tracking-wide border whitespace-nowrap shrink-0 ${
+                roomPoolState.guideEnabled
+                  ? 'bg-[#FEF6DC]/95 border-[#E8B931]/60 text-[#9A6A09]'
+                  : 'bg-[#F3EFE9]/95 border-[#DFD7CA] text-[#596070]'
+              }`}
+            >
+              {roomPoolState.guideEnabled ? t.poolGuideBadgeOn : t.poolGuideBadgeOff}
+            </span>
+            <LivePotBadge activeStake={activeStake} compact />
+          </div>
 
           {/* Right: Slim Player 2 Pill + Compact Mic + Glossy Cue Ball Spin + Exit Fullscreen */}
           <div className="flex items-center gap-1.5 min-w-0">
@@ -1838,19 +1845,22 @@ export function PoolGameView({
             </button>
           </div>
 
-          {/* Center: Sculpted TitritGames Emblem + Guide: ON/OFF Badge */}
+          {/* Center: Sculpted TitritGames Emblem + Guide: ON/OFF Badge + Live Pot Indicator */}
           <div className="hidden lg:flex flex-col items-center justify-center shrink-0 px-1">
             <TitritLogo3D size="sm" animated={false} />
-            <span
-              data-testid="pool-guide-status-pill"
-              className={`-mt-0.5 px-2.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide border ${
-                roomPoolState.guideEnabled
-                  ? 'bg-[#FEF6DC] border-[#E8B931]/60 text-[#9A6A09]'
-                  : 'bg-[#F3EFE9] border-[#DFD7CA] text-[#596070]'
-              }`}
-            >
-              {roomPoolState.guideEnabled ? t.poolGuideBadgeOn : t.poolGuideBadgeOff}
-            </span>
+            <div className="-mt-0.5 flex items-center gap-1.5">
+              <span
+                data-testid="pool-guide-status-pill"
+                className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide border ${
+                  roomPoolState.guideEnabled
+                    ? 'bg-[#FEF6DC] border-[#E8B931]/60 text-[#9A6A09]'
+                    : 'bg-[#F3EFE9] border-[#DFD7CA] text-[#596070]'
+                }`}
+              >
+                {roomPoolState.guideEnabled ? t.poolGuideBadgeOn : t.poolGuideBadgeOff}
+              </span>
+              <LivePotBadge activeStake={activeStake} compact />
+            </div>
           </div>
 
           {/* Right: Player 2 Pill + Voice/Mute + Rules + Glossy Cue Ball Spin Button */}
@@ -2001,14 +2011,14 @@ export function PoolGameView({
                 )}
               </div>
 
-              {/* Center: Compact TitritGames Emblem + Guide: ON/OFF Pill */}
-              <div className="flex items-center justify-center gap-1.5 min-w-0">
-                <div className="scale-[0.78] origin-center -mx-2 shrink-0">
+              {/* Center: Compact TitritGames Emblem + Guide: ON/OFF Pill + Live Pot Indicator */}
+              <div className="flex items-center justify-center gap-1 min-w-0">
+                <div className="scale-[0.76] origin-center -mx-2.5 shrink-0">
                   <TitritLogo3D size="sm" animated={false} />
                 </div>
                 <span
                   data-testid="pool-guide-status-pill-mobile"
-                  className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold border whitespace-nowrap ${
+                  className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold border whitespace-nowrap ${
                     roomPoolState.guideEnabled
                       ? 'bg-[#FEF6DC] border-[#E8B931]/60 text-[#9A6A09]'
                       : 'bg-[#F3EFE9] border-[#DFD7CA] text-[#596070]'
@@ -2016,6 +2026,7 @@ export function PoolGameView({
                 >
                   {roomPoolState.guideEnabled ? t.poolGuideBadgeOn : t.poolGuideBadgeOff}
                 </span>
+                <LivePotBadge activeStake={activeStake} compact />
               </div>
 
               {/* Right: Voice Mic + Compact Rules */}

@@ -412,6 +412,24 @@ export interface TranslationDictionary {
   hez2Rule11Body: string;
   hez2RulePodiumTitle: string;
   hez2RulePodiumBody: string;
+  // Luxury VIP Casino Virtual Coin Betting (100% Pure Single Language)
+  casinoWalletLabel: string;
+  casinoCoinsUnit: string;
+  casinoFreeRefillBtn: string;
+  casinoRefillToast: string;
+  casinoStakeTitle: string;
+  casinoStakeSubtitle: string;
+  casinoStakeHostOnly: string;
+  casinoStakeFreeLabel: string;
+  casinoStakeFreeShort: string;
+  casinoPotLabel: string;
+  casinoProjectedPot: string;
+  casinoEntryBetLabel: string;
+  casinoInsufficientShort: string;
+  casinoAnteBanner: string;
+  casinoWinBannerTitle: string;
+  casinoPodiumSplitHint: string;
+  casinoFriendlyTag: string;
   // PWA Install Banner & Shareable Invite Links
   pwaBannerTitle: string;
   pwaBannerSub: string;
@@ -820,15 +838,32 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     hez2RuleGoalTitle: 'Comment jouer',
     hez2RuleGoalBody: '4 cartes chacun au départ. Joue une carte de la même couleur ou du même chiffre, sinon pioche 1 carte et passe ton tour. Tu peux finir sur n’importe quelle carte légale.',
     hez2Rule7Title: '7 — Hez 2 (+2 cumulable)',
-    hez2Rule7Body: 'Force le joueur suivant à piocher 2 cartes et passer son tour, sauf s’il cumule un autre 7 (+4, +6, +8). Un 6 ne bloque jamais un 7.',
+    hez2Rule7Body: 'Force le joueur suivant à piocher 2 cartes et passer son tour, sauf s’il cumule un autre 7 ou un 6 de la même couleur (+3, +4, +5…).',
     hez2Rule6Title: '6 — Hez 1 (+1 cumulable)',
-    hez2Rule6Body: 'Force le joueur suivant à piocher 1 carte et passer son tour, sauf s’il cumule un autre 6 (+2, +3, +4). Un 7 ne bloque jamais un 6.',
+    hez2Rule6Body: 'Force le joueur suivant à piocher 1 carte et passer son tour, sauf s’il cumule un autre 6 ou un 7 de la même couleur (+2, +3, +4…).',
     hez2Rule2Title: '2 — Passe-tour',
     hez2Rule2Body: 'Saute le tour du joueur suivant (sans blocage). Lorsqu’il ne reste que 2 joueurs actifs, tu rejoues immédiatement !',
     hez2Rule11Title: '11 — Changement de couleur',
     hez2Rule11Body: 'Jouable sur n’importe quel tour normal (pas sous attaque +2/+1) pour choisir la couleur active : Dheb, Kbas, Sif ou Zrawet.',
     hez2RulePodiumTitle: 'Podium à 3–4 joueurs',
     hez2RulePodiumBody: 'Quand un joueur vide sa main, il monte sur le podium (1er, 2e, 3e) et sa dernière carte spéciale s’applique encore pendant que les autres continuent jusqu’au dernier joueur !',
+    casinoWalletLabel: 'Portefeuille',
+    casinoCoinsUnit: 'pièces',
+    casinoFreeRefillBtn: '+500 Recharge gratuite',
+    casinoRefillToast: '+500 pièces gratuites ajoutées à ton portefeuille !',
+    casinoStakeTitle: 'Mise VIP de la partie',
+    casinoStakeSubtitle: 'Choisis tes jetons avant de lancer. Le gagnant remporte la cagnotte !',
+    casinoStakeHostOnly: 'Mise choisie par l’hôte',
+    casinoStakeFreeLabel: 'Amical',
+    casinoStakeFreeShort: 'Gratuit',
+    casinoPotLabel: 'Cagnotte',
+    casinoProjectedPot: 'Cagnotte en jeu',
+    casinoEntryBetLabel: 'Mise',
+    casinoInsufficientShort: 'Solde insuffisant',
+    casinoAnteBanner: 'Cagnotte verrouillée',
+    casinoWinBannerTitle: 'Cagnotte remportée !',
+    casinoPodiumSplitHint: '75 % au 1er · 25 % au 2e en podium 3–4J',
+    casinoFriendlyTag: 'Match amical (0 pièce)',
     pwaBannerTitle: 'Installer TitritGames',
     pwaBannerSub: 'Joue en plein écran comme une vraie application.',
     pwaInstallBtn: 'Installer l’app',
@@ -1233,15 +1268,32 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     hez2RuleGoalTitle: 'How to Play',
     hez2RuleGoalBody: 'Each player starts with 4 cards. Match the active suit or top rank, or tap the deck to draw 1 card and pass. You may win on any legal final card.',
     hez2Rule7Title: '7 — Hez 2 (+2 Stackable)',
-    hez2Rule7Body: 'Next player draws 2 cards and loses their turn unless they stack another 7 (+4, +6, +8). A 6 can never counter a 7.',
+    hez2Rule7Body: 'Next player draws 2 cards and loses their turn unless they stack another 7 or a 6 of the same suit (+3, +4, +5…).',
     hez2Rule6Title: '6 — Hez 1 (+1 Stackable)',
-    hez2Rule6Body: 'Next player draws 1 card and loses their turn unless they stack another 6 (+2, +3, +4). A 7 can never counter a 6.',
+    hez2Rule6Body: 'Next player draws 1 card and loses their turn unless they stack another 6 or a 7 of the same suit (+2, +3, +4…).',
     hez2Rule2Title: '2 — Skip Turn',
     hez2Rule2Body: 'Skips the next active player clockwise (unblockable). With 2 active players left, you immediately play again!',
     hez2Rule11Title: '11 — Change Suit',
     hez2Rule11Body: 'Playable on any normal turn (cannot cancel a +2 or +1 attack) to choose the active suit: Coins, Cups, Swords, or Clubs.',
     hez2RulePodiumTitle: '3–4 Player Podium Continuation',
     hez2RulePodiumBody: 'When a player empties their hand, they claim their podium medal (1st, 2nd, 3rd) and their final special card still resolves while the remaining players finish the round!',
+    casinoWalletLabel: 'Wallet',
+    casinoCoinsUnit: 'coins',
+    casinoFreeRefillBtn: '+500 Free Refill',
+    casinoRefillToast: '+500 free coins added to your wallet!',
+    casinoStakeTitle: 'VIP Match Stake',
+    casinoStakeSubtitle: 'Pick your chip tier before launching. Winner takes the pot!',
+    casinoStakeHostOnly: 'Stake set by host',
+    casinoStakeFreeLabel: 'Friendly',
+    casinoStakeFreeShort: 'Free',
+    casinoPotLabel: 'Pot',
+    casinoProjectedPot: 'Live Pot',
+    casinoEntryBetLabel: 'Buy-in',
+    casinoInsufficientShort: 'Not enough coins',
+    casinoAnteBanner: 'Pot Locked',
+    casinoWinBannerTitle: 'Pot Won!',
+    casinoPodiumSplitHint: '75% 1st · 25% 2nd on 3–4P podium',
+    casinoFriendlyTag: 'Friendly match (0 coins)',
     pwaBannerTitle: 'Install TitritGames',
     pwaBannerSub: 'Play full-screen like a native mobile game.',
     pwaInstallBtn: 'Install App',
@@ -1646,15 +1698,32 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     hez2RuleGoalTitle: 'طريقة اللعب',
     hez2RuleGoalBody: 'يحصل كل لاعب على 4 أوراق. العب ورقة من نفس النوع أو نفس الرقم، وإلا اسحب ورقة واحدة ويمر دورك. يمكنك إنهاء يدك بأي ورقة قانونية.',
     hez2Rule7Title: '7 — هز 2 (+2 متراكم)',
-    hez2Rule7Body: 'يُجبر اللاعب التالي على سحب ورقتين وفقدان دوره، إلا إذا وضع ورقة 7 أخرى (+4، +6، +8). ورقة 6 لا تصدّ 7 أبداً.',
+    hez2Rule7Body: 'يُجبر اللاعب التالي على سحب ورقتين وفقدان دوره، إلا إذا وضع ورقة 7 أخرى أو ورقة 6 من نفس النوع (+3، +4، +5…).',
     hez2Rule6Title: '6 — هز 1 (+1 متراكم)',
-    hez2Rule6Body: 'يُجبر اللاعب التالي على سحب ورقة وفقدان دوره، إلا إذا وضع ورقة 6 أخرى (+2، +3، +4). ورقة 7 لا تصدّ 6 أبداً.',
+    hez2Rule6Body: 'يُجبر اللاعب التالي على سحب ورقة وفقدان دوره، إلا إذا وضع ورقة 6 أخرى أو ورقة 7 من نفس النوع (+2، +3، +4…).',
     hez2Rule2Title: '2 — تجاوز الدور',
     hez2Rule2Body: 'يتجاوز دور اللاعب التالي مباشرة دون صدّ. وعند بقاء لاعبين نشطين فقط، تلعب مجدداً فوراً!',
     hez2Rule11Title: '11 — طلب وتغيير النوع',
     hez2Rule11Body: 'تُلعب في الدور العادي فقط (لا تلغي هجوم +2 أو +1) لاختيار النوع النشط: ذهب، كباس، سيف، أو زراوط.',
     hez2RulePodiumTitle: 'استمرار المنصة في 3–4 لاعبين',
     hez2RulePodiumBody: 'عندما يُنهي لاعب أوراقه يحجز مرتبته (الأول، الثاني، الثالث) ويبقى مفعول ورقته الخاصة الأخيرة سارياً بينما يكمل الباقون الجولة حتى آخر لاعب!',
+    casinoWalletLabel: 'المحفظة',
+    casinoCoinsUnit: 'عملة',
+    casinoFreeRefillBtn: '+500 شحن مجاني',
+    casinoRefillToast: 'تمت إضافة +500 عملة مجانية إلى محفظتك!',
+    casinoStakeTitle: 'رهان الجولة الفاخر',
+    casinoStakeSubtitle: 'اختر فئة الرقائق قبل بدء اللعبة. الفائز يحصد الجائزة الكبرى!',
+    casinoStakeHostOnly: 'الرهان يحدده المضيف',
+    casinoStakeFreeLabel: 'ودّي',
+    casinoStakeFreeShort: 'مجاني',
+    casinoPotLabel: 'الجائزة',
+    casinoProjectedPot: 'مجموع الجائزة',
+    casinoEntryBetLabel: 'الدخول',
+    casinoInsufficientShort: 'الرصيد غير كافٍ',
+    casinoAnteBanner: 'تم تثبيت الجائزة',
+    casinoWinBannerTitle: 'فزت بالجائزة!',
+    casinoPodiumSplitHint: '75% للأول · 25% للثاني في منصة 3–4 لاعبين',
+    casinoFriendlyTag: 'جولة ودّية (0 عملة)',
     pwaBannerTitle: 'تثبيت TitritGames',
     pwaBannerSub: 'العب بملء الشاشة تماماً مثل تطبيق أصلي.',
     pwaInstallBtn: 'تثبيت التطبيق',

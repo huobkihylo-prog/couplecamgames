@@ -422,6 +422,55 @@ service cloud.firestore {
         next.stateVersion >= prev.stateVersion;
     }
 
+    function isValidSelectedStake(val) {
+      return val is int && val in [0, 50, 100, 250, 500];
+    }
+
+    function isValidActiveStake(st) {
+      return st == null || (
+        st is map &&
+        st.size() >= 7 &&
+        st.size() <= 8 &&
+        st.keys().hasAll([
+          'matchId',
+          'gameKey',
+          'entryBet',
+          'potTotal',
+          'participantIds',
+          'debitedMatchIds',
+          'settledMatchIds'
+        ]) &&
+        st.keys().hasOnly([
+          'matchId',
+          'gameKey',
+          'entryBet',
+          'potTotal',
+          'participantIds',
+          'debitedMatchIds',
+          'settledMatchIds',
+          'payouts'
+        ]) &&
+        st.matchId is string &&
+        st.matchId.size() >= 1 &&
+        st.matchId.size() <= 80 &&
+        st.gameKey is string &&
+        st.gameKey in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
+        st.entryBet is int &&
+        st.entryBet in [0, 50, 100, 250, 500] &&
+        st.potTotal is int &&
+        st.potTotal >= 0 &&
+        st.potTotal <= 2000 &&
+        st.participantIds is list &&
+        st.participantIds.size() >= 1 &&
+        st.participantIds.size() <= 4 &&
+        st.debitedMatchIds is list &&
+        st.debitedMatchIds.size() <= 32 &&
+        st.settledMatchIds is list &&
+        st.settledMatchIds.size() <= 32 &&
+        (!('payouts' in st) || (st.payouts is map && st.payouts.size() <= 4))
+      );
+    }
+
     function isValidPlayersMap(p) {
       return p is map &&
         p.size() >= 1 &&
@@ -460,6 +509,8 @@ service cloud.firestore {
           'mirageState',
           'poolState',
           'hez2State',
+          'selectedStake',
+          'activeStake',
           'voice',
           'voicePairs',
           'latestReaction',
@@ -487,6 +538,7 @@ service cloud.firestore {
         data.diceCount is int &&
         data.diceCount in [1, 2] &&
         (!('gameMode' in data) || isValidGameMode(data.gameMode)) &&
+        (!('selectedStake' in data) || isValidSelectedStake(data.selectedStake)) &&
         data.webrtcGen is int &&
         data.webrtcGen >= 0 &&
         data.webrtcGen <= 1000 &&
@@ -575,6 +627,7 @@ service cloud.firestore {
         (!('mirageState' in data) || isValidMirageState(data.mirageState)) &&
         (!('poolState' in data) || isValidPoolState(data.poolState)) &&
         (!('hez2State' in data) || isValidHez2State(data.hez2State)) &&
+        (!('activeStake' in data) || isValidActiveStake(data.activeStake)) &&
         (!('voice' in data) || isValidVoiceField(data.voice)) &&
         (!('voicePairs' in data) || isValidVoicePairs(data.voicePairs)) &&
         (!('latestReaction' in data) || isValidLatestReaction(data.latestReaction)) &&
@@ -595,6 +648,7 @@ service cloud.firestore {
         (!changed.hasAny(['mirageState']) || !('mirageState' in next) || isValidMirageState(next.mirageState)) &&
         (!changed.hasAny(['poolState']) || !('poolState' in next) || isValidPoolState(next.poolState)) &&
         (!changed.hasAny(['hez2State']) || !('hez2State' in next) || isValidHez2State(next.hez2State)) &&
+        (!changed.hasAny(['activeStake']) || !('activeStake' in next) || isValidActiveStake(next.activeStake)) &&
         (!changed.hasAny(['voice']) || !('voice' in next) || isValidVoiceField(next.voice)) &&
         (!changed.hasAny(['voicePairs']) || !('voicePairs' in next) || isValidVoicePairs(next.voicePairs)) &&
         (!changed.hasAny(['latestReaction']) || !('latestReaction' in next) || isValidLatestReaction(next.latestReaction)) &&
@@ -667,6 +721,17 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
+          // Action 2S: Host updates activeStake (rematch buy-in or match pot payout settlement) during an active game
+          (
+            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
+            next.activeGame == prev.activeGame &&
+            next.status == 'playing' &&
+            next.guestName == prev.guestName &&
+            changed.hasOnly([
+              'activeStake',
+              'updatedAt'
+            ])
+          ) ||
           // Action 1: Guest joins the room (seats 1..3) into Room Menu (or rejoins active game) without mutating activeGame or settings
           (
             next.status == (prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] ? 'playing' : 'connected') &&
@@ -681,7 +746,7 @@ service cloud.firestore {
               'updatedAt'
             ])
           ) ||
-          // Action 2A: Host updates diceCount / gameMode / scores ONLY while in Room Menu (activeGame == null)
+          // Action 2A: Host updates diceCount / gameMode / selectedStake / scores ONLY while in Room Menu (activeGame == null)
           (
             prev.activeGame == null &&
             next.activeGame == null &&
@@ -690,11 +755,12 @@ service cloud.firestore {
             changed.hasOnly([
               'diceCount',
               'gameMode',
+              'selectedStake',
               'scores',
               'updatedAt'
             ])
           ) ||
-          // Action 2B: Host launches Parcheesi from Room Menu (freezes diceCount & gameMode with initial gameState)
+          // Action 2B: Host launches Parcheesi from Room Menu (freezes diceCount & gameMode with initial gameState & activeStake)
           (
             prev.activeGame == null &&
             next.activeGame == 'parcheesi' &&
@@ -706,10 +772,11 @@ service cloud.firestore {
               'diceCount',
               'gameMode',
               'gameState',
+              'activeStake',
               'updatedAt'
             ])
           ) ||
-          // Action 2B-M: Host launches Monopoly from Room Menu with initial monopolyState
+          // Action 2B-M: Host launches Monopoly from Room Menu with initial monopolyState & activeStake
           (
             prev.activeGame == null &&
             next.activeGame == 'monopoly' &&
@@ -719,10 +786,11 @@ service cloud.firestore {
               'activeGame',
               'status',
               'monopolyState',
+              'activeStake',
               'updatedAt'
             ])
           ) ||
-          // Action 2B-MR: Host launches MIRAGE from Room Menu with initial mirageState
+          // Action 2B-MR: Host launches MIRAGE from Room Menu with initial mirageState & activeStake
           (
             prev.activeGame == null &&
             next.activeGame == 'mirage' &&
@@ -732,10 +800,11 @@ service cloud.firestore {
               'activeGame',
               'status',
               'mirageState',
+              'activeStake',
               'updatedAt'
             ])
           ) ||
-          // Action 2B-P: Host launches 8-Ball Pool from Room Menu with initial poolState
+          // Action 2B-P: Host launches 8-Ball Pool from Room Menu with initial poolState & activeStake
           (
             prev.activeGame == null &&
             next.activeGame == 'pool' &&
@@ -745,10 +814,11 @@ service cloud.firestore {
               'activeGame',
               'status',
               'poolState',
+              'activeStake',
               'updatedAt'
             ])
           ) ||
-          // Action 2B-H: Host launches Hez 2 from Room Menu with initial hez2State
+          // Action 2B-H: Host launches Hez 2 from Room Menu with initial hez2State & activeStake
           (
             prev.activeGame == null &&
             next.activeGame == 'hez2' &&
@@ -758,6 +828,7 @@ service cloud.firestore {
               'activeGame',
               'status',
               'hez2State',
+              'activeStake',
               'updatedAt'
             ])
           ) ||
@@ -772,6 +843,7 @@ service cloud.firestore {
             (!('mirageState' in next) || next.mirageState == null) &&
             (!('poolState' in next) || next.poolState == null) &&
             (!('hez2State' in next) || next.hez2State == null) &&
+            (!('activeStake' in next) || next.activeStake == null) &&
             changed.hasOnly([
               'activeGame',
               'status',
@@ -780,6 +852,7 @@ service cloud.firestore {
               'mirageState',
               'poolState',
               'hez2State',
+              'activeStake',
               'updatedAt'
             ])
           ) ||
@@ -859,6 +932,7 @@ service cloud.firestore {
             (!('mirageState' in next) || next.mirageState == null) &&
             (!('poolState' in next) || next.poolState == null) &&
             (!('hez2State' in next) || next.hez2State == null) &&
+            (!('activeStake' in next) || next.activeStake == null) &&
             changed.hasOnly([
               'status',
               'activeGame',
@@ -867,6 +941,7 @@ service cloud.firestore {
               'mirageState',
               'poolState',
               'hez2State',
+              'activeStake',
               'updatedAt'
             ])
           )
@@ -980,6 +1055,7 @@ service cloud.firestore {
         (!('mirageState' in incoming()) || incoming().mirageState == null) &&
         (!('poolState' in incoming()) || incoming().poolState == null) &&
         (!('hez2State' in incoming()) || incoming().hez2State == null) &&
+        (!('activeStake' in incoming()) || incoming().activeStake == null) &&
         (!('voice' in incoming()) || incoming().voice == null) &&
         (!('voicePairs' in incoming()) || incoming().voicePairs == null) &&
         (!('offer' in incoming()) || incoming().offer == null) &&

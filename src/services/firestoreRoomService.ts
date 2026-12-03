@@ -31,6 +31,14 @@ import type { MirageState } from '../game/mirageTypes';
 import type { PoolState } from '../game/poolTypes';
 import type { Hez2State } from '../game/hez2Types';
 import {
+  INITIAL_WALLET_COINS,
+  normalizeStakeTier,
+  parseActiveMatchStake,
+  sanitizeCoinBalance,
+  type ActiveMatchStake,
+  type StakeTier,
+} from '../game/coinsEngine';
+import {
   db,
   ensureAnonymousAuth,
   formatUserFriendlyFirestoreError,
@@ -68,6 +76,8 @@ export interface FirestoreRoomDoc {
   mirageState?: MirageState | null;
   poolState?: PoolState | null;
   hez2State?: Hez2State | null;
+  selectedStake?: StakeTier;
+  activeStake?: ActiveMatchStake | null;
   latestReaction?: RoomReactionEvent | null;
   offer?: SdpPayload | null;
   answer?: SdpPayload | null;
@@ -122,6 +132,8 @@ export interface RoomStateSummary {
   mirageState: MirageState | null;
   poolState: PoolState | null;
   hez2State: Hez2State | null;
+  selectedStake: StakeTier;
+  activeStake: ActiveMatchStake | null;
   latestReaction: RoomReactionEvent | null;
   scores: Record<string, number>;
   hostHasAudio: boolean;
@@ -432,6 +444,9 @@ export class FirestoreRoomService {
             micMuted: Boolean(slot.micMuted),
             diceSkin:
               slot.diceSkin === 'girly' || slot.diceSkin === 'golden' ? slot.diceSkin : 'simple',
+            ...(typeof slot.coins === 'number' && Number.isFinite(slot.coins)
+              ? { coins: sanitizeCoinBalance(slot.coins) }
+              : {}),
             isHost: seat === 0,
           });
         }
@@ -500,6 +515,8 @@ export class FirestoreRoomService {
       mirageState: room.mirageState ?? null,
       poolState: room.poolState ?? null,
       hez2State: room.hez2State ?? null,
+      selectedStake: normalizeStakeTier(room.selectedStake, 0),
+      activeStake: parseActiveMatchStake(room.activeStake),
       latestReaction: parseLatestReaction(room.latestReaction),
       scores: room.scores ?? {},
       hostHasAudio: Boolean(room.hostHasAudio),
@@ -562,6 +579,8 @@ export class FirestoreRoomService {
     diceCount: ParchisiDiceCount = 2,
     attempt = 0,
     diceSkin: DiceSkin = 'simple',
+    initialCoins = INITIAL_WALLET_COINS,
+    selectedStake: StakeTier = 0,
   ): Promise<string | null> {
     this.destroy({ closeRemoteDoc: false });
     const gen = this.sessionGen;
@@ -599,10 +618,14 @@ export class FirestoreRoomService {
           diceCount,
           attempt + 1,
           diceSkin,
+          initialCoins,
+          selectedStake,
         );
       }
 
       const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
+      const safeCoins = sanitizeCoinBalance(initialCoins, INITIAL_WALLET_COINS);
+      const safeStake = normalizeStakeTier(selectedStake, 0);
       const hostSlot: RoomPlayerSlot = {
         seat: 0,
         name: cleanHostName,
@@ -610,6 +633,7 @@ export class FirestoreRoomService {
         hasAudio,
         micMuted,
         diceSkin,
+        coins: safeCoins,
         isHost: true,
       };
 
@@ -627,6 +651,8 @@ export class FirestoreRoomService {
         mirageState: null,
         poolState: null,
         hez2State: null,
+        selectedStake: safeStake,
+        activeStake: null,
         offer: null,
         answer: null,
         webrtcGen: 0,
@@ -665,6 +691,7 @@ export class FirestoreRoomService {
     micMuted = false,
     diceSkin: DiceSkin = 'simple',
     seatNameResolver?: (seat: RoomSeatIndex) => string,
+    initialCoins = INITIAL_WALLET_COINS,
   ): Promise<boolean> {
     this.destroy({ closeRemoteDoc: false });
     const gen = this.sessionGen;
@@ -732,6 +759,7 @@ export class FirestoreRoomService {
         hasAudio,
         micMuted,
         diceSkin,
+        coins: sanitizeCoinBalance(initialCoins, INITIAL_WALLET_COINS),
         isHost: false,
       };
 
@@ -788,6 +816,7 @@ export class FirestoreRoomService {
     micMuted = false,
     seatIndex?: RoomSeatIndex,
     diceSkin: DiceSkin = 'simple',
+    initialCoins = INITIAL_WALLET_COINS,
   ): Promise<boolean> {
     this.destroy({ closeRemoteDoc: false });
     const gen = this.sessionGen;
@@ -833,6 +862,7 @@ export class FirestoreRoomService {
         hasAudio,
         micMuted,
         diceSkin,
+        coins: sanitizeCoinBalance(initialCoins, INITIAL_WALLET_COINS),
         isHost: assignedSeat === 0,
       };
 
@@ -1385,17 +1415,66 @@ export class FirestoreRoomService {
   }
 
   /**
+   * Syncs this player's live virtual coin balance onto `players[seat].coins` so everyone sees it live.
+   */
+  public syncLocalCoins(coins: number): void {
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return;
+    const safeCoins = sanitizeCoinBalance(coins, INITIAL_WALLET_COINS);
+    void this.adapter
+      .updateRoom(this.activeRoomCode, {
+        [`players.${this.seatIndex}.coins`]: safeCoins,
+        updatedAt: this.adapter.serverNow(),
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Host-only: syncs the selected VIP casino stake tier (`0 | 50 | 100 | 250 | 500`) in Room Menu.
+   */
+  public syncSelectedStake(stake: StakeTier): void {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (this.latestRoom?.activeGame !== null && this.latestRoom?.activeGame !== undefined) return;
+    const safeStake = normalizeStakeTier(stake, 0);
+    if (this.latestRoom) {
+      this.latestRoom = { ...this.latestRoom, selectedStake: safeStake };
+    }
+    void this.adapter
+      .updateRoom(this.activeRoomCode, {
+        selectedStake: safeStake,
+        updatedAt: this.adapter.serverNow(),
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Host-only: syncs the active match stake & payout settlement onto `rooms/{code}.activeStake`.
+   */
+  public async syncActiveStake(stake: ActiveMatchStake | null): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanStake = stake ? stripUndefinedDeep(stake) : null;
+    if (this.latestRoom) {
+      this.latestRoom = { ...this.latestRoom, activeStake: cleanStake };
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      activeStake: cleanStake,
+      updatedAt: this.adapter.serverNow(),
+    });
+  }
+
+  /**
    * Host-only: launches Parcheesi simultaneously for all seated players via non-destructive `updateDoc`.
    */
   public async startParcheesi(
     diceCount: ParchisiDiceCount,
     gameMode: ParchisiMode = '1v1',
     initialGameState: ParchisiState | null = null,
+    initialStake: ActiveMatchStake | null = null,
   ): Promise<void> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
     const safeDice: ParchisiDiceCount = diceCount === 1 ? 1 : 2;
     const safeMode: ParchisiMode = this.normalizeGameMode(gameMode);
     const cleanState = initialGameState ? stripUndefinedDeep(initialGameState) : null;
+    const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
     if (this.latestRoom) {
       this.latestRoom = {
         ...this.latestRoom,
@@ -1404,6 +1483,7 @@ export class FirestoreRoomService {
         diceCount: safeDice,
         gameMode: safeMode,
         gameState: cleanState,
+        activeStake: cleanStake,
       };
     }
     await this.adapter.updateRoom(this.activeRoomCode, {
@@ -1412,6 +1492,7 @@ export class FirestoreRoomService {
       diceCount: safeDice,
       gameMode: safeMode,
       gameState: cleanState,
+      activeStake: cleanStake,
       updatedAt: this.adapter.serverNow(),
     });
   }
@@ -1439,21 +1520,27 @@ export class FirestoreRoomService {
   /**
    * Host-only: launches Monopoly simultaneously on both Host & Guest via non-destructive `updateDoc`.
    */
-  public async startMonopoly(initialMonopolyState: MonopolyState): Promise<void> {
+  public async startMonopoly(
+    initialMonopolyState: MonopolyState,
+    initialStake: ActiveMatchStake | null = null,
+  ): Promise<void> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
     const cleanState = stripUndefinedDeep(initialMonopolyState);
+    const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
     if (this.latestRoom) {
       this.latestRoom = {
         ...this.latestRoom,
         activeGame: 'monopoly',
         status: 'playing',
         monopolyState: cleanState,
+        activeStake: cleanStake,
       };
     }
     await this.adapter.updateRoom(this.activeRoomCode, {
       activeGame: 'monopoly',
       status: 'playing',
       monopolyState: cleanState,
+      activeStake: cleanStake,
       updatedAt: this.adapter.serverNow(),
     });
   }
@@ -1480,21 +1567,27 @@ export class FirestoreRoomService {
   /**
    * Host-only: launches MIRAGE simultaneously on all seated players via non-destructive `updateDoc`.
    */
-  public async startMirage(initialMirageState: MirageState): Promise<void> {
+  public async startMirage(
+    initialMirageState: MirageState,
+    initialStake: ActiveMatchStake | null = null,
+  ): Promise<void> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
     const cleanState = stripUndefinedDeep(initialMirageState);
+    const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
     if (this.latestRoom) {
       this.latestRoom = {
         ...this.latestRoom,
         activeGame: 'mirage',
         status: 'playing',
         mirageState: cleanState,
+        activeStake: cleanStake,
       };
     }
     await this.adapter.updateRoom(this.activeRoomCode, {
       activeGame: 'mirage',
       status: 'playing',
       mirageState: cleanState,
+      activeStake: cleanStake,
       updatedAt: this.adapter.serverNow(),
     });
   }
@@ -1521,21 +1614,27 @@ export class FirestoreRoomService {
   /**
    * Host-only: launches 8-Ball Pool simultaneously on all seated players via non-destructive `updateDoc`.
    */
-  public async startPool(initialPoolState: PoolState): Promise<void> {
+  public async startPool(
+    initialPoolState: PoolState,
+    initialStake: ActiveMatchStake | null = null,
+  ): Promise<void> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
     const cleanState = stripUndefinedDeep(initialPoolState);
+    const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
     if (this.latestRoom) {
       this.latestRoom = {
         ...this.latestRoom,
         activeGame: 'pool',
         status: 'playing',
         poolState: cleanState,
+        activeStake: cleanStake,
       };
     }
     await this.adapter.updateRoom(this.activeRoomCode, {
       activeGame: 'pool',
       status: 'playing',
       poolState: cleanState,
+      activeStake: cleanStake,
       updatedAt: this.adapter.serverNow(),
     });
   }
@@ -1562,21 +1661,27 @@ export class FirestoreRoomService {
   /**
    * Host-only: launches Hez 2 (Moroccan Carta) simultaneously on all seated players via non-destructive `updateDoc`.
    */
-  public async startHez2(initialHez2State: Hez2State): Promise<void> {
+  public async startHez2(
+    initialHez2State: Hez2State,
+    initialStake: ActiveMatchStake | null = null,
+  ): Promise<void> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
     const cleanState = stripUndefinedDeep(initialHez2State);
+    const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
     if (this.latestRoom) {
       this.latestRoom = {
         ...this.latestRoom,
         activeGame: 'hez2',
         status: 'playing',
         hez2State: cleanState,
+        activeStake: cleanStake,
       };
     }
     await this.adapter.updateRoom(this.activeRoomCode, {
       activeGame: 'hez2',
       status: 'playing',
       hez2State: cleanState,
+      activeStake: cleanStake,
       updatedAt: this.adapter.serverNow(),
     });
   }
@@ -1615,6 +1720,7 @@ export class FirestoreRoomService {
         mirageState: null,
         poolState: null,
         hez2State: null,
+        activeStake: null,
         status: hasGuest ? 'connected' : 'waiting',
       };
     }
@@ -1625,6 +1731,7 @@ export class FirestoreRoomService {
       mirageState: null,
       poolState: null,
       hez2State: null,
+      activeStake: null,
       status: hasGuest ? 'connected' : 'waiting',
       updatedAt: this.adapter.serverNow(),
     });
@@ -1748,6 +1855,7 @@ export class FirestoreRoomService {
           mirageState: null,
           poolState: null,
           hez2State: null,
+          activeStake: null,
           updatedAt: this.adapter.serverNow(),
         })
         .catch(() => {});

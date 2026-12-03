@@ -144,12 +144,12 @@ describe('Moroccan Hez 2 — Standard Matching, Draw & Auto-Reshuffle', () => {
   });
 });
 
-describe('Moroccan Hez 2 — Special Cards (7, 6, 2, 11) & Strict Separation', () => {
-  it('stacks 7 (+2 -> +4 -> +6 -> +8) and strictly blocks 6 and 11 under a 7 attack', () => {
+describe('Moroccan Hez 2 — Special Cards (7, 6, 2, 11) & Same-Suit 6/7 Cross-Stacking', () => {
+  it('stacks 7 (+2 -> +4 -> +6 -> +8), allows same-suit 6 counter, and blocks off-suit 6 / 11 / 2 / normals', () => {
     let s = makeCustomState({
       hands: {
         'seat-0': [card('dheb', 7), card('dheb', 3)],
-        'seat-1': [card('sif', 7), card('dheb', 6), card('kbas', 11), card('dheb', 10)],
+        'seat-1': [card('sif', 7), card('dheb', 6), card('kbas', 6), card('kbas', 11), card('dheb', 2), card('dheb', 10)],
         'seat-2': [card('kbas', 7), card('kbas', 10)],
         'seat-3': [card('zrawet', 7), card('zrawet', 12)],
       },
@@ -160,10 +160,13 @@ describe('Moroccan Hez 2 — Special Cards (7, 6, 2, 11) & Strict Separation', (
     assert.equal(s.pendingDrawCount, 2);
     assert.equal(s.currentPlayerIndex, 1);
 
-    // Seat 1 holds 6 of same suit, 11, and 10 of same suit — ONLY 7 is legal!
-    assert.deepEqual(getPlayableCardIds(s, 'seat-1'), ['sif-7']);
-    assert.equal(isHez2CardPlayable(s, 'seat-1', card('dheb', 6)), false);
+    // Seat 1: any 7 (sif-7) OR same-suit 6 (dheb-6) are legal; off-suit 6, 11, 2, and 10 are blocked!
+    assert.deepEqual(getPlayableCardIds(s, 'seat-1').sort(), ['dheb-6', 'sif-7']);
+    assert.equal(isHez2CardPlayable(s, 'seat-1', card('dheb', 6)), true);
+    assert.equal(isHez2CardPlayable(s, 'seat-1', card('kbas', 6)), false);
     assert.equal(isHez2CardPlayable(s, 'seat-1', card('kbas', 11)), false);
+    assert.equal(isHez2CardPlayable(s, 'seat-1', card('dheb', 2)), false);
+    assert.equal(isHez2CardPlayable(s, 'seat-1', card('dheb', 10)), false);
 
     s = playHez2Card(s, 'seat-1', 'sif-7', 200);
     assert.equal(s.pendingDrawCount, 4);
@@ -177,7 +180,7 @@ describe('Moroccan Hez 2 — Special Cards (7, 6, 2, 11) & Strict Separation', (
     assert.equal(s.pendingDrawCount, 8);
     assert.equal(s.currentPlayerIndex, 0);
 
-    // Seat 0 has no 7 -> draws 8 cards, clears attack, loses turn -> turn moves to seat 1
+    // Seat 0 has no legal counter -> draws 8 cards, clears attack, loses turn -> turn moves to seat 1
     const handBefore = s.hands['seat-0'].length;
     s = drawHez2Cards(s, 'seat-0', 500);
     assert.equal(s.hands['seat-0'].length, handBefore + 8);
@@ -186,34 +189,83 @@ describe('Moroccan Hez 2 — Special Cards (7, 6, 2, 11) & Strict Separation', (
     assert.equal(s.currentPlayerIndex, 1);
   });
 
-  it('stacks 6 (+1 -> +2 -> +3) and strictly blocks 7 and 11 under a 6 attack', () => {
+  it('cross-stacks 7 (+2) -> same-suit 6 (+3) -> off-suit 6 (+4) -> same-suit 7 (+6) and resolves full penalty draw', () => {
+    let s = makeCustomState({
+      hands: {
+        'seat-0': [card('dheb', 7), card('dheb', 3)],
+        'seat-1': [card('dheb', 6), card('sif', 10)],
+        'seat-2': [card('kbas', 6), card('dheb', 10)],
+        'seat-3': [card('kbas', 7), card('zrawet', 12)],
+      },
+    });
+
+    // Seat 0 plays dheb-7 -> +2 (attack 7, suit dheb)
+    s = playHez2Card(s, 'seat-0', 'dheb-7', 100);
+    assert.equal(s.pendingDrawCount, 2);
+    assert.equal(s.pendingAttackRank, 7);
+    assert.equal(s.activeSuit, 'dheb');
+
+    // Seat 1 counters with same-suit dheb-6 -> +3 (attack 6, suit dheb)
+    s = playHez2Card(s, 'seat-1', 'dheb-6', 200);
+    assert.equal(s.pendingDrawCount, 3);
+    assert.equal(s.pendingAttackRank, 6);
+    assert.equal(s.activeSuit, 'dheb');
+    assert.equal(s.lastActionToast?.kind, 'attack_6');
+    assert.equal(s.lastActionToast?.amount, 3);
+
+    // Seat 2 counters 6 with kbas-6 (any suit 6) -> +4 (attack 6, suit kbas)
+    s = playHez2Card(s, 'seat-2', 'kbas-6', 300);
+    assert.equal(s.pendingDrawCount, 4);
+    assert.equal(s.pendingAttackRank, 6);
+    assert.equal(s.activeSuit, 'kbas');
+
+    // Seat 3 counters 6 of kbas with same-suit kbas-7 -> +6 (attack 7, suit kbas)
+    s = playHez2Card(s, 'seat-3', 'kbas-7', 400);
+    assert.equal(s.pendingDrawCount, 6);
+    assert.equal(s.pendingAttackRank, 7);
+    assert.equal(s.activeSuit, 'kbas');
+    assert.equal(s.lastActionToast?.kind, 'attack_7');
+    assert.equal(s.lastActionToast?.amount, 6);
+
+    // Seat 0 cannot counter -> draws full 6 cards and clears attack
+    const before = s.hands['seat-0'].length;
+    s = drawHez2Cards(s, 'seat-0', 500);
+    assert.equal(s.hands['seat-0'].length, before + 6);
+    assert.equal(s.pendingDrawCount, 0);
+    assert.equal(s.pendingAttackRank, null);
+    assert.equal(s.currentPlayerIndex, 1);
+  });
+
+  it('stacks 6 (+1) -> same-suit 7 (+3) while strictly blocking off-suit 7 and 11 under a 6 attack', () => {
     let s = makeCustomState({
       hands: {
         'seat-0': [card('dheb', 6), card('dheb', 3)],
-        'seat-1': [card('kbas', 6), card('dheb', 7), card('sif', 11)],
-        'seat-2': [card('sif', 6), card('dheb', 10)],
-        'seat-3': [card('zrawet', 12), card('sif', 1)],
+        'seat-1': [card('kbas', 6), card('dheb', 7), card('sif', 7), card('sif', 11)],
+        'seat-2': [card('zrawet', 12), card('sif', 1)],
+        'seat-3': [card('zrawet', 4), card('kbas', 1)],
       },
     });
 
     s = playHez2Card(s, 'seat-0', 'dheb-6', 100);
     assert.equal(s.pendingAttackRank, 6);
     assert.equal(s.pendingDrawCount, 1);
-    assert.deepEqual(getPlayableCardIds(s, 'seat-1'), ['kbas-6']);
+    assert.deepEqual(getPlayableCardIds(s, 'seat-1').sort(), ['dheb-7', 'kbas-6']);
+    assert.equal(isHez2CardPlayable(s, 'seat-1', card('sif', 7)), false);
+    assert.equal(isHez2CardPlayable(s, 'seat-1', card('sif', 11)), false);
 
-    s = playHez2Card(s, 'seat-1', 'kbas-6', 200);
-    assert.equal(s.pendingDrawCount, 2);
-
-    s = playHez2Card(s, 'seat-2', 'sif-6', 300);
+    // Seat 1 counters dheb-6 with same-suit dheb-7 -> +3
+    s = playHez2Card(s, 'seat-1', 'dheb-7', 200);
     assert.equal(s.pendingDrawCount, 3);
-    assert.equal(s.currentPlayerIndex, 3);
+    assert.equal(s.pendingAttackRank, 7);
+    assert.equal(s.activeSuit, 'dheb');
+    assert.equal(s.currentPlayerIndex, 2);
 
-    // Seat 3 draws 3 and loses turn -> back to seat 0
-    s = drawHez2Cards(s, 'seat-3', 400);
-    assert.equal(s.hands['seat-3'].length, 5);
+    // Seat 2 draws 3 and loses turn -> moves to seat 3
+    s = drawHez2Cards(s, 'seat-2', 300);
+    assert.equal(s.hands['seat-2'].length, 5);
     assert.equal(s.pendingDrawCount, 0);
     assert.equal(s.pendingAttackRank, null);
-    assert.equal(s.currentPlayerIndex, 0);
+    assert.equal(s.currentPlayerIndex, 3);
   });
 
   it('2 skips next active player (and lets shooter play again immediately in 2-player play)', () => {
@@ -347,20 +399,35 @@ describe('Moroccan Hez 2 — Legal Final Card & 3–4P Podium Continuation', () 
 });
 
 describe('Moroccan Hez 2 — Smart Solo AI, Audio Safety & Pure FR/EN/AR Localization', () => {
-  it('AI always stacks 7 when under +2 attack and picks suit after playing 11', () => {
+  it('AI detects same-suit 6/7 cross-counters under attack and picks suit after playing 11', () => {
     const s = makeCustomState({
       currentPlayerIndex: 1,
+      activeSuit: 'dheb',
       pendingAttackRank: 7,
       pendingDrawCount: 2,
       hands: {
         'seat-0': [card('dheb', 3)],
-        'seat-1': [card('kbas', 7), card('dheb', 11)],
+        'seat-1': [card('dheb', 6), card('dheb', 11)],
         'seat-2': [card('sif', 4)],
         'seat-3': [card('zrawet', 5)],
       },
     });
     const act = computeAiHez2Action(s, 'seat-1');
-    assert.deepEqual(act, { type: 'PLAY_CARD', cardId: 'kbas-7' });
+    assert.deepEqual(act, { type: 'PLAY_CARD', cardId: 'dheb-6' });
+
+    const s6 = makeCustomState({
+      currentPlayerIndex: 1,
+      activeSuit: 'sif',
+      pendingAttackRank: 6,
+      pendingDrawCount: 1,
+      hands: {
+        'seat-0': [card('dheb', 3)],
+        'seat-1': [card('sif', 7), card('kbas', 4)],
+        'seat-2': [card('sif', 4)],
+        'seat-3': [card('zrawet', 5)],
+      },
+    });
+    assert.deepEqual(computeAiHez2Action(s6, 'seat-1'), { type: 'PLAY_CARD', cardId: 'sif-7' });
 
     const suitState = makeCustomState({
       awaitingSuitPlayerId: 'seat-1',

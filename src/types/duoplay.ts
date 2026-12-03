@@ -40,6 +40,7 @@ export interface RoomPlayerSlot {
   name: string;
   color: RoomSeatColor;
   diceSkin: DiceSkin;
+  coins?: number;
   hasAudio: boolean;
   micMuted: boolean;
   isHost?: boolean;

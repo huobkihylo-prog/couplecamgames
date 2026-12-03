@@ -25,6 +25,8 @@ import { LanguageProvider, useI18n } from './i18n/LanguageContext';
 import { getMirageQuickBluffChips } from './i18n/i18n';
 import { RoomProvider, useRoom } from './context/RoomContext';
 import { useGameFullscreen } from './hooks/useGameFullscreen';
+import { casinoAudio } from './utils/casinoAudio';
+import { CasinoChipOverlay } from './components/CasinoBettingUI';
 
 export default function App() {
   return (
@@ -129,6 +131,13 @@ function TitritGamesApp() {
     toggleMic,
     sendData,
     onData,
+    walletCoins,
+    selectedStake,
+    activeStake,
+    setSelectedStake,
+    claimFreeRefill,
+    casinoAnimEvent,
+    dismissCasinoAnimEvent,
   } = useRoom();
 
   const [initialJoinCode] = useState<string>(() =>
@@ -365,9 +374,17 @@ function TitritGamesApp() {
     setSfxMuted((prev) => {
       const next = !prev;
       soundFx.muted = next;
+      casinoAudio.muted = next;
       return next;
     });
   }, []);
+
+  const handleClaimFreeRefill = useCallback(() => {
+    const ok = claimFreeRefill();
+    if (ok) {
+      pushToast(t.casinoRefillToast, 'success');
+    }
+  }, [claimFreeRefill, pushToast, t.casinoRefillToast]);
 
   const partnerMicMuted = isHost ? guestMicMuted : hostMicMuted;
   const hasLocalMic = Boolean(localStream && localStream.getAudioTracks().length > 0);
@@ -411,6 +428,8 @@ function TitritGamesApp() {
             onCancelRoom={cancelRoom}
             onJoinRoom={handleJoinRoom}
             onStartSoloMode={handleStartSoloMode}
+            walletCoins={walletCoins}
+            onClaimFreeRefill={handleClaimFreeRefill}
           />
         </motion.div>
       ) : (
@@ -437,6 +456,7 @@ function TitritGamesApp() {
               onNotify={pushToast}
               isFullscreen={isBoardFullscreen}
               onToggleFullscreen={isBoardGameScreen ? handleToggleBoardFullscreen : undefined}
+              activeStake={activeStake}
             />
           )}
 
@@ -501,6 +521,10 @@ function TitritGamesApp() {
                 reactionCooldownActive={reactionCooldownActive}
                 reactionSfxMuted={reactionSfxMuted}
                 onToggleReactionSfxMuted={toggleReactionSfxMuted}
+                walletCoins={walletCoins}
+                selectedStake={selectedStake}
+                onSelectStake={setSelectedStake}
+                onClaimFreeRefill={handleClaimFreeRefill}
                 onNotify={pushToast}
               />
             </motion.div>
@@ -756,6 +780,7 @@ function TitritGamesApp() {
                   reactionCooldownActive={reactionCooldownActive}
                   onRecordVictory={recordPoolVictory}
                   onReturnToRoomMenu={handleReturnToRoomMenu}
+                  activeStake={activeStake}
                 />
               </motion.div>
             </GameErrorBoundary>
@@ -803,6 +828,7 @@ function TitritGamesApp() {
                   onRecordVictory={recordHez2Victory}
                   onReturnToRoomMenu={handleReturnToRoomMenu}
                   onRequestLeaveRoom={() => setLeaveModalOpen(true)}
+                  activeStake={activeStake}
                 />
               </motion.div>
             </GameErrorBoundary>
@@ -831,6 +857,12 @@ function TitritGamesApp() {
             latestReaction={latestReaction}
             roomPlayers={roomPlayers}
             sfxMuted={reactionSfxMuted}
+          />
+
+          {/* Non-Blocking 60fps GPU-Composited VIP Casino Chip Ante & Golden Coin Cascade Overlay */}
+          <CasinoChipOverlay
+            event={casinoAnimEvent}
+            onComplete={dismissCasinoAnimEvent}
           />
         </div>
       )}

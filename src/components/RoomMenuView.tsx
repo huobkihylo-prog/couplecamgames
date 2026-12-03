@@ -50,6 +50,8 @@ import type { PoolLaunchOptions, PoolTableSkin } from '../game/poolTypes';
 import { DiceSkinSelector } from './StyledDie';
 import { ThrowablePopover } from './ThrowableArtwork';
 import { InstallAppBanner } from './InstallAppBanner';
+import { INITIAL_WALLET_COINS, type StakeTier } from '../game/coinsEngine';
+import { GoldCoinSvg, StakeTierSelector } from './CasinoBettingUI';
 
 interface RoomMenuViewProps {
   roomCode: string;
@@ -108,6 +110,10 @@ interface RoomMenuViewProps {
   reactionCooldownActive: boolean;
   reactionSfxMuted: boolean;
   onToggleReactionSfxMuted: () => void;
+  walletCoins: number;
+  selectedStake: StakeTier;
+  onSelectStake: (tier: StakeTier) => void;
+  onClaimFreeRefill: () => void;
   onNotify?: (message: string, tone?: 'success' | 'info' | 'accent') => void;
 }
 
@@ -162,6 +168,10 @@ export function RoomMenuView({
   reactionCooldownActive,
   reactionSfxMuted,
   onToggleReactionSfxMuted,
+  walletCoins,
+  selectedStake,
+  onSelectStake,
+  onClaimFreeRefill,
   onNotify,
 }: RoomMenuViewProps) {
   const { lang, t } = useI18n();
@@ -510,17 +520,30 @@ export function RoomMenuView({
                             </span>
                           )}
                         </div>
-                        <div className="flex items-center gap-1.5 mt-0.5 text-[10px] font-bold text-[#6B7280]">
-                          <span>
+                        <div className="flex items-center gap-1 sm:gap-1.5 mt-0.5 text-[10px] font-bold text-[#6B7280] min-w-0">
+                          <span className="truncate">
                             {slot.isAi
                               ? t.aiTag
                               : slot.isHost || slot.seat === 0
                                 ? t.hostTag
                                 : t.guestTag}
                           </span>
-                          <span>·</span>
-                          <span className="truncate">
+                          <span className="hidden sm:inline">·</span>
+                          <span className="hidden sm:inline truncate">
                             🎲 {getLocalizedDiceSkinLabel(slot.diceSkin, lang)}
+                          </span>
+                          <span>·</span>
+                          <span
+                            dir="ltr"
+                            className="inline-flex items-center gap-0.5 font-extrabold text-[#8A6208] tabular-nums shrink-0"
+                          >
+                            <GoldCoinSvg size={12} />
+                            {(isMe
+                              ? walletCoins
+                              : slot.isAi
+                                ? Math.max(INITIAL_WALLET_COINS, selectedStake * 2)
+                                : (slot.coins ?? INITIAL_WALLET_COINS)
+                            ).toLocaleString('en-US')}
                           </span>
                         </div>
                       </div>
@@ -600,6 +623,16 @@ export function RoomMenuView({
                 </p>
               )}
             </section>
+
+            {/* 1B. Luxury VIP Casino Virtual Coin Stake Selector (0 / 50 / 100 / 250 / 500) */}
+            <StakeTierSelector
+              selectedStake={selectedStake}
+              coins={walletCoins}
+              playerCount={activePlayerCount}
+              canEdit={canControlGame}
+              onSelectStake={onSelectStake}
+              onClaimRefill={onClaimFreeRefill}
+            />
 
             {/* 2. Two-Game Tactile 3D Pastel Bento Selector: Parcheesi & Classic Monopoly */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">

@@ -56,6 +56,8 @@ import {
   preloadCartaSpriteSheet,
 } from './CartaCard';
 import { Hez2RulesModal } from './Hez2RulesModal';
+import type { ActiveMatchStake } from '../../game/coinsEngine';
+import { LivePotBadge } from '../CasinoBettingUI';
 
 interface Hez2GameProps {
   connectionMode: ConnectionMode;
@@ -81,6 +83,7 @@ interface Hez2GameProps {
   onRecordVictory: () => void;
   onReturnToRoomMenu: () => void;
   onRequestLeaveRoom: () => void;
+  activeStake?: ActiveMatchStake | null;
 }
 
 const DISCARD_PEEK_ROTATIONS = [-6, 4, -2];
@@ -157,6 +160,7 @@ export function Hez2Game({
   onRecordVictory,
   onReturnToRoomMenu,
   onRequestLeaveRoom,
+  activeStake = null,
 }: Hez2GameProps) {
   const { lang, t } = useI18n();
   const isSolo = connectionMode === 'solo';
@@ -740,17 +744,20 @@ export function Hez2Game({
             <span>{t.lobbyShort}</span>
           </button>
 
-          {/* Center: Sculpted TitritGames + Hez 2 Pill */}
-          <div
-            data-testid="hez2-brand-pill"
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white border border-[#EAE4DC] shadow-2xs min-w-0"
-          >
-            <span className="font-extrabold tracking-tight text-xs sm:text-sm text-[#1F242D] whitespace-nowrap">
-              Titrit<span className="text-[#FF6B57]">Games</span>
-            </span>
-            <span className="px-2 py-0.5 rounded-full bg-[#FFE8E2] border border-[#FFC7BC] text-[10px] font-black text-[#C83B28] whitespace-nowrap">
-              {t.hez2ShortTitle}
-            </span>
+          {/* Center: Sculpted TitritGames + Hez 2 Pill + Live Casino Pot when staked */}
+          <div className="flex items-center justify-center gap-1.5 min-w-0">
+            <div
+              data-testid="hez2-brand-pill"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white border border-[#EAE4DC] shadow-2xs min-w-0"
+            >
+              <span className="hidden xs:inline sm:inline font-extrabold tracking-tight text-xs sm:text-sm text-[#1F242D] whitespace-nowrap">
+                Titrit<span className="text-[#FF6B57]">Games</span>
+              </span>
+              <span className="px-2 py-0.5 rounded-full bg-[#FFE8E2] border border-[#FFC7BC] text-[10px] font-black text-[#C83B28] whitespace-nowrap">
+                {t.hez2ShortTitle}
+              </span>
+            </div>
+            <LivePotBadge activeStake={activeStake} compact />
           </div>
 
           {/* Right: Quick Rules + Voice/Mute + Shared YouTube-style Fullscreen */}
