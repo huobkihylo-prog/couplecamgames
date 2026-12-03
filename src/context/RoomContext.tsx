@@ -86,7 +86,24 @@ import {
   type StakeTier,
 } from '../game/coinsEngine';
 import { casinoAudio } from '../utils/casinoAudio';
+import { soundFx } from '../utils/soundFx';
+import { hez2Audio } from '../utils/hez2Audio';
+import {
+  audioManager,
+  type AudioPreferences,
+} from '../utils/audioManager';
+import {
+  getOrCreateStablePlayerId,
+  PRESENCE_HEARTBEAT_INTERVAL_MS,
+  saveTitritSessionPatch,
+} from '../utils/sessionPersistence';
+import { getMicAudioConstraints } from '../services/voiceCallLogic';
 import type { CasinoAnimationEvent } from '../components/CasinoBettingUI';
+
+export interface MicDeviceOption {
+  deviceId: string;
+  label: string;
+}
 
 export interface RoomContextValue {
   // Core room state
@@ -134,7 +151,7 @@ export interface RoomContextValue {
   recordPoolVictory: () => void;
   recordHez2Victory: () => void;
 
-  // Audio-only voice state (ZERO video)
+  // Audio-only voice state (ZERO video) & unified Riad Royal Audio Mixer
   localStream: MediaStream | null;
   remoteStream: MediaStream | null;
   micMuted: boolean;
@@ -142,6 +159,7 @@ export interface RoomContextValue {
   micHint: string | null;
   voiceStatus: VoiceConnectionStatus;
   retryVoiceCall: () => void;
+  refreshAudio: () => Promise<void>;
   audioAutoplayBlocked: boolean;
   unlockRemoteAudio: () => Promise<void>;
   hostHasAudio: boolean;
@@ -152,6 +170,20 @@ export interface RoomContextValue {
   localAudioLevel: number;
   remoteSpeaking: boolean;
   remoteSpeakingBySeat: Record<number, boolean>;
+  sfxVolume: number;
+  sfxMuted: boolean;
+  setSfxVolume: (volume: number) => void;
+  setSfxMuted: (muted: boolean) => void;
+  toggleSfxMuted: () => void;
+  voiceVolume: number;
+  voiceMuted: boolean;
+  setVoiceVolume: (volume: number) => void;
+  setVoiceMuted: (muted: boolean) => void;
+  toggleVoiceMuted: () => void;
+  selectedMicId: string;
+  availableMics: MicDeviceOption[];
+  selectMicDevice: (deviceId: string) => Promise<void>;
+  refreshMicDevices: () => Promise<void>;
 
   // Live Chat & Quick Reactions (persistent across Room Menu <-> Games)
   chatMessages: RoomChatMessage[];
@@ -244,6 +276,9 @@ function useLocalAudioMeter(
 
     try {
       ctx = new AudioCtx();
+      if (ctx.state === 'suspended') {
+        void ctx.resume().catch(() => {});
+      }
       source = ctx.createMediaStreamSource(stream);
       analyser = ctx.createAnalyser();
       analyser.fftSize = 256;
@@ -252,6 +287,9 @@ function useLocalAudioMeter(
 
       timerId = window.setInterval(() => {
         if (!analyser) return;
+        if (ctx && (ctx.state as string) === 'suspended') {
+          void ctx.resume().catch(() => {});
+        }
         analyser.getByteTimeDomainData(data);
         let sumSq = 0;
         for (let i = 0; i < data.length; i += 1) {
@@ -338,11 +376,20 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   activeStakeRef.current = activeStake;
   const casinoAnimSeqRef = useRef<number>(1);
 
+  // Stable zero-logout playerId UUID persisted once in localStorage (`titrit_session_v1`)
+  const stablePlayerIdRef = useRef<string>(getOrCreateStablePlayerId());
+
+  // Unified Audio Preferences (`titrit_audio_prefs_v1`)
+  const [audioPrefs, setAudioPrefs] = useState<AudioPreferences>(() => audioManager.getPrefs());
+  const audioPrefsRef = useRef<AudioPreferences>(audioPrefs);
+  audioPrefsRef.current = audioPrefs;
+
   // Audio-only voice state
   const [localStream, setLocalStream] = useState<MediaStream | null>(null);
-  const [micMuted, setMicMuted] = useState<boolean>(false);
+  const [micMuted, setMicMuted] = useState<boolean>(() => audioManager.getPrefs().micMuted);
   const [micStatus, setMicStatus] = useState<MicAccessStatus>('idle');
   const [micHint, setMicHint] = useState<string | null>(null);
+  const [availableMics, setAvailableMics] = useState<MicDeviceOption[]>([]);
   const [hostHasAudio, setHostHasAudio] = useState<boolean>(false);
   const [guestHasAudio, setGuestHasAudio] = useState<boolean>(false);
   const [hostMicMuted, setHostMicMuted] = useState<boolean>(false);
@@ -416,10 +463,101 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setDiceSkinState(skin);
     diceSkinRef.current = skin;
     savePersistedDiceSkin(skin);
+    saveTitritSessionPatch({ avatar: skin });
     if (connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest') {
       serviceRef.current?.syncDiceSkin(skin);
     }
   }, []);
+
+  // Subscribe to unified audioManager prefs so all sound engines stay synchronized
+  useEffect(() => {
+    const syncMuteFlags = (prefs: AudioPreferences) => {
+      soundFx.muted = prefs.sfxMuted;
+      casinoAudio.muted = prefs.sfxMuted;
+      hez2Audio.muted = prefs.sfxMuted;
+    };
+    syncMuteFlags(audioManager.getPrefs());
+    return audioManager.subscribe((next) => {
+      audioPrefsRef.current = next;
+      setAudioPrefs(next);
+      syncMuteFlags(next);
+    });
+  }, []);
+
+  const setSfxVolume = useCallback((volume: number) => {
+    audioManager.unlock();
+    const next = audioManager.updatePrefs({
+      sfxVolume: volume,
+      ...(volume > 0 && audioPrefsRef.current.sfxMuted ? { sfxMuted: false } : {}),
+    });
+    audioPrefsRef.current = next;
+    setAudioPrefs(next);
+  }, []);
+
+  const setSfxMuted = useCallback((muted: boolean) => {
+    const next = audioManager.updatePrefs({ sfxMuted: muted });
+    audioPrefsRef.current = next;
+    setAudioPrefs(next);
+  }, []);
+
+  const toggleSfxMuted = useCallback(() => {
+    const next = audioManager.updatePrefs({ sfxMuted: !audioPrefsRef.current.sfxMuted });
+    audioPrefsRef.current = next;
+    setAudioPrefs(next);
+  }, []);
+
+  const setVoiceVolume = useCallback((volume: number) => {
+    const next = audioManager.updatePrefs({
+      voiceVolume: volume,
+      ...(volume > 0 && audioPrefsRef.current.voiceMuted ? { voiceMuted: false } : {}),
+    });
+    audioPrefsRef.current = next;
+    setAudioPrefs(next);
+  }, []);
+
+  const setVoiceMuted = useCallback((muted: boolean) => {
+    const next = audioManager.updatePrefs({ voiceMuted: muted });
+    audioPrefsRef.current = next;
+    setAudioPrefs(next);
+  }, []);
+
+  const toggleVoiceMuted = useCallback(() => {
+    const next = audioManager.updatePrefs({ voiceMuted: !audioPrefsRef.current.voiceMuted });
+    audioPrefsRef.current = next;
+    setAudioPrefs(next);
+  }, []);
+
+  const refreshMicDevices = useCallback(async (): Promise<void> => {
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices?.enumerateDevices) {
+      return;
+    }
+    try {
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      const inputs: MicDeviceOption[] = [];
+      let unnamedCount = 1;
+      for (const dev of devices) {
+        if (dev.kind !== 'audioinput') continue;
+        if (!dev.deviceId) continue;
+        const cleanLabel = dev.label?.trim() || `Microphone ${unnamedCount++}`;
+        inputs.push({ deviceId: dev.deviceId, label: cleanLabel });
+      }
+      setAvailableMics(inputs);
+    } catch {
+      // Ignore enumeration errors on locked browsers
+    }
+  }, []);
+
+  useEffect(() => {
+    void refreshMicDevices();
+    if (typeof navigator === 'undefined' || !navigator.mediaDevices) return;
+    const handleDeviceChange = () => {
+      void refreshMicDevices();
+    };
+    navigator.mediaDevices.addEventListener?.('devicechange', handleDeviceChange);
+    return () => {
+      navigator.mediaDevices.removeEventListener?.('devicechange', handleDeviceChange);
+    };
+  }, [refreshMicDevices]);
 
   const setAiOpponentCount = useCallback((count: AiOpponentCount) => {
     const safe: AiOpponentCount = count === 3 ? 3 : count === 2 ? 2 : 1;
@@ -760,7 +898,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, [spawnFloatingReaction]);
 
   /**
-   * Audio-ONLY microphone capture (`video: false`).
+   * Audio-ONLY microphone capture (`video: false`) honoring persisted `selectedMicId`
+   * and high-quality echoCancellation / noiseSuppression / autoGainControl constraints.
    */
   const requestLocalAudio = useCallback(async (): Promise<MediaStream | null> => {
     const existingLiveTracks =
@@ -772,6 +911,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setMicStatus('granted');
       setMicHint(null);
       serviceRef.current?.setLocalAudioStream(localStreamRef.current, micMutedRef.current);
+      void refreshMicDevices();
       return localStreamRef.current;
     }
 
@@ -785,15 +925,20 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
     const req = (async (): Promise<MediaStream | null> => {
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            channelCount: 1,
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-          video: false,
-        });
+        const audioConstraints = getMicAudioConstraints(audioPrefsRef.current.selectedMicId);
+        let stream: MediaStream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: audioConstraints,
+            video: false,
+          });
+        } catch {
+          // Graceful fallback to OS default microphone if saved deviceId was unplugged
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: getMicAudioConstraints(),
+            video: false,
+          });
+        }
         stream.getAudioTracks().forEach((track) => {
           track.enabled = !micMutedRef.current;
         });
@@ -803,10 +948,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         setMicHint(null);
         serviceRef.current?.setLocalAudioStream(stream, micMutedRef.current);
         notifyMicGrantedRef.current();
+        void refreshMicDevices();
         return stream;
       } catch {
         setMicStatus('denied');
-        setMicHint(tRef.current.micDeniedHint);
+        setMicHint(tRef.current.micPermissionDenied);
         return null;
       } finally {
         audioRequestPromiseRef.current = null;
@@ -815,7 +961,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
     audioRequestPromiseRef.current = req;
     return req;
-  }, []);
+  }, [refreshMicDevices]);
 
   // Single root isolated 2–4 player WebRTC audio mesh hook — NEVER unmounts between views!
   const {
@@ -826,6 +972,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     audioAutoplayBlocked,
     unlockRemoteAudio,
     retryVoiceCall,
+    refreshVoiceAudio,
+    replaceLocalAudioTrack,
     handleHostRenegotiationRequest,
     notifyLocalMicGranted,
   } = useVoiceCall({
@@ -839,6 +987,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     remoteAudioRefs,
     localStreamRef,
     micMutedRef,
+    voiceVolume: audioPrefs.voiceVolume,
+    voiceMuted: audioPrefs.voiceMuted,
     ensureLocalAudio: requestLocalAudio,
     onRequestHostRenegotiate: (pairKey) => {
       serviceRef.current?.sendEvent({ type: 'ICE_RESTART_REQ', pairKey });
@@ -846,6 +996,79 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   });
   hostRenegotiateRef.current = handleHostRenegotiationRequest;
   notifyMicGrantedRef.current = notifyLocalMicGranted;
+
+  /**
+   * Hot-swaps the active microphone device via `RTCRtpSender.replaceTrack(newTrack)` without
+   * dropping any active WebRTC voice connections or tearing down PeerConnections.
+   */
+  const selectMicDevice = useCallback(
+    async (deviceId: string): Promise<void> => {
+      const cleanId = deviceId.trim();
+      const next = audioManager.updatePrefs({ selectedMicId: cleanId });
+      audioPrefsRef.current = next;
+      setAudioPrefs(next);
+
+      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
+        return;
+      }
+
+      try {
+        const freshStream = await navigator.mediaDevices.getUserMedia({
+          audio: getMicAudioConstraints(cleanId),
+          video: false,
+        });
+        const newTrack = freshStream.getAudioTracks().find((t) => t.readyState === 'live');
+        if (!newTrack) return;
+        newTrack.enabled = !micMutedRef.current;
+
+        const prevStream = localStreamRef.current;
+        localStreamRef.current = freshStream;
+        setLocalStream(freshStream);
+        setMicStatus('granted');
+        setMicHint(null);
+
+        await replaceLocalAudioTrack(newTrack, freshStream);
+        serviceRef.current?.setLocalAudioStream(freshStream, micMutedRef.current);
+
+        // Stop old tracks AFTER replaceTrack succeeds so zero audio frames drop
+        if (prevStream && prevStream !== freshStream) {
+          prevStream.getTracks().forEach((track) => {
+            if (track !== newTrack) {
+              try {
+                track.stop();
+              } catch {
+                // Ignore
+              }
+            }
+          });
+        }
+        void refreshMicDevices();
+      } catch {
+        setMicStatus('denied');
+        setMicHint(tRef.current.micPermissionDenied);
+      }
+    },
+    [replaceLocalAudioTrack, refreshMicDevices],
+  );
+
+  /**
+   * "Refresh Audio" button action:
+   * Resumes shared Web Audio SFX graph, unlocks/resumes remote `<audio>` voice tags,
+   * revives any ended local mic track, and softly restarts ICE ONLY for stalled peers.
+   */
+  const refreshAudio = useCallback(async (): Promise<void> => {
+    await audioManager.refreshAudioContext();
+    await refreshVoiceAudio();
+    const curStream = localStreamRef.current;
+    const ended =
+      curStream !== null &&
+      curStream.getAudioTracks().length > 0 &&
+      !curStream.getAudioTracks().some((t) => t.readyState === 'live');
+    if (ended) {
+      await requestLocalAudio();
+    }
+    void refreshMicDevices();
+  }, [refreshVoiceAudio, requestLocalAudio, refreshMicDevices]);
 
   const createRoom = useCallback(
     async (nameOverride?: string): Promise<string | null> => {
@@ -1540,6 +1763,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   );
 
   const toggleMic = useCallback((): void => {
+    audioManager.unlock();
     void unlockRemoteAudio();
 
     const liveAudioTracks =
@@ -1547,14 +1771,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     if (!localStreamRef.current || liveAudioTracks.length === 0) {
       void requestLocalAudio();
       setMicMuted(false);
+      audioManager.updatePrefs({ micMuted: false });
       serviceRef.current?.syncMicMuted(false);
       return;
     }
     setMicMuted((prev) => {
       const next = !prev;
+      // Instant mute: ONLY toggles track.enabled — NEVER stops tracks or recreates PeerConnections
       liveAudioTracks.forEach((track) => {
         track.enabled = !next;
       });
+      audioManager.updatePrefs({ micMuted: next });
       serviceRef.current?.syncMicMuted(next);
       return next;
     });
@@ -1775,6 +2002,39 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Forgiving 15s presence heartbeat while in a multiplayer room (pauses gently when tab hidden;
+  // refreshes immediately on visibilitychange -> visible or window online; NEVER kicks on blip)
+  useEffect(() => {
+    if (!inDuoRoom || !roomCode || typeof window === 'undefined') return;
+    const pid = stablePlayerIdRef.current;
+
+    const sendBeat = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      serviceRef.current?.sendPresenceHeartbeat(pid, Date.now());
+    };
+
+    sendBeat();
+    const timerId = window.setInterval(sendBeat, PRESENCE_HEARTBEAT_INTERVAL_MS);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        sendBeat();
+      }
+    };
+    const handleOnline = () => {
+      sendBeat();
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+
+    return () => {
+      window.clearInterval(timerId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+    };
+  }, [inDuoRoom, roomCode]);
 
   // ============================================================================
   // Luxury VIP Casino Betting Lifecycle (strictly isolated from WebRTC Voice)
@@ -2001,6 +2261,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       micHint,
       voiceStatus,
       retryVoiceCall,
+      refreshAudio,
       audioAutoplayBlocked,
       unlockRemoteAudio,
       hostHasAudio,
@@ -2011,6 +2272,20 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       localAudioLevel,
       remoteSpeaking,
       remoteSpeakingBySeat,
+      sfxVolume: audioPrefs.sfxVolume,
+      sfxMuted: audioPrefs.sfxMuted,
+      setSfxVolume,
+      setSfxMuted,
+      toggleSfxMuted,
+      voiceVolume: audioPrefs.voiceVolume,
+      voiceMuted: audioPrefs.voiceMuted,
+      setVoiceVolume,
+      setVoiceMuted,
+      toggleVoiceMuted,
+      selectedMicId: audioPrefs.selectedMicId,
+      availableMics,
+      selectMicDevice,
+      refreshMicDevices,
       chatMessages,
       unreadChatCount,
       chatOpen,
@@ -2103,6 +2378,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       micHint,
       voiceStatus,
       retryVoiceCall,
+      refreshAudio,
       audioAutoplayBlocked,
       unlockRemoteAudio,
       hostHasAudio,
@@ -2113,6 +2389,16 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       localAudioLevel,
       remoteSpeaking,
       remoteSpeakingBySeat,
+      audioPrefs,
+      setSfxVolume,
+      setSfxMuted,
+      toggleSfxMuted,
+      setVoiceVolume,
+      setVoiceMuted,
+      toggleVoiceMuted,
+      availableMics,
+      selectMicDevice,
+      refreshMicDevices,
       chatMessages,
       unreadChatCount,
       chatOpen,

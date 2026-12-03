@@ -1,20 +1,19 @@
 import type { SoundboardItemId, ThrowableItemId } from '../types/duoplay';
+import { audioManager } from './audioManager';
 
 export const REACTION_SFX_MUTE_STORAGE_KEY = 'titritgames_reaction_sfx_muted_v1';
 
 /**
- * Standalone Pure Web Audio API Comedy Soundboard & Reaction SFX Engine.
- *
- * CRITICAL VOICE SAFETY:
- * - Uses its own isolated AudioContext strictly for synthesized short tones/noise.
- * - NEVER touches `remoteAudioRef`, NEVER attaches to WebRTC `MediaStream`,
- *   and caps master gain strictly at `<= 0.25` (`MAX_MASTER_GAIN = 0.22`) so voice calls stay crystal clear.
+ * Pure Web Audio API Comedy Soundboard & Reaction SFX Engine.
+ * Routed through the unified TitritGames `audioManager` singleton bus
+ * (shared AudioContext + DynamicsCompressorNode + capped master GainNode <= 0.30).
+ * NEVER touches `remoteAudioRef` or WebRTC `MediaStream`.
  */
 export const MAX_REACTION_MASTER_GAIN = 0.22;
 const MAX_MASTER_GAIN = MAX_REACTION_MASTER_GAIN;
 
-let sharedCtx: AudioContext | null = null;
 let noiseBufferCache: AudioBuffer | null = null;
+let activeBusDestination: AudioNode | null = null;
 
 export function loadReactionSfxMuted(): boolean {
   if (typeof window === 'undefined') return false;
@@ -35,26 +34,11 @@ export function saveReactionSfxMuted(muted: boolean): void {
 }
 
 function getAudioContext(): AudioContext | null {
-  if (typeof window === 'undefined') return null;
   if (loadReactionSfxMuted()) return null;
-
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return null;
-
-  try {
-    if (!sharedCtx || sharedCtx.state === 'closed') {
-      sharedCtx = new AudioCtx();
-      noiseBufferCache = null;
-    }
-    if (sharedCtx.state === 'suspended') {
-      void sharedCtx.resume().catch(() => {});
-    }
-    return sharedCtx;
-  } catch {
-    return null;
-  }
+  const bus = audioManager.getBus();
+  if (!bus) return null;
+  activeBusDestination = bus.destination;
+  return bus.ctx;
 }
 
 function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
@@ -71,10 +55,15 @@ function getNoiseBuffer(ctx: AudioContext): AudioBuffer {
   return buffer;
 }
 
-function createMasterBus(ctx: AudioContext): GainNode {
+function createMasterBus(ctx: AudioContext, useDirectDestination = false): GainNode {
   const master = ctx.createGain();
-  master.gain.setValueAtTime(MAX_MASTER_GAIN, ctx.currentTime);
-  master.connect(ctx.destination);
+  if (!useDirectDestination && activeBusDestination && activeBusDestination.context === ctx) {
+    master.gain.setValueAtTime(0.85, ctx.currentTime);
+    master.connect(activeBusDestination);
+  } else {
+    master.gain.setValueAtTime(MAX_MASTER_GAIN, ctx.currentTime);
+    master.connect(ctx.destination);
+  }
   return master;
 }
 
@@ -425,7 +414,7 @@ export function playTomatoSplat(overrideCtx?: AudioContext): void {
   try {
     const now = ctx.currentTime;
     const noise = getNoiseBuffer(ctx);
-    const master = createMasterBus(ctx);
+    const master = createMasterBus(ctx, Boolean(overrideCtx));
 
     // 1) ATTACK / SLAP (0–15ms): Percussive low-mid slap + meaty fruit impact thud
     const slapNoise = ctx.createBufferSource();
@@ -598,8 +587,9 @@ export function playThrowableImpactSfx(item: ThrowableItemId): void {
       gain.gain.setValueAtTime(0.13, now);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.14);
     }
+    const master = createMasterBus(ctx);
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(master);
     osc.start(now);
     osc.stop(now + 0.24);
   } catch {
@@ -643,23 +633,10 @@ export function playSoundboardSfx(item: SoundboardItemId): void {
  * while staying strictly isolated from WebRTC remoteAudioRef and capped <= 0.22.
  */
 function getPoolAudioContext(muted: boolean): AudioContext | null {
-  if (muted || typeof window === 'undefined') return null;
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return null;
-  try {
-    if (!sharedCtx || sharedCtx.state === 'closed') {
-      sharedCtx = new AudioCtx();
-      noiseBufferCache = null;
-    }
-    if (sharedCtx.state === 'suspended') {
-      void sharedCtx.resume().catch(() => {});
-    }
-    return sharedCtx;
-  } catch {
-    return null;
-  }
+  const bus = audioManager.getBus(muted);
+  if (!bus) return null;
+  activeBusDestination = bus.destination;
+  return bus.ctx;
 }
 
 /** Soft leather cue-tip strike scaled by normalized shot power (0..1). */

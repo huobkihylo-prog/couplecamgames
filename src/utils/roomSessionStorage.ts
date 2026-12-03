@@ -1,6 +1,11 @@
 import type { DiceSkin, Language, RoomRole, RoomSeatIndex } from '../types/duoplay';
 import { getDefaultPlayerName } from '../i18n/i18n';
 import { normalizeRoomCode, sanitizePlayerName } from './roomCode';
+import {
+  clearActiveRoomInSession,
+  loadTitritSession,
+  saveTitritSessionPatch,
+} from './sessionPersistence';
 
 export const ROOM_SESSION_STORAGE_KEY = 'titritgames_room_session_v2';
 export const PLAYER_NAME_STORAGE_KEY = 'titritgames_player_name_v2';
@@ -97,32 +102,45 @@ export function loadPersistedDiceSkin(
 
 export function savePersistedPlayerName(
   name: string,
-  storage: StorageLike | null = getDefaultSessionStorage(),
+  storage?: StorageLike | null,
 ): void {
-  if (!storage) return;
+  const effectiveStorage = storage === undefined ? getDefaultSessionStorage() : storage;
   const clean = name.trim().slice(0, 32);
-  try {
-    if (clean.length === 0) {
-      storage.removeItem(PLAYER_NAME_STORAGE_KEY);
-    } else {
-      storage.setItem(PLAYER_NAME_STORAGE_KEY, clean);
+  if (effectiveStorage) {
+    try {
+      if (clean.length === 0) {
+        effectiveStorage.removeItem(PLAYER_NAME_STORAGE_KEY);
+      } else {
+        effectiveStorage.setItem(PLAYER_NAME_STORAGE_KEY, clean);
+      }
+    } catch {
+      // Ignore storage errors
     }
-  } catch {
-    // Ignore storage errors
+  }
+  if (storage === undefined) {
+    saveTitritSessionPatch({ playerName: clean });
   }
 }
 
 export function loadPersistedPlayerName(
-  storage: StorageLike | null = getDefaultSessionStorage(),
+  storage?: StorageLike | null,
 ): string {
-  if (!storage) return '';
-  try {
-    const raw = storage.getItem(PLAYER_NAME_STORAGE_KEY);
-    if (!raw) return '';
-    return raw.trim().slice(0, 32);
-  } catch {
-    return '';
+  const effectiveStorage = storage === undefined ? getDefaultSessionStorage() : storage;
+  if (effectiveStorage) {
+    try {
+      const raw = effectiveStorage.getItem(PLAYER_NAME_STORAGE_KEY);
+      if (raw && raw.trim().length > 0) {
+        return raw.trim().slice(0, 32);
+      }
+    } catch {
+      // Fall through to localStorage session
+    }
   }
+  if (storage === undefined) {
+    const persistent = loadTitritSession();
+    if (persistent.playerName) return persistent.playerName;
+  }
+  return '';
 }
 
 export function savePersistedRoomSession(
@@ -131,10 +149,11 @@ export function savePersistedRoomSession(
     role: RoomRole;
     seatIndex?: RoomSeatIndex;
     playerName: string;
+    avatar?: DiceSkin;
   },
-  storage: StorageLike | null = getDefaultSessionStorage(),
+  storage?: StorageLike | null,
 ): void {
-  if (!storage) return;
+  const effectiveStorage = storage === undefined ? getDefaultSessionStorage() : storage;
   const cleanCode = normalizeRoomCode(session.roomCode);
   if (cleanCode.length !== 4) return;
   const role: RoomRole = session.role === 'guest' ? 'guest' : 'host';
@@ -146,58 +165,96 @@ export function savePersistedRoomSession(
       : role === 'guest'
         ? 1
         : 0;
+  const resolvedName = resolvePlayerNameForSeat(session.playerName, seatIndex, 'en');
   const payload: PersistedRoomSession = {
     roomCode: cleanCode,
     role,
     seatIndex,
-    playerName: resolvePlayerNameForSeat(session.playerName, seatIndex, 'en'),
+    playerName: resolvedName,
     savedAt: Date.now(),
   };
-  try {
-    storage.setItem(ROOM_SESSION_STORAGE_KEY, JSON.stringify(payload));
-  } catch {
-    // Ignore quota errors
+  if (effectiveStorage) {
+    try {
+      effectiveStorage.setItem(ROOM_SESSION_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // Ignore quota errors
+    }
+  }
+  if (storage === undefined) {
+    saveTitritSessionPatch({
+      activeRoomCode: cleanCode,
+      role,
+      seatIndex,
+      playerName: resolvedName,
+      ...(session.avatar ? { avatar: session.avatar } : {}),
+    });
   }
 }
 
 export function loadPersistedRoomSession(
-  storage: StorageLike | null = getDefaultSessionStorage(),
+  storage?: StorageLike | null,
 ): PersistedRoomSession | null {
-  if (!storage) return null;
-  try {
-    const raw = storage.getItem(ROOM_SESSION_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PersistedRoomSession>;
-    const cleanCode = normalizeRoomCode(String(parsed.roomCode ?? ''));
-    if (cleanCode.length !== 4) return null;
-    if (parsed.role !== 'host' && parsed.role !== 'guest') return null;
-    const rawSeat = parsed.seatIndex;
-    const seatIndex: RoomSeatIndex =
-      rawSeat === 0 || rawSeat === 1 || rawSeat === 2 || rawSeat === 3
-        ? rawSeat
-        : parsed.role === 'guest'
-          ? 1
-          : 0;
-    const playerName = resolvePlayerNameForSeat(String(parsed.playerName ?? ''), seatIndex, 'en');
-    return {
-      roomCode: cleanCode,
-      role: parsed.role,
-      seatIndex,
-      playerName,
-      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
-    };
-  } catch {
-    return null;
+  const effectiveStorage = storage === undefined ? getDefaultSessionStorage() : storage;
+  if (effectiveStorage) {
+    try {
+      const raw = effectiveStorage.getItem(ROOM_SESSION_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as Partial<PersistedRoomSession>;
+        const cleanCode = normalizeRoomCode(String(parsed.roomCode ?? ''));
+        if (cleanCode.length === 4 && (parsed.role === 'host' || parsed.role === 'guest')) {
+          const rawSeat = parsed.seatIndex;
+          const seatIndex: RoomSeatIndex =
+            rawSeat === 0 || rawSeat === 1 || rawSeat === 2 || rawSeat === 3
+              ? rawSeat
+              : parsed.role === 'guest'
+                ? 1
+                : 0;
+          const playerName = resolvePlayerNameForSeat(
+            String(parsed.playerName ?? ''),
+            seatIndex,
+            'en',
+          );
+          return {
+            roomCode: cleanCode,
+            role: parsed.role,
+            seatIndex,
+            playerName,
+            savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+          };
+        }
+      }
+    } catch {
+      // Fall through to persistent localStorage session
+    }
   }
+
+  if (storage === undefined) {
+    const persistent = loadTitritSession();
+    if (persistent.activeRoomCode.length === 4) {
+      return {
+        roomCode: persistent.activeRoomCode,
+        role: persistent.role,
+        seatIndex: persistent.seatIndex,
+        playerName: resolvePlayerNameForSeat(persistent.playerName, persistent.seatIndex, 'en'),
+        savedAt: persistent.savedAt,
+      };
+    }
+  }
+  return null;
 }
 
 export function clearPersistedRoomSession(
-  storage: StorageLike | null = getDefaultSessionStorage(),
+  storage?: StorageLike | null,
 ): void {
-  if (!storage) return;
-  try {
-    storage.removeItem(ROOM_SESSION_STORAGE_KEY);
-  } catch {
-    // Ignore storage errors
+  const effectiveStorage = storage === undefined ? getDefaultSessionStorage() : storage;
+  if (effectiveStorage) {
+    try {
+      effectiveStorage.removeItem(ROOM_SESSION_STORAGE_KEY);
+    } catch {
+      // Ignore storage errors
+    }
+  }
+  if (storage === undefined) {
+    clearActiveRoomInSession();
   }
 }

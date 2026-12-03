@@ -22,6 +22,7 @@ import { LocalSpeakingBars, VoiceStatusBadge } from './VoiceStatusBadge';
 import { GameFullscreenButton } from './GameFullscreenIcon';
 import type { ActiveMatchStake } from '../game/coinsEngine';
 import { LivePotBadge } from './CasinoBettingUI';
+import { AudioSettingsPopover } from './AudioSettingsPopover';
 
 interface SessionToolbarProps {
   screen: ScreenView;
@@ -199,21 +200,25 @@ export function SessionToolbar({
                 title={micMuted ? t.micMuted : t.micActive}
                 aria-label={micMuted ? t.micMuted : t.micActive}
                 aria-pressed={micMuted}
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full transition-colors whitespace-nowrap cursor-pointer ${
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full transition-all whitespace-nowrap cursor-pointer touch-manipulation ${
                   micMuted
                     ? 'bg-[#FEE2E2] text-[#DC2626]'
-                    : 'text-[#1F242D] hover:bg-[#FAF7F2]'
+                    : localAudioLevel > 0.12
+                      ? 'bg-[#ECFDF5] text-[#15803D] ring-2 ring-[#22C55E]/40'
+                      : 'text-[#1F242D] hover:bg-[#FAF7F2]'
                 }`}
               >
                 {micMuted ? (
                   <MicOff className="w-3.5 h-3.5 shrink-0" />
                 ) : (
-                  <Mic className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
+                  <Mic className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
                 )}
                 <span className="hidden sm:inline">{t.micShort}</span>
                 <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
               </button>
             </div>
+
+            <AudioSettingsPopover triggerTestId="toolbar-audio-btn" size="sm" />
 
             {onOpenRules && (
               <button
@@ -327,15 +332,19 @@ export function SessionToolbar({
             title={micMuted ? t.micMuted : t.micActive}
             aria-label={micMuted ? t.micMuted : t.micActive}
             aria-pressed={micMuted}
-            className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-full border transition-all shrink-0 shadow-2xs cursor-pointer ${
+            className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-full border transition-all shrink-0 shadow-2xs cursor-pointer touch-manipulation ${
               micMuted
                 ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5]'
-                : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
+                : localAudioLevel > 0.12
+                  ? 'bg-[#ECFDF5] text-[#15803D] border-[#22C55E] ring-2 ring-[#22C55E]/40'
+                  : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'
             }`}
           >
             {micMuted ? <MicOff className="w-4 h-4 shrink-0" /> : <Mic className="w-4 h-4 shrink-0" />}
             <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
           </button>
+
+          <AudioSettingsPopover triggerTestId="toolbar-audio-btn" size="md" />
 
           {/* Settings Popover */}
           <div ref={settingsRef} className="relative">

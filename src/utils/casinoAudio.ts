@@ -1,53 +1,45 @@
 import type { StakeTier } from '../game/coinsEngine';
+import { audioManager } from './audioManager';
 
 /**
  * Studio-quality procedural Web Audio synthesizer for TitritGames VIP Casino betting.
- * Pure Web Audio API (zero external audio files, safe in Node/headless environments,
- * and strictly isolated from WebRTC remote audio streams).
+ * Routed through the unified `audioManager` singleton bus (shared AudioContext +
+ * DynamicsCompressorNode + capped master GainNode, strictly isolated from WebRTC voice).
  */
 class CasinoAudioEngine {
-  private ctx: AudioContext | null = null;
-  private noiseBuffer: AudioBuffer | null = null;
   public muted = false;
 
-  private ensureContext(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-
-    if (!this.ctx) {
-      try {
-        this.ctx = new AudioCtx();
-      } catch {
-        return null;
-      }
-    }
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
+  private ensureBus(): { ctx: AudioContext; out: AudioNode; noiseBuffer: AudioBuffer | null } | null {
+    const bus = audioManager.getBus(this.muted);
+    if (!bus) return null;
+    const subGain = bus.ctx.createGain();
+    subGain.gain.setValueAtTime(2.4, bus.ctx.currentTime);
+    subGain.connect(bus.destination);
+    return { ctx: bus.ctx, out: subGain, noiseBuffer: bus.noiseBuffer };
   }
 
-  private getNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    if (this.noiseBuffer && this.noiseBuffer.sampleRate === ctx.sampleRate) {
-      return this.noiseBuffer;
-    }
+  private getNoiseBuffer(ctx: AudioContext, shared: AudioBuffer | null): AudioBuffer {
+    if (shared) return shared;
     const len = Math.floor(ctx.sampleRate * 0.25);
     const buf = ctx.createBuffer(1, len, ctx.sampleRate);
     const data = buf.getChannelData(0);
     for (let i = 0; i < len; i += 1) {
       data[i] = Math.random() * 2 - 1;
     }
-    this.noiseBuffer = buf;
     return buf;
   }
 
   /**
    * Synthesizes a single heavy clay/ceramic casino chip clink at time `t`.
    */
-  private triggerCeramicClink(ctx: AudioContext, t: number, pitchScale = 1, gainScale = 1): void {
+  private triggerCeramicClink(
+    ctx: AudioContext,
+    out: AudioNode,
+    noiseBuffer: AudioBuffer | null,
+    t: number,
+    pitchScale = 1,
+    gainScale = 1,
+  ): void {
     // 1. High-Q dual ceramic partials (authentic Monte Carlo clay chip ring)
     const freqs = [2420 * pitchScale, 4680 * pitchScale, 6950 * pitchScale];
     const gains = [0.16 * gainScale, 0.11 * gainScale, 0.05 * gainScale];
@@ -65,14 +57,14 @@ class CasinoAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.0001, t + decays[idx]);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
       osc.start(t);
       osc.stop(t + decays[idx] + 0.01);
     });
 
     // 2. Crisp tactile impact transient (bandpass-filtered micro burst)
     const noise = ctx.createBufferSource();
-    noise.buffer = this.getNoiseBuffer(ctx);
+    noise.buffer = this.getNoiseBuffer(ctx, noiseBuffer);
     const filter = ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(3400 * pitchScale, t);
@@ -85,7 +77,7 @@ class CasinoAudioEngine {
 
     noise.connect(filter);
     filter.connect(nGain);
-    nGain.connect(ctx.destination);
+    nGain.connect(out);
     noise.start(t);
     noise.stop(t + 0.024);
   }
@@ -94,8 +86,9 @@ class CasinoAudioEngine {
    * Tactile clay chip clink when selecting a stake tier (`0 | 50 | 100 | 250 | 500`).
    */
   public playChipSelect(tier: StakeTier): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const bus = this.ensureBus();
+    if (!bus) return;
+    const { ctx, out, noiseBuffer } = bus;
     const now = ctx.currentTime;
     const pitchMap: Record<StakeTier, number> = {
       0: 0.88,
@@ -105,10 +98,10 @@ class CasinoAudioEngine {
       500: 1.2,
     };
     const pitch = pitchMap[tier] ?? 1;
-    this.triggerCeramicClink(ctx, now, pitch, 0.88);
+    this.triggerCeramicClink(ctx, out, noiseBuffer, now, pitch, 0.88);
     if (tier >= 250) {
       // Subtle double-tap shimmer for high-roller Ruby/Gold tiers
-      this.triggerCeramicClink(ctx, now + 0.042, pitch * 1.06, 0.45);
+      this.triggerCeramicClink(ctx, out, noiseBuffer, now + 0.042, pitch * 1.06, 0.45);
     }
   }
 
@@ -116,14 +109,15 @@ class CasinoAudioEngine {
    * Luxurious felt slide + staggered ceramic chip stack drop when a paid match starts.
    */
   public playAnteStack(playerCount = 2): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const bus = this.ensureBus();
+    if (!bus) return;
+    const { ctx, out, noiseBuffer } = bus;
     const now = ctx.currentTime;
     const count = Math.max(2, Math.min(4, Math.round(playerCount)));
 
     // Soft velvet felt slide swish
     const swish = ctx.createBufferSource();
-    swish.buffer = this.getNoiseBuffer(ctx);
+    swish.buffer = this.getNoiseBuffer(ctx, noiseBuffer);
     const lp = ctx.createBiquadFilter();
     lp.type = 'bandpass';
     lp.frequency.setValueAtTime(950, now);
@@ -137,14 +131,14 @@ class CasinoAudioEngine {
 
     swish.connect(lp);
     lp.connect(sGain);
-    sGain.connect(ctx.destination);
+    sGain.connect(out);
     swish.start(now);
     swish.stop(now + 0.18);
 
     // Staggered ceramic chip landings
     for (let i = 0; i < count; i += 1) {
       const offset = 0.055 + i * 0.068;
-      this.triggerCeramicClink(ctx, now + offset, 0.94 + i * 0.055, 0.82);
+      this.triggerCeramicClink(ctx, out, noiseBuffer, now + offset, 0.94 + i * 0.055, 0.82);
     }
   }
 
@@ -152,8 +146,9 @@ class CasinoAudioEngine {
    * Golden coin cascade + warm VIP fanfare chord when winning a pot.
    */
   public playPotWinCascade(potTotal = 200): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const bus = this.ensureBus();
+    if (!bus) return;
+    const { ctx, out, noiseBuffer } = bus;
     const now = ctx.currentTime;
 
     // 1. Cascading metallic gold coins (6 to 10 rapid sparkles)
@@ -161,7 +156,7 @@ class CasinoAudioEngine {
     for (let i = 0; i < coinCount; i += 1) {
       const t = now + i * 0.052;
       const basePitch = 1.05 + (i % 4) * 0.09 + i * 0.025;
-      this.triggerCeramicClink(ctx, t, basePitch, 0.56);
+      this.triggerCeramicClink(ctx, out, noiseBuffer, t, basePitch, 0.56);
 
       // Metallic coin shimmer overtone
       const chime = ctx.createOscillator();
@@ -173,7 +168,7 @@ class CasinoAudioEngine {
       cGain.gain.linearRampToValueAtTime(0.048, t + 0.006);
       cGain.gain.exponentialRampToValueAtTime(0.0001, t + 0.19);
       chime.connect(cGain);
-      cGain.connect(ctx.destination);
+      cGain.connect(out);
       chime.start(t);
       chime.stop(t + 0.21);
     }
@@ -192,7 +187,7 @@ class CasinoAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.52);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
       osc.start(t);
       osc.stop(t + 0.55);
     });
@@ -202,8 +197,9 @@ class CasinoAudioEngine {
    * Warm burnished-gold chime when claiming the +500 Free Emergency Refill.
    */
   public playFreeRefillChime(): void {
-    const ctx = this.ensureContext();
-    if (!ctx) return;
+    const bus = this.ensureBus();
+    if (!bus) return;
+    const { ctx, out, noiseBuffer } = bus;
     const now = ctx.currentTime;
     const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 - E5 - G5 - C6
 
@@ -219,11 +215,11 @@ class CasinoAudioEngine {
       gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
 
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(out);
       osc.start(t);
       osc.stop(t + 0.38);
     });
-    this.triggerCeramicClink(ctx, now + 0.14, 1.15, 0.52);
+    this.triggerCeramicClink(ctx, out, noiseBuffer, now + 0.14, 1.15, 0.52);
   }
 }
 

@@ -45,6 +45,8 @@ export interface RoomPlayerSlot {
   micMuted: boolean;
   isHost?: boolean;
   isAi?: boolean;
+  playerId?: string;
+  lastSeen?: number;
 }
 
 export interface RoomVoiceSdp {

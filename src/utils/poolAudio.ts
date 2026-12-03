@@ -1,12 +1,12 @@
 import { POOL_TABLE_H, POOL_TABLE_W } from '../game/poolPhysics';
+import { audioManager } from './audioManager';
 
 /**
  * Real-world 8-Ball Pool procedural Web Audio sound engine (zero external audio files).
  * - STRICT ANTI-SYNTH DESIGN: zero melodic sine chimes, ringing oscillators, metallic buzzes,
  *   or long synth beeps on table collisions — every impact is ultra-dry, short, dense, & percussive.
  * - Completely isolated from WebRTC voice streams (`useVoiceCall.ts` / `remoteAudioRef`).
- * - Master bus: DynamicsCompressorNode (-12dB threshold, 2ms attack, 60ms release) ->
- *   master GainNode capped <= 0.30 so 15-ball breaks stay punchy without clipping or drowning voice chat.
+ * - Routed through the unified TitritGames `audioManager` DynamicsCompressorNode + master GainNode (<= 0.30).
  * - Stereo panning clamped smoothly into [-0.65, +0.65] for Landscape & Portrait orientations.
  */
 
@@ -20,12 +20,9 @@ export const POOL_AUDIO_COMPRESSOR_RELEASE_S = 0.06;
 
 interface PoolAudioBus {
   ctx: AudioContext;
-  compressor: DynamicsCompressorNode;
-  masterGain: GainNode;
+  compressor: AudioNode;
   noiseBuffer: AudioBuffer | null;
 }
-
-let audioBus: PoolAudioBus | null = null;
 
 // Smart per-pair / per-ball cooldown maps to keep dense rack breaks crisp & artifact-free
 const lastBallPairHitAt = new Map<string, number>();
@@ -91,73 +88,27 @@ export function resetPoolAudioThrottles(): void {
 
 /** Resets cached audio bus (primarily useful for deterministic unit testing). */
 export function resetPoolAudioBusForTests(): void {
-  audioBus = null;
+  audioManager.resetForTests();
 }
 
 function getOrCreateAudioBus(): PoolAudioBus | null {
-  if (typeof window === 'undefined') return null;
-  if (audioBus && audioBus.ctx.state !== 'closed') {
-    if (audioBus.ctx.state === 'suspended') {
-      void audioBus.ctx.resume().catch(() => {});
-    }
-    return audioBus;
-  }
-
-  const AudioCtx =
-    window.AudioContext ||
-    (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-  if (!AudioCtx) return null;
-
-  try {
-    const ctx = new AudioCtx();
-
-    // Tight broadcast dynamics limiter (-12dB threshold, 2ms attack, 60ms release)
-    const compressor = ctx.createDynamicsCompressor();
-    compressor.threshold.setValueAtTime(POOL_AUDIO_COMPRESSOR_THRESHOLD_DB, ctx.currentTime);
-    compressor.knee.setValueAtTime(10, ctx.currentTime);
-    compressor.ratio.setValueAtTime(6, ctx.currentTime);
-    compressor.attack.setValueAtTime(POOL_AUDIO_COMPRESSOR_ATTACK_S, ctx.currentTime);
-    compressor.release.setValueAtTime(POOL_AUDIO_COMPRESSOR_RELEASE_S, ctx.currentTime);
-
-    const masterGain = ctx.createGain();
-    masterGain.gain.setValueAtTime(POOL_AUDIO_MAX_GAIN, ctx.currentTime);
-
-    compressor.connect(masterGain);
-    masterGain.connect(ctx.destination);
-
-    // Pre-generate 0.35s white noise buffer once (zero per-impact allocation)
-    let noiseBuffer: AudioBuffer | null = null;
-    if (typeof ctx.createBuffer === 'function') {
-      const length = Math.max(1, Math.floor(ctx.sampleRate * 0.35));
-      noiseBuffer = ctx.createBuffer(1, length, ctx.sampleRate);
-      const data = noiseBuffer.getChannelData(0);
-      for (let i = 0; i < length; i += 1) {
-        data[i] = Math.random() * 2 - 1;
-      }
-    }
-
-    audioBus = { ctx, compressor, masterGain, noiseBuffer };
-    if (ctx.state === 'suspended') {
-      void ctx.resume().catch(() => {});
-    }
-    return audioBus;
-  } catch {
-    return null;
-  }
+  const bus = audioManager.getBus();
+  if (!bus) return null;
+  return {
+    ctx: bus.ctx,
+    compressor: bus.destination,
+    noiseBuffer: bus.noiseBuffer,
+  };
 }
 
 /**
- * Unlocks / resumes the dedicated Pool AudioContext on first pointer/touch gesture (iOS Safari safe).
+ * Unlocks / resumes the shared TitritGames AudioContext on first pointer/touch gesture (iOS Safari safe).
  */
 export function unlockPoolAudio(): void {
-  const bus = getOrCreateAudioBus();
-  if (!bus) return;
-  if (bus.ctx.state === 'suspended') {
-    void bus.ctx.resume().catch(() => {});
-  }
+  audioManager.unlock();
 }
 
-/** Routes a sound through a clamped StereoPannerNode ([-0.65, +0.65]) into the compressor bus */
+/** Routes a sound through a clamped StereoPannerNode ([-0.65, +0.65]) into the shared compressor bus */
 function createPannedInput(bus: PoolAudioBus, pan: number): AudioNode {
   const clampedPan = Math.max(-POOL_AUDIO_MAX_PAN, Math.min(POOL_AUDIO_MAX_PAN, pan));
   if (typeof bus.ctx.createStereoPanner === 'function') {

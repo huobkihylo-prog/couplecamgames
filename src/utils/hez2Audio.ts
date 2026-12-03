@@ -1,14 +1,13 @@
+import { audioManager } from './audioManager';
+
 /**
  * Professional studio Web Audio SFX engine for Moroccan "Hez 2".
- * - Routed through a DynamicsCompressorNode + master GainNode (strictly capped <= 0.28).
+ * - Routed through the unified TitritGames `audioManager` DynamicsCompressorNode + master GainNode (<= 0.30).
  * - Dry, warm tactile acoustic envelopes with subtle ±3% organic pitch variance (zero harsh beeps).
- * - iOS Safari touch-unlock safe, respects global SFX mute, 100% isolated from WebRTC voice tracks.
+ * - iOS Safari touch-unlock safe, respects global SFX volume & mute, 100% isolated from WebRTC voice tracks.
  */
 
 class Hez2AudioEngine {
-  private ctx: AudioContext | null = null;
-  private compressor: DynamicsCompressorNode | null = null;
-  private masterGain: GainNode | null = null;
   private noiseBuffer: AudioBuffer | null = null;
   public muted = false;
 
@@ -17,54 +16,14 @@ class Hez2AudioEngine {
   }
 
   private ensureGraph(): { ctx: AudioContext; out: AudioNode } | null {
-    if (this.muted) return null;
-    if (typeof window === 'undefined') return null;
-
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-
-    if (!this.ctx) {
-      try {
-        this.ctx = new AudioCtx();
-      } catch {
-        return null;
-      }
-    }
-
-    if (this.ctx.state === 'suspended') {
-      void this.ctx.resume().catch(() => {});
-    }
-
-    if (!this.compressor || !this.masterGain) {
-      const comp = this.ctx.createDynamicsCompressor();
-      comp.threshold.value = -16;
-      comp.knee.value = 18;
-      comp.ratio.value = 4;
-      comp.attack.value = 0.003;
-      comp.release.value = 0.14;
-
-      const master = this.ctx.createGain();
-      // Hard ceiling <= 0.28 so card SFX stay warm, crisp, and never overpower voice chat
-      master.gain.value = 0.26;
-
-      comp.connect(master);
-      master.connect(this.ctx.destination);
-      this.compressor = comp;
-      this.masterGain = master;
-    }
-
-    return { ctx: this.ctx, out: this.compressor };
+    const bus = audioManager.getBus(this.muted);
+    if (!bus) return null;
+    return { ctx: bus.ctx, out: bus.destination };
   }
 
   /** Call on first touch/pointer gesture to cleanly unlock iOS Safari AudioContext */
   public unlock(): void {
-    const graph = this.ensureGraph();
-    if (!graph) return;
-    if (graph.ctx.state === 'suspended') {
-      void graph.ctx.resume().catch(() => {});
-    }
+    audioManager.unlock();
   }
 
   private getNoiseBuffer(ctx: AudioContext): AudioBuffer {

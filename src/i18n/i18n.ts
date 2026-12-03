@@ -123,8 +123,20 @@ export interface TranslationDictionary {
   voiceStatusBlocked: string;
   voiceStatusRetryShort: string;
   tapToHearPartner: string;
+  tapToEnableVoice: string;
   micUnavailableHint: string;
   micDeniedHint: string;
+  micPermissionDenied: string;
+  audioAndMicTitle: string;
+  audioGameSounds: string;
+  audioVoiceVolume: string;
+  audioMicrophone: string;
+  audioMicTest: string;
+  audioStatusConnected: string;
+  audioStatusReconnecting: string;
+  audioStatusMicOff: string;
+  audioRefreshBtn: string;
+  audioDefaultMic: string;
   soloWelcomeChat: string;
   // Live Chat & Reactions
   chatTitle: string;
@@ -565,9 +577,21 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     voiceStatusWaiting: 'En attente…',
     voiceStatusBlocked: 'Vocal bloqué — Réessayer',
     voiceStatusRetryShort: 'Réessayer',
-    tapToHearPartner: 'Appuie pour activer le son vocal',
+    tapToHearPartner: 'Appuyer pour activer le vocal',
+    tapToEnableVoice: 'Appuyer pour activer le vocal',
     micUnavailableHint: 'Micro indisponible sur cet appareil — tu peux toujours entendre et discuter.',
     micDeniedHint: 'Micro refusé — autorise le micro dans ton navigateur pour parler.',
+    micPermissionDenied: 'Accès micro refusé',
+    audioAndMicTitle: 'Audio & Micro',
+    audioGameSounds: 'Sons du jeu',
+    audioVoiceVolume: 'Volume vocal',
+    audioMicrophone: 'Microphone',
+    audioMicTest: 'Test micro',
+    audioStatusConnected: 'Connecté',
+    audioStatusReconnecting: 'Reconnexion…',
+    audioStatusMicOff: 'Micro coupé',
+    audioRefreshBtn: "Actualiser l'audio",
+    audioDefaultMic: 'Micro par défaut',
     soloWelcomeChat: 'Prêt pour une partie de Parcheesi, Monopoly ou MIRAGE ?',
     chatTitle: 'Chat en direct',
     chatEmpty: 'Dis bonjour ou envoie une réaction !',
@@ -996,9 +1020,21 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     voiceStatusWaiting: 'Waiting…',
     voiceStatusBlocked: 'Voice Blocked — Retry',
     voiceStatusRetryShort: 'Retry',
-    tapToHearPartner: 'Tap to enable voice audio',
+    tapToHearPartner: 'Tap to enable voice',
+    tapToEnableVoice: 'Tap to enable voice',
     micUnavailableHint: 'Microphone unavailable on this device — you can still listen and chat.',
     micDeniedHint: 'Microphone denied — allow mic access in your browser to speak.',
+    micPermissionDenied: 'Mic permission denied',
+    audioAndMicTitle: 'Audio & Mic',
+    audioGameSounds: 'Game Sounds',
+    audioVoiceVolume: 'Voice Volume',
+    audioMicrophone: 'Microphone',
+    audioMicTest: 'Mic Test',
+    audioStatusConnected: 'Connected',
+    audioStatusReconnecting: 'Reconnecting…',
+    audioStatusMicOff: 'Mic Off',
+    audioRefreshBtn: 'Refresh Audio',
+    audioDefaultMic: 'System Default',
     soloWelcomeChat: 'Ready for a match of Parcheesi, Monopoly, or MIRAGE?',
     chatTitle: 'Live Chat',
     chatEmpty: 'Say hello or send a quick reaction!',
@@ -1427,9 +1463,21 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     voiceStatusWaiting: 'في الانتظار…',
     voiceStatusBlocked: 'تعذر الصوت — أعد المحاولة',
     voiceStatusRetryShort: 'إعادة',
-    tapToHearPartner: 'اضغط لتشغيل الصوت',
+    tapToHearPartner: 'اضغط لتفعيل الصوت',
+    tapToEnableVoice: 'اضغط لتفعيل الصوت',
     micUnavailableHint: 'الميكروفون غير متاح على هذا الجهاز — يمكنك الاستماع والدردشة.',
     micDeniedHint: 'تم رفض الميكروفون — اسمح بالوصول في المتصفح للتحدث.',
+    micPermissionDenied: 'تم رفض إذن الميكروفون',
+    audioAndMicTitle: 'الصوت والميكروفون',
+    audioGameSounds: 'أصوات اللعبة',
+    audioVoiceVolume: 'صوت الدردشة',
+    audioMicrophone: 'الميكروفون',
+    audioMicTest: 'اختبار الميكروفون',
+    audioStatusConnected: 'متصل',
+    audioStatusReconnecting: 'إعادة الاتصال…',
+    audioStatusMicOff: 'الميكروفون مغلق',
+    audioRefreshBtn: 'تحديث الصوت',
+    audioDefaultMic: 'الافتراضي للنظام',
     soloWelcomeChat: 'هل أنت مستعد لمباراة بارشيسي أو مونوبولي أو ميراج؟',
     chatTitle: 'الدردشة المباشرة',
     chatEmpty: 'قل مرحباً أو أرسل تفاعلاً سريعاً!',

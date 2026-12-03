@@ -447,6 +447,12 @@ export class FirestoreRoomService {
             ...(typeof slot.coins === 'number' && Number.isFinite(slot.coins)
               ? { coins: sanitizeCoinBalance(slot.coins) }
               : {}),
+            ...(typeof slot.playerId === 'string' && slot.playerId.trim().length > 0
+              ? { playerId: slot.playerId.trim() }
+              : {}),
+            ...(typeof slot.lastSeen === 'number' && Number.isFinite(slot.lastSeen)
+              ? { lastSeen: slot.lastSeen }
+              : {}),
             isHost: seat === 0,
           });
         }
@@ -635,6 +641,7 @@ export class FirestoreRoomService {
         diceSkin,
         coins: safeCoins,
         isHost: true,
+        lastSeen: Date.now(),
       };
 
       const roomDoc: FirestoreRoomDoc = {
@@ -761,6 +768,7 @@ export class FirestoreRoomService {
         diceSkin,
         coins: sanitizeCoinBalance(initialCoins, INITIAL_WALLET_COINS),
         isHost: false,
+        lastSeen: Date.now(),
       };
 
       const nextPlayersMap: Record<string, RoomPlayerSlot> = {};
@@ -864,6 +872,7 @@ export class FirestoreRoomService {
         diceSkin,
         coins: sanitizeCoinBalance(initialCoins, INITIAL_WALLET_COINS),
         isHost: assignedSeat === 0,
+        lastSeen: Date.now(),
       };
 
       const audioPatch: Record<string, unknown> =
@@ -1426,6 +1435,22 @@ export class FirestoreRoomService {
         updatedAt: this.adapter.serverNow(),
       })
       .catch(() => {});
+  }
+
+  /**
+   * Lightweight 15s forgiving presence heartbeat (`players[seat].lastSeen`).
+   * Never kicks players on temporary disconnects; powers non-destructive "Reconnecting…" badges.
+   */
+  public sendPresenceHeartbeat(playerId?: string, nowMs = Date.now()): void {
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return;
+    const patch: Record<string, unknown> = {
+      [`players.${this.seatIndex}.lastSeen`]: nowMs,
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (playerId && playerId.trim().length > 0) {
+      patch[`players.${this.seatIndex}.playerId`] = playerId.trim().slice(0, 64);
+    }
+    void this.adapter.updateRoom(this.activeRoomCode, patch).catch(() => {});
   }
 
   /**

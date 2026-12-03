@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   BookOpen,
   Building2,
@@ -36,6 +36,7 @@ import {
 import type { MonopolyTokenId } from '../game/monopolyTypes';
 import { MONOPOLY_TOKENS } from '../game/monopolyData';
 import { buildRoomShareUrl, copyTextToClipboard } from '../utils/clipboard';
+import { isSeatBrieflyReconnecting } from '../utils/sessionPersistence';
 import { useI18n } from '../i18n/LanguageContext';
 import { getLocalizedDiceSkinLabel, getLocalizedTokenName } from '../i18n/i18n';
 import { LiveChatPanel } from './LiveChatPanel';
@@ -191,6 +192,13 @@ export function RoomMenuView({
     name: string;
     rect: DOMRect;
   } | null>(null);
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    if (isAIMode) return;
+    const id = window.setInterval(() => setPresenceNowMs(Date.now()), 10_000);
+    return () => window.clearInterval(id);
+  }, [isAIMode]);
 
   const canControlGame = isHost || isAIMode;
   const activePlayerCount = Math.max(1, roomPlayers.length);
@@ -493,6 +501,8 @@ export function RoomMenuView({
                     : Boolean(remoteSpeakingBySeat[slot.seat] ?? (slot.seat === 1 && remoteSpeaking));
                   const muted = isMe ? micMuted : slot.micMuted;
                   const audioLive = isMe ? micStatus === 'granted' : slot.hasAudio;
+                  const brieflyReconnecting =
+                    !isMe && !slot.isAi && isSeatBrieflyReconnecting(slot.lastSeen, presenceNowMs);
                   const initials = slot.name.trim().slice(0, 2).toUpperCase() || `P${seat + 1}`;
 
                   const cardContent = (
@@ -517,6 +527,14 @@ export function RoomMenuView({
                           {isMe && (
                             <span className="px-1.5 py-0.2 rounded-full bg-white/90 text-[9px] font-extrabold text-[#FF6B57] shrink-0">
                               {t.youTag}
+                            </span>
+                          )}
+                          {brieflyReconnecting && (
+                            <span
+                              data-testid={`room-seat-${seat}-reconnecting`}
+                              className="px-1.5 py-0.2 rounded-full bg-[#FEF6DC] border border-[#F5DF98] text-[9px] font-extrabold text-[#92400E] shrink-0 animate-pulse"
+                            >
+                              {t.audioStatusReconnecting}
                             </span>
                           )}
                         </div>

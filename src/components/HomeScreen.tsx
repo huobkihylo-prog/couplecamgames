@@ -3,12 +3,8 @@ import {
   ArrowRight,
   Crown,
   Loader2,
-  Mic,
-  MicOff,
   Sparkles,
   Users,
-  Volume2,
-  VolumeX,
 } from 'lucide-react';
 import type { ConnectionStatus, MicAccessStatus } from '../types/duoplay';
 import { normalizeRoomCode } from '../utils/roomCode';
@@ -19,6 +15,7 @@ import { HomeBackdrop3D, HomeMobilePiecesShelf } from './HomeBackdrop3D';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { InstallAppBanner } from './InstallAppBanner';
 import { WalletBadge } from './CasinoBettingUI';
+import { AudioSettingsPopover, MicControlButton } from './AudioSettingsPopover';
 
 export interface HomeScreenProps {
   playerName: string;
@@ -53,11 +50,7 @@ export function HomeScreen({
   initialJoinCode = '',
   connectionStatus,
   statusMessage,
-  micMuted,
   micHint,
-  sfxMuted,
-  onToggleMic,
-  onToggleSfx,
   onCreateRoom,
   onCancelRoom,
   onJoinRoom,
@@ -120,38 +113,8 @@ export function HomeScreen({
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <LanguageSwitcher />
-
-            <button
-              type="button"
-              data-testid="lobby-mic-btn"
-              onClick={onToggleMic}
-              title={micMuted ? t.micMuted : t.micActive}
-              aria-label={micMuted ? t.micMuted : t.micActive}
-              aria-pressed={micMuted}
-              className={`w-9 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-full border border-b-2 transition-all cursor-pointer shrink-0 ${
-                micMuted
-                  ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5] border-b-[#F87171]'
-                  : 'bg-white/95 text-[#143D3B] border-[#E4DDD0] border-b-[#D5CBB9] hover:bg-white'
-              }`}
-            >
-              {micMuted ? <MicOff className="w-4 h-4 shrink-0" /> : <Mic className="w-4 h-4 shrink-0" />}
-            </button>
-
-            <button
-              type="button"
-              data-testid="lobby-sfx-btn"
-              onClick={onToggleSfx}
-              title={t.toolbarSfxLabel}
-              aria-label={t.toolbarSfxLabel}
-              aria-pressed={sfxMuted}
-              className="w-9 h-9 sm:w-10 sm:h-10 inline-flex items-center justify-center rounded-full bg-white/95 text-[#143D3B] border border-[#E4DDD0] border-b-2 border-b-[#D5CBB9] hover:bg-white transition-all cursor-pointer shrink-0"
-            >
-              {sfxMuted ? (
-                <VolumeX className="w-4 h-4 text-[#6B7280] shrink-0" />
-              ) : (
-                <Volume2 className="w-4 h-4 text-[#FF5E4D] shrink-0" />
-              )}
-            </button>
+            <MicControlButton testId="lobby-mic-btn" size="md" />
+            <AudioSettingsPopover triggerTestId="lobby-sfx-btn" size="md" />
           </div>
         </div>
       </header>

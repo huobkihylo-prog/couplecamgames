@@ -33,6 +33,7 @@ import {
   getMirageAiBluffLines,
 } from '../../i18n/i18n';
 import { ThrowablePopover } from '../ThrowableArtwork';
+import { audioManager } from '../../utils/audioManager';
 import { MirageRulesModal } from './MirageRulesModal';
 import {
   MIRAGE_LAYER_THEME,
@@ -89,20 +90,17 @@ function playMirageTone(
   kind: 'tap' | 'crown' | 'trap' | 'treasure' | 'xray' | 'flip' | 'win',
   muted: boolean,
 ) {
-  if (muted || typeof window === 'undefined') return;
+  const bus = audioManager.getBus(muted);
+  if (!bus) return;
   try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const { ctx, destination } = bus;
     const now = ctx.currentTime;
     const playNote = (
       freq: number,
       start: number,
       dur: number,
       type: OscillatorType = 'sine',
-      vol = 0.08,
+      vol = 0.24,
     ) => {
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
@@ -112,41 +110,37 @@ function playMirageTone(
       gain.gain.exponentialRampToValueAtTime(vol, now + start + 0.018);
       gain.gain.exponentialRampToValueAtTime(0.001, now + start + dur);
       osc.connect(gain);
-      gain.connect(ctx.destination);
+      gain.connect(destination);
       osc.start(now + start);
       osc.stop(now + start + dur + 0.02);
     };
 
     if (kind === 'tap') {
-      playNote(540, 0, 0.085, 'triangle', 0.06);
+      playNote(540, 0, 0.085, 'triangle', 0.2);
     } else if (kind === 'crown') {
-      playNote(587.3, 0, 0.14, 'triangle', 0.09);
-      playNote(784, 0.08, 0.16, 'triangle', 0.09);
-      playNote(1046.5, 0.16, 0.24, 'sine', 0.1);
+      playNote(587.3, 0, 0.14, 'triangle', 0.28);
+      playNote(784, 0.08, 0.16, 'triangle', 0.28);
+      playNote(1046.5, 0.16, 0.24, 'sine', 0.32);
     } else if (kind === 'trap') {
-      playNote(320, 0, 0.13, 'sawtooth', 0.05);
-      playNote(205, 0.11, 0.18, 'sawtooth', 0.05);
+      playNote(320, 0, 0.13, 'sawtooth', 0.16);
+      playNote(205, 0.11, 0.18, 'sawtooth', 0.16);
     } else if (kind === 'treasure') {
-      playNote(523.25, 0, 0.11, 'sine', 0.075);
-      playNote(659.25, 0.07, 0.13, 'triangle', 0.08);
-      playNote(987.77, 0.14, 0.18, 'sine', 0.08);
+      playNote(523.25, 0, 0.11, 'sine', 0.24);
+      playNote(659.25, 0.07, 0.13, 'triangle', 0.26);
+      playNote(987.77, 0.14, 0.18, 'sine', 0.26);
     } else if (kind === 'xray') {
-      playNote(740, 0, 0.17, 'sine', 0.07);
-      playNote(988, 0.09, 0.22, 'triangle', 0.08);
+      playNote(740, 0, 0.17, 'sine', 0.22);
+      playNote(988, 0.09, 0.22, 'triangle', 0.26);
     } else if (kind === 'flip') {
-      playNote(392, 0, 0.12, 'sine', 0.06);
-      playNote(494, 0.08, 0.12, 'sine', 0.06);
-      playNote(587, 0.16, 0.16, 'sine', 0.06);
+      playNote(392, 0, 0.12, 'sine', 0.2);
+      playNote(494, 0.08, 0.12, 'sine', 0.2);
+      playNote(587, 0.16, 0.16, 'sine', 0.2);
     } else if (kind === 'win') {
-      playNote(523.25, 0, 0.16, 'triangle', 0.09);
-      playNote(659.25, 0.1, 0.16, 'triangle', 0.09);
-      playNote(783.99, 0.2, 0.18, 'triangle', 0.09);
-      playNote(1046.5, 0.3, 0.36, 'sine', 0.11);
+      playNote(523.25, 0, 0.16, 'triangle', 0.28);
+      playNote(659.25, 0.1, 0.16, 'triangle', 0.28);
+      playNote(783.99, 0.2, 0.18, 'triangle', 0.28);
+      playNote(1046.5, 0.3, 0.36, 'sine', 0.34);
     }
-
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 900);
   } catch {
     // Ignore Web Audio restriction errors
   }

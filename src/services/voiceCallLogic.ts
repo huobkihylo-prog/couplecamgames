@@ -13,16 +13,34 @@ import type {
 export const ICE_SERVERS: readonly RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:global.stun.twilio.com:3478' },
 ];
 
 export const ICE_CANDIDATE_POOL_SIZE = 4;
 export const METERED_FETCH_TIMEOUT_MS = 4000;
-export const DISCONNECT_GRACE_MS = 2500;
+export const DISCONNECT_GRACE_MS = 3000;
 export const ICE_RESTART_COOLDOWN_MS = 6000;
+export const ICE_RESTART_BACKOFF_MS: readonly number[] = [2000, 4000, 8000, 8000];
 export const ICE_RESTART_MAX_ATTEMPTS = 4;
 export const AUDIO_MAX_BITRATE_BPS = 28000;
 export const NO_AUDIO_PACKETS_GRACE_MS = 6000;
+
+/**
+ * High-quality voice microphone constraints tuned for zero-echo mobile & desktop voice chat.
+ * Optionally targets a specific input `deviceId` using `{ ideal }` so disconnected headsets
+ * gracefully fall back to the OS default mic instead of throwing OverconstrainedError.
+ */
+export function getMicAudioConstraints(selectedMicId?: string): MediaTrackConstraints {
+  const cleanId = typeof selectedMicId === 'string' ? selectedMicId.trim() : '';
+  return {
+    channelCount: 1,
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+    ...(cleanId ? { deviceId: { ideal: cleanId } } : {}),
+  };
+}
 
 export interface TurnEnvSource {
   VITE_METERED_API_URL?: string;
@@ -529,17 +547,16 @@ export function extractInboundAudioStats(
 }
 
 /**
- * Rate-limiter for automatic silent ICE restarts:
- * - At most 1 attempt every `cooldownMs` (default 6000ms)
- * - At most `maxAttempts` (default 4) automatic attempts before requiring manual Retry
- * - Resets cleanly whenever ICE reconnects (`connected` / `completed`) or user taps Retry
+ * Rate-limiter for automatic silent ICE restarts with exponential backoff:
+ * - Default backoff schedule: `2s`, `4s`, `8s` (up to `maxAttempts = 4` automatic attempts)
+ * - Resets cleanly whenever ICE reconnects (`connected` / `completed`) or user taps Refresh Audio / Retry
  */
 export class IceRestartLimiter {
   private attempts = 0;
   private lastAttemptMs: number | null = null;
 
   public constructor(
-    private readonly cooldownMs = ICE_RESTART_COOLDOWN_MS,
+    private readonly backoffScheduleMs: readonly number[] | number = ICE_RESTART_BACKOFF_MS,
     private readonly maxAttempts = ICE_RESTART_MAX_ATTEMPTS,
   ) {}
 
@@ -551,10 +568,20 @@ export class IceRestartLimiter {
     return this.attempts >= this.maxAttempts;
   }
 
+  public getCurrentBackoffMs(): number {
+    if (typeof this.backoffScheduleMs === 'number') {
+      return Math.max(0, this.backoffScheduleMs);
+    }
+    if (this.backoffScheduleMs.length === 0) return ICE_RESTART_COOLDOWN_MS;
+    const idx = Math.max(0, Math.min(this.attempts - 1, this.backoffScheduleMs.length - 1));
+    return this.backoffScheduleMs[idx];
+  }
+
   public msUntilNextAllowed(nowMs = Date.now()): number {
     if (this.isExhausted()) return Number.POSITIVE_INFINITY;
     if (this.lastAttemptMs === null) return 0;
-    return Math.max(0, this.cooldownMs - (nowMs - this.lastAttemptMs));
+    const wait = this.getCurrentBackoffMs();
+    return Math.max(0, wait - (nowMs - this.lastAttemptMs));
   }
 
   public canAttempt(nowMs = Date.now()): boolean {

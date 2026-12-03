@@ -1,22 +1,15 @@
+import { audioManager } from './audioManager';
+
 /**
  * Procedural Web Audio synthesizer for DuoPlay feedback chimes & cues.
- * No external MP3 assets required; obeys global mute toggle.
+ * Routed through the unified TitritGames `audioManager` singleton bus
+ * (shared AudioContext + DynamicsCompressorNode + capped master GainNode).
  */
 class DuoSoundFx {
-  private ctx: AudioContext | null = null;
   public muted = false;
 
-  private ensureCtx(): AudioContext | null {
-    if (this.muted || typeof window === 'undefined') return null;
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return null;
-    if (!this.ctx) {
-      this.ctx = new AudioCtx();
-    }
-    if (this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
-    }
-    return this.ctx;
+  private ensureBus(): { ctx: AudioContext; destination: AudioNode } | null {
+    return audioManager.getBus(this.muted);
   }
 
   private playTone(
@@ -27,8 +20,9 @@ class DuoSoundFx {
     endFreq?: number,
     delaySec = 0,
   ) {
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
+    const bus = this.ensureBus();
+    if (!bus) return;
+    const { ctx, destination } = bus;
 
     const now = ctx.currentTime + delaySec;
     const osc = ctx.createOscillator();
@@ -39,12 +33,13 @@ class DuoSoundFx {
       osc.frequency.exponentialRampToValueAtTime(Math.max(40, endFreq), now + durationSec);
     }
 
+    const scaledPeak = Math.min(0.95, gainPeak * 3.0);
     gain.gain.setValueAtTime(0.0001, now);
-    gain.gain.exponentialRampToValueAtTime(gainPeak, now + 0.015);
+    gain.gain.exponentialRampToValueAtTime(scaledPeak, now + 0.015);
     gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec);
 
     osc.connect(gain);
-    gain.connect(ctx.destination);
+    gain.connect(destination);
     osc.start(now);
     osc.stop(now + durationSec + 0.02);
   }
@@ -159,8 +154,9 @@ class DuoSoundFx {
    * using layered fundamental + octave overtone + gentle low-pass decay.
    */
   public pianoNote(step = 0) {
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
+    const bus = this.ensureBus();
+    if (!bus) return;
+    const { ctx, destination } = bus;
     // Romantic ascending/flowing pentatonic scale (C4..E6)
     const scale = [
       261.63, 293.66, 329.63, 392.0, 440.0,
@@ -174,7 +170,7 @@ class DuoSoundFx {
     filter.type = 'lowpass';
     filter.frequency.setValueAtTime(freq * 4.5, now);
     filter.frequency.exponentialRampToValueAtTime(Math.max(400, freq * 1.4), now + 0.85);
-    filter.connect(ctx.destination);
+    filter.connect(destination);
 
     const harmonics: { ratio: number; type: OscillatorType; peak: number; dur: number }[] = [
       { ratio: 1, type: 'triangle', peak: 0.11, dur: 0.95 },
@@ -220,8 +216,8 @@ class DuoSoundFx {
    * Subtle synthesized heartbeat (lub-dub) for the final 5 seconds of Murmures Secrets.
    */
   public heartbeatPulse(urgency = 0.5) {
-    const ctx = this.ensureCtx();
-    if (!ctx) return;
+    const bus = this.ensureBus();
+    if (!bus) return;
     const clamped = Math.max(0.2, Math.min(1, urgency));
     const gain1 = 0.085 + clamped * 0.05;
     const gain2 = 0.065 + clamped * 0.04;
@@ -380,7 +376,7 @@ class DuoSoundFx {
 
   // --- Shared Music Games SFX (Quiz Éclair & Statue Musicale) ---
   public unlock() {
-    this.ensureCtx();
+    audioManager.unlock();
   }
 
   public quizCorrect() {

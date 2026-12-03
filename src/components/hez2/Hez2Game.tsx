@@ -39,6 +39,7 @@ import {
   playHez2Card,
 } from '../../game/hez2Rules';
 import { hez2Audio } from '../../utils/hez2Audio';
+import { AudioSettingsPopover } from '../AudioSettingsPopover';
 import { useI18n } from '../../i18n/LanguageContext';
 import {
   formatHez2ActionToast,
@@ -803,18 +804,24 @@ export function Hez2Game({
                 title={micMuted ? t.micMuted : t.micActive}
                 aria-label={micMuted ? t.micMuted : t.micActive}
                 aria-pressed={micMuted}
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full transition-colors cursor-pointer ${
-                  micMuted ? 'bg-[#FEE2E2] text-[#DC2626]' : 'text-[#1F242D] hover:bg-[#FAF7F2]'
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full transition-all cursor-pointer touch-manipulation ${
+                  micMuted
+                    ? 'bg-[#FEE2E2] text-[#DC2626]'
+                    : localAudioLevel > 0.12
+                      ? 'bg-[#ECFDF5] text-[#15803D] ring-2 ring-[#22C55E]/40'
+                      : 'text-[#1F242D] hover:bg-[#FAF7F2]'
                 }`}
               >
                 {micMuted ? (
                   <MicOff className="w-3.5 h-3.5 shrink-0" />
                 ) : (
-                  <Mic className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
+                  <Mic className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
                 )}
                 <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
               </button>
             </div>
+
+            <AudioSettingsPopover triggerTestId="hez2-audio-btn" size="sm" />
 
             <GameFullscreenButton
               isFullscreen={isFullscreen}

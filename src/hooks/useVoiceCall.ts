@@ -46,6 +46,8 @@ export interface UseVoiceCallOptions {
   remoteAudioRefs?: RefObject<Record<number, HTMLAudioElement | null>>;
   localStreamRef: RefObject<MediaStream | null>;
   micMutedRef: RefObject<boolean>;
+  voiceVolume?: number;
+  voiceMuted?: boolean;
   ensureLocalAudio: () => Promise<MediaStream | null>;
   onRequestHostRenegotiate?: (pairKey?: string) => void;
 }
@@ -58,6 +60,8 @@ export interface UseVoiceCallResult {
   audioAutoplayBlocked: boolean;
   unlockRemoteAudio: () => Promise<void>;
   retryVoiceCall: () => void;
+  refreshVoiceAudio: () => Promise<void>;
+  replaceLocalAudioTrack: (newTrack: MediaStreamTrack, stream: MediaStream) => Promise<void>;
   handleHostRenegotiationRequest: (pairKey?: string) => void;
   notifyLocalMicGranted: () => void;
 }
@@ -177,6 +181,8 @@ export function useVoiceCall({
   remoteAudioRefs,
   localStreamRef,
   micMutedRef,
+  voiceVolume = 1,
+  voiceMuted = false,
   ensureLocalAudio,
   onRequestHostRenegotiate,
 }: UseVoiceCallOptions): UseVoiceCallResult {
@@ -228,6 +234,10 @@ export function useVoiceCall({
   localStreamHolderRef.current = localStreamRef;
   const micMutedHolderRef = useRef(micMutedRef);
   micMutedHolderRef.current = micMutedRef;
+  const voiceVolumeRef = useRef<number>(Math.max(0, Math.min(1, Number.isFinite(voiceVolume) ? voiceVolume : 1)));
+  voiceVolumeRef.current = Math.max(0, Math.min(1, Number.isFinite(voiceVolume) ? voiceVolume : 1));
+  const voiceMutedRef = useRef<boolean>(Boolean(voiceMuted));
+  voiceMutedRef.current = Boolean(voiceMuted);
 
   // Actions bound inside active room effect
   const reconcilePeersRef = useRef<(seats: RoomSeatIndex[]) => void>(() => {});
@@ -235,6 +245,9 @@ export function useVoiceCall({
     (pairKey: string | null, reason: string, forceIgnoreLimit?: boolean) => void
   >(() => {});
   const syncLocalTrackToAllPeersRef = useRef<(stream: MediaStream) => Promise<void>>(async () => {});
+  const replaceLocalTrackHotRef = useRef<
+    (newTrack: MediaStreamTrack, stream: MediaStream) => Promise<void>
+  >(async () => {});
 
   const getAudioElementForSeat = useCallback((seat: RoomSeatIndex): HTMLAudioElement | null => {
     const map = remoteAudioMapRef.current?.current;
@@ -263,9 +276,24 @@ export function useVoiceCall({
     return els;
   }, []);
 
+  const applyVoiceGainToElement = useCallback((audioEl: HTMLAudioElement): void => {
+    const vol = voiceVolumeRef.current;
+    const muted = voiceMutedRef.current || vol <= 0;
+    audioEl.muted = muted;
+    audioEl.volume = muted ? 0 : vol;
+  }, []);
+
+  // Live-apply Voice Volume & Voice Mute directly onto persistent remote `<audio>` tags (ZERO PC teardown)
+  useEffect(() => {
+    const elements = getAllAudioElements();
+    for (const el of elements) {
+      applyVoiceGainToElement(el);
+    }
+  }, [voiceVolume, voiceMuted, getAllAudioElements, applyVoiceGainToElement]);
+
   /**
    * Unlocks all persistent remote `<audio>` elements synchronously inside user gestures
-   * (Create Room, Join Room, Mic click, or "Tap to Enable Sound").
+   * (Create Room, Join Room, Mic click, or "Tap to enable voice").
    */
   const unlockRemoteAudio = useCallback(async (): Promise<void> => {
     const elements = getAllAudioElements();
@@ -276,8 +304,7 @@ export function useVoiceCall({
 
     let anyStillBlocked = false;
     for (const audioEl of elements) {
-      audioEl.muted = false;
-      audioEl.volume = 1;
+      applyVoiceGainToElement(audioEl);
       if (!audioEl.srcObject) {
         try {
           const warm = audioEl.play();
@@ -299,7 +326,7 @@ export function useVoiceCall({
       }
     }
     setAudioAutoplayBlocked(anyStillBlocked);
-  }, [getAllAudioElements]);
+  }, [getAllAudioElements, applyVoiceGainToElement]);
 
   /**
    * Manual retry on Voice Blocked: resets restart budgets, refreshes Metered TURN, unlocks audio,
@@ -322,6 +349,45 @@ export function useVoiceCall({
     }
     triggerPeerRestartRef.current(null, 'manual-retry', true);
   }, [unlockRemoteAudio]);
+
+  /**
+   * Soft "Refresh Audio" action from AudioSettingsPopover:
+   * Resumes remote `<audio>` elements and triggers ICE restart ONLY for stalled/failed peers,
+   * never dropping healthy live calls or kicking the player out of the room.
+   */
+  const refreshVoiceAudio = useCallback(async (): Promise<void> => {
+    await unlockRemoteAudio();
+    if (remoteSeatsRef.current.length === 0) return;
+    iceServersCacheRef.current = null;
+
+    for (const entry of peersRef.current.values()) {
+      const pc = entry.pc;
+      const stalled =
+        !pc ||
+        pc.iceConnectionState === 'disconnected' ||
+        pc.iceConnectionState === 'failed' ||
+        pc.iceConnectionState === 'closed' ||
+        pc.connectionState === 'disconnected' ||
+        pc.connectionState === 'failed' ||
+        pc.connectionState === 'closed';
+      if (stalled) {
+        entry.restartLimiter.reset();
+        triggerPeerRestartRef.current(entry.pairKey, 'refresh-audio', true);
+      }
+    }
+  }, [unlockRemoteAudio]);
+
+  /**
+   * Seamlessly hot-swaps the active microphone track across all open peer connections using
+   * `RTCRtpSender.replaceTrack(newTrack)` without dropping or renegotiating live calls.
+   */
+  const replaceLocalAudioTrack = useCallback(
+    async (newTrack: MediaStreamTrack, stream: MediaStream): Promise<void> => {
+      if (remoteSeatsRef.current.length === 0) return;
+      await replaceLocalTrackHotRef.current(newTrack, stream);
+    },
+    [],
+  );
 
   /**
    * Invoked when a remote answerer sends `ICE_RESTART_REQ` (optionally scoped to `pairKey`).
@@ -424,24 +490,25 @@ export function useVoiceCall({
         }
       }
 
-      // Resume paused remote audio elements
+      // Resume paused remote audio elements respecting live voiceVolume/voiceMuted
       for (const audioEl of getAllAudioElements()) {
-        if (audioEl.srcObject && hasLiveAudioTrack(audioEl.srcObject) && audioEl.paused) {
-          audioEl.muted = false;
-          audioEl.volume = 1;
-          audioEl
-            .play()
-            .then(() => {
-              if (active && !audioEl.paused) {
-                const stillBlocked = getAllAudioElements().some(
-                  (el) => Boolean(el.srcObject) && hasLiveAudioTrack(el.srcObject) && el.paused,
-                );
-                setAudioAutoplayBlocked(stillBlocked);
-              }
-            })
-            .catch(() => {
-              if (active) setAudioAutoplayBlocked(true);
-            });
+        if (audioEl.srcObject && hasLiveAudioTrack(audioEl.srcObject)) {
+          applyVoiceGainToElement(audioEl);
+          if (audioEl.paused) {
+            audioEl
+              .play()
+              .then(() => {
+                if (active && !audioEl.paused) {
+                  const stillBlocked = getAllAudioElements().some(
+                    (el) => Boolean(el.srcObject) && hasLiveAudioTrack(el.srcObject) && el.paused,
+                  );
+                  setAudioAutoplayBlocked(stillBlocked);
+                }
+              })
+              .catch(() => {
+                if (active) setAudioAutoplayBlocked(true);
+              });
+          }
         }
       }
 
@@ -452,7 +519,9 @@ export function useVoiceCall({
           pc &&
           (pc.iceConnectionState === 'disconnected' ||
             pc.iceConnectionState === 'failed' ||
-            pc.iceConnectionState === 'closed')
+            pc.iceConnectionState === 'closed' ||
+            pc.connectionState === 'disconnected' ||
+            pc.connectionState === 'failed')
         ) {
           triggerPeerRestartRef.current(entry.pairKey, reason, false);
         }
@@ -807,8 +876,7 @@ export function useVoiceCall({
           if (audioEl.srcObject !== stream) {
             audioEl.srcObject = stream;
           }
-          audioEl.muted = false;
-          audioEl.volume = 1;
+          applyVoiceGainToElement(audioEl);
           audioEl
             .play()
             .then(() => {
@@ -849,8 +917,7 @@ export function useVoiceCall({
 
           const audioEl = getAudioElementForSeat(entry.remoteSeat);
           if (audioEl && audioEl.srcObject && hasLiveAudioTrack(audioEl.srcObject) && audioEl.paused) {
-            audioEl.muted = false;
-            audioEl.volume = 1;
+            applyVoiceGainToElement(audioEl);
             audioEl
               .play()
               .then(() => {
@@ -877,9 +944,11 @@ export function useVoiceCall({
               if (cancelled || entry.pc !== pc) return;
               if (
                 pc.iceConnectionState === 'disconnected' ||
-                pc.iceConnectionState === 'failed'
+                pc.iceConnectionState === 'failed' ||
+                pc.connectionState === 'disconnected' ||
+                pc.connectionState === 'failed'
               ) {
-                triggerSinglePeerRestart(entry, 'disconnected-2500ms-grace-expired', false);
+                triggerSinglePeerRestart(entry, 'disconnected-grace-expired', false);
               }
             }, DISCONNECT_GRACE_MS);
           }
@@ -902,6 +971,36 @@ export function useVoiceCall({
         }
 
         updateEntryDerivedStatus(entry, entry.prevBytesReceived, entry.prevBytesReceived);
+      };
+
+      pc.onconnectionstatechange = () => {
+        if (cancelled || entry.pc !== pc) return;
+        const conn = pc.connectionState;
+        if (conn === 'failed') {
+          if (entry.disconnectGraceTimer !== null) {
+            window.clearTimeout(entry.disconnectGraceTimer);
+            entry.disconnectGraceTimer = null;
+          }
+          entry.connectedSinceMs = null;
+          entry.speaking = false;
+          triggerSinglePeerRestart(entry, 'pc-connection-failed', false);
+        } else if (conn === 'disconnected' && entry.disconnectGraceTimer === null) {
+          if (entry.disconnectedSinceMs === null) {
+            entry.disconnectedSinceMs = Date.now();
+          }
+          entry.disconnectGraceTimer = window.setTimeout(() => {
+            entry.disconnectGraceTimer = null;
+            if (cancelled || entry.pc !== pc) return;
+            if (
+              pc.connectionState === 'disconnected' ||
+              pc.connectionState === 'failed' ||
+              pc.iceConnectionState === 'disconnected' ||
+              pc.iceConnectionState === 'failed'
+            ) {
+              triggerSinglePeerRestart(entry, 'pc-disconnected-grace-expired', false);
+            }
+          }, DISCONNECT_GRACE_MS);
+        }
       };
 
       return pc;
@@ -1167,6 +1266,13 @@ export function useVoiceCall({
         }
 
         try {
+          if (existingPc.signalingState !== 'stable') {
+            try {
+              await existingPc.setLocalDescription({ type: 'rollback' });
+            } catch {
+              // Ignore rollback error if browser accepts offer directly
+            }
+          }
           await existingPc.setRemoteDescription(new RTCSessionDescription(offer));
           if (cancelled || entry.pc !== existingPc) return;
           entry.hasRemoteDescription = true;
@@ -1386,6 +1492,31 @@ export function useVoiceCall({
       }
     };
 
+    replaceLocalTrackHotRef.current = async (newTrack: MediaStreamTrack, stream: MediaStream) => {
+      if (cancelled) return;
+      newTrack.enabled = !micMutedHolderRef.current.current;
+      for (const entry of peersRef.current.values()) {
+        const pc = entry.pc;
+        if (!pc || pc.signalingState === 'closed') continue;
+        const senders = typeof pc.getSenders === 'function' ? pc.getSenders() : [];
+        const audioSender = senders.find((s) => s.track?.kind === 'audio');
+        if (audioSender && typeof audioSender.replaceTrack === 'function') {
+          try {
+            await audioSender.replaceTrack(newTrack);
+            entry.attachedOutboundAudio = true;
+            await applyAudioSenderTuning(pc, AUDIO_MAX_BITRATE_BPS);
+            continue;
+          } catch {
+            // Fall through to full attach helper
+          }
+        }
+        const needsRenegotiation = await attachOrReplaceLiveTrackOnPc(entry, pc, stream);
+        if (needsRenegotiation && !cancelled) {
+          triggerSinglePeerRestart(entry, 'mic-hotswap-upgrade', true);
+        }
+      }
+    };
+
     // Single room snapshot listener dedicated strictly to `voicePairs` (and legacy `voice` fallback for 0_1)
     unsubRoom = onSnapshot(
       roomRef,
@@ -1477,7 +1608,15 @@ export function useVoiceCall({
       }
       teardownAllPeers();
     };
-  }, [roomCode, effectiveLocalSeat, inDuoRoom, manualRetryNonce, getAudioElementForSeat, getAllAudioElements]);
+  }, [
+    roomCode,
+    effectiveLocalSeat,
+    inDuoRoom,
+    manualRetryNonce,
+    getAudioElementForSeat,
+    getAllAudioElements,
+    applyVoiceGainToElement,
+  ]);
 
   // Incremental peer reconciliation when 3rd or 4th players join/leave — NEVER drops existing live calls!
   useEffect(() => {
@@ -1493,6 +1632,8 @@ export function useVoiceCall({
     audioAutoplayBlocked,
     unlockRemoteAudio,
     retryVoiceCall,
+    refreshVoiceAudio,
+    replaceLocalAudioTrack,
     handleHostRenegotiationRequest,
     notifyLocalMicGranted,
   };

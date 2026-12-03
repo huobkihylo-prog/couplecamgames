@@ -20,6 +20,7 @@ import {
   type ThrowableItemId,
   type VoiceConnectionStatus,
 } from '../../types/duoplay';
+import { AudioSettingsPopover } from '../AudioSettingsPopover';
 import {
   POOL_FIXED_DT,
   POOL_MAX_FRAME_DT,
@@ -1713,10 +1714,12 @@ export function PoolGameView({
                 data-testid="pool-mic-btn"
                 onClick={voiceStatus === 'blocked-failed' ? onRetryVoiceCall : onToggleMic}
                 aria-label={micMuted ? t.micMuted : t.micActive}
-                className={`h-8 px-2 rounded-full border shadow-xs inline-flex items-center gap-1 shrink-0 cursor-pointer transition-colors ${
+                className={`h-8 px-2 rounded-full border shadow-xs inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all touch-manipulation ${
                   micMuted || !hasLocalMic
                     ? 'bg-[#FFF0EE] border-[#FFC7BF] text-[#DC2626]'
-                    : 'bg-white/95 border-[#EAE4DC] text-[#15803D]'
+                    : localAudioLevel > 0.12
+                      ? 'bg-[#ECFDF5] border-[#22C55E] text-[#15803D] ring-2 ring-[#22C55E]/40'
+                      : 'bg-white/95 border-[#EAE4DC] text-[#15803D]'
                 }`}
               >
                 {micMuted || !hasLocalMic ? (
@@ -1726,6 +1729,8 @@ export function PoolGameView({
                 )}
               </button>
             )}
+
+            <AudioSettingsPopover triggerTestId="pool-audio-btn-fs" size="sm" />
 
             {!isPortrait && (
               <button
@@ -1923,10 +1928,12 @@ export function PoolGameView({
                 data-testid="pool-mic-btn"
                 onClick={voiceStatus === 'blocked-failed' ? onRetryVoiceCall : onToggleMic}
                 aria-label={micMuted ? t.micMuted : t.micActive}
-                className={`h-10 px-2.5 rounded-full border shadow-[0_4px_10px_rgba(31,36,45,0.08)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-colors ${
+                className={`h-10 px-2.5 rounded-full border shadow-[0_4px_10px_rgba(31,36,45,0.08)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all touch-manipulation ${
                   micMuted || !hasLocalMic
                     ? 'bg-[#FFF0EE] border-[#FFC7BF] text-[#DC2626]'
-                    : 'bg-white border-[#EAE4DC] text-[#15803D]'
+                    : localAudioLevel > 0.12
+                      ? 'bg-[#ECFDF5] border-[#22C55E] text-[#15803D] ring-2 ring-[#22C55E]/40'
+                      : 'bg-white border-[#EAE4DC] text-[#15803D]'
                 }`}
               >
                 {micMuted || !hasLocalMic ? (
@@ -1943,6 +1950,8 @@ export function PoolGameView({
                 )}
               </button>
             )}
+
+            <AudioSettingsPopover triggerTestId="pool-audio-btn" size="md" />
 
             <button
               type="button"
@@ -2037,10 +2046,12 @@ export function PoolGameView({
                     data-testid="pool-mic-btn-mobile"
                     onClick={voiceStatus === 'blocked-failed' ? onRetryVoiceCall : onToggleMic}
                     aria-label={micMuted ? t.micMuted : t.micActive}
-                    className={`h-8 px-2 rounded-full border shadow-xs inline-flex items-center gap-1 shrink-0 ${
+                    className={`h-8 px-2 rounded-full border shadow-xs inline-flex items-center gap-1 shrink-0 touch-manipulation ${
                       micMuted || !hasLocalMic
                         ? 'bg-[#FFF0EE] border-[#FFC7BF] text-[#DC2626]'
-                        : 'bg-white border-[#EAE4DC] text-[#15803D]'
+                        : localAudioLevel > 0.12
+                          ? 'bg-[#ECFDF5] border-[#22C55E] text-[#15803D] ring-2 ring-[#22C55E]/40'
+                          : 'bg-white border-[#EAE4DC] text-[#15803D]'
                     }`}
                   >
                     {micMuted || !hasLocalMic ? (
@@ -2050,6 +2061,8 @@ export function PoolGameView({
                     )}
                   </button>
                 )}
+
+                <AudioSettingsPopover triggerTestId="pool-audio-btn-mobile" size="sm" />
 
                 <button
                   type="button"

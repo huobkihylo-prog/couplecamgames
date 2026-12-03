@@ -25,7 +25,6 @@ import { LanguageProvider, useI18n } from './i18n/LanguageContext';
 import { getMirageQuickBluffChips } from './i18n/i18n';
 import { RoomProvider, useRoom } from './context/RoomContext';
 import { useGameFullscreen } from './hooks/useGameFullscreen';
-import { casinoAudio } from './utils/casinoAudio';
 import { CasinoChipOverlay } from './components/CasinoBettingUI';
 
 export default function App() {
@@ -97,6 +96,8 @@ function TitritGamesApp() {
     localAudioLevel,
     remoteSpeaking,
     remoteSpeakingBySeat,
+    sfxMuted,
+    toggleSfxMuted,
     chatMessages,
     unreadChatCount,
     chatOpen,
@@ -143,7 +144,6 @@ function TitritGamesApp() {
   const [initialJoinCode] = useState<string>(() =>
     typeof window !== 'undefined' ? extractRoomCodeFromSearch(window.location.search) : '',
   );
-  const [sfxMuted, setSfxMuted] = useState(false);
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [tradeOpen, setTradeOpen] = useState(false);
@@ -371,13 +371,8 @@ function TitritGamesApp() {
   }, [leaveRoom]);
 
   const handleToggleSfx = useCallback(() => {
-    setSfxMuted((prev) => {
-      const next = !prev;
-      soundFx.muted = next;
-      casinoAudio.muted = next;
-      return next;
-    });
-  }, []);
+    toggleSfxMuted();
+  }, [toggleSfxMuted]);
 
   const handleClaimFreeRefill = useCallback(() => {
     const ok = claimFreeRefill();
@@ -876,9 +871,9 @@ function TitritGamesApp() {
             onClick={() => {
               void unlockRemoteAudio();
             }}
-            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#FF6B57] hover:bg-[#F25743] text-white text-xs sm:text-sm font-extrabold shadow-[0_10px_28px_rgba(255,107,87,0.45)] border-2 border-white whitespace-nowrap animate-bounce cursor-pointer"
+            className="min-h-[44px] inline-flex items-center gap-2 px-4 py-2 rounded-full bg-[#143D3B] hover:bg-[#1C5752] text-[#FFE082] text-xs sm:text-sm font-extrabold shadow-[0_10px_28px_rgba(20,61,59,0.42)] border-2 border-[#E5B53B] whitespace-nowrap animate-bounce cursor-pointer"
           >
-            <span>{t.tapToHearPartner}</span>
+            <span>{t.tapToEnableVoice}</span>
           </button>
         </div>
       )}

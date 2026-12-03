@@ -11,8 +11,10 @@ import {
   extractInboundAudioStats,
   fetchMeteredTurnServers,
   generateVoiceSessionId,
+  getMicAudioConstraints,
   getVoicePairKey,
   ICE_CANDIDATE_POOL_SIZE,
+  ICE_RESTART_BACKOFF_MS,
   ICE_RESTART_COOLDOWN_MS,
   ICE_RESTART_MAX_ATTEMPTS,
   ICE_SERVERS,
@@ -30,28 +32,44 @@ import {
   VALID_VOICE_PAIR_KEYS,
 } from './voiceCallLogic';
 
-test('ICE_SERVERS includes Google & Twilio STUN defaults, pool size is 4, and buildVoiceIceServers appends optional TURN credentials', () => {
+test('ICE_SERVERS includes Google, Cloudflare & Twilio STUN defaults, pool size is 4, and buildVoiceIceServers appends optional TURN credentials', () => {
   assert.equal(ICE_CANDIDATE_POOL_SIZE, 4);
   const urls = ICE_SERVERS.map((s) => s.urls);
   assert.deepEqual(urls, [
     'stun:stun.l.google.com:19302',
     'stun:stun1.l.google.com:19302',
+    'stun:stun.cloudflare.com:3478',
     'stun:global.stun.twilio.com:3478',
   ]);
 
   const withoutTurn = buildVoiceIceServers({});
-  assert.equal(withoutTurn.length, 3);
+  assert.equal(withoutTurn.length, 4);
 
   const withTurn = buildVoiceIceServers({
     VITE_TURN_URL: 'turn:relay.example.com:3478',
     VITE_TURN_USERNAME: 'duo-user',
     VITE_TURN_CREDENTIAL: 'duo-secret',
   });
-  assert.equal(withTurn.length, 4);
-  assert.deepEqual(withTurn[3], {
+  assert.equal(withTurn.length, 5);
+  assert.deepEqual(withTurn[4], {
     urls: 'turn:relay.example.com:3478',
     username: 'duo-user',
     credential: 'duo-secret',
+  });
+
+  // High-quality mic constraints
+  assert.deepEqual(getMicAudioConstraints(), {
+    channelCount: 1,
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+  });
+  assert.deepEqual(getMicAudioConstraints('mic-usb-1'), {
+    channelCount: 1,
+    echoCancellation: true,
+    noiseSuppression: true,
+    autoGainControl: true,
+    deviceId: { ideal: 'mic-usb-1' },
   });
 });
 
@@ -89,8 +107,8 @@ test('parseMeteredTurnServers & resolveVoiceIceServers append Metered TURN/TURNS
     { VITE_METERED_API_URL: 'https://demo.metered.live/api/v1/turn/credentials?apiKey=test' },
     okFetch,
   );
-  // 3 default STUN + 3 Metered TURN/TURNS entries
-  assert.equal(resolved.length, 6);
+  // 4 default STUN + 3 Metered TURN/TURNS entries
+  assert.equal(resolved.length, 7);
   assert.ok(
     resolved.some(
       (s) => s.urls === 'turns:global.relay.metered.ca:443?transport=tcp' && s.username === 'u1',
@@ -105,7 +123,7 @@ test('parseMeteredTurnServers & resolveVoiceIceServers append Metered TURN/TURNS
     { VITE_METERED_API_URL: 'https://demo.metered.live/api/v1/turn/credentials?apiKey=test' },
     failingFetch,
   );
-  assert.equal(fallback.length, 3);
+  assert.equal(fallback.length, 4);
 
   // Timeout aborts cleanly and returns []
   const slowFetch = (async (_url: string, init?: RequestInit) => {
@@ -272,25 +290,32 @@ test('extractInboundAudioStats sums inbound-rtp audio stats and detects TURN rel
   assert.equal(relayStats.bytesReceived, 8192);
 });
 
-test('IceRestartLimiter enforces max 1 restart per 6s up to 4 attempts and resets on reconnect', () => {
+test('IceRestartLimiter enforces exponential backoff (2s, 4s, 8s) up to 4 attempts and resets on reconnect', () => {
   assert.equal(ICE_RESTART_COOLDOWN_MS, 6000);
+  assert.deepEqual(ICE_RESTART_BACKOFF_MS, [2000, 4000, 8000, 8000]);
   assert.equal(ICE_RESTART_MAX_ATTEMPTS, 4);
 
   const limiter = new IceRestartLimiter();
   assert.equal(limiter.canAttempt(10_000), true);
   assert.equal(limiter.recordAttempt(10_000), 1);
 
-  // Blocked within 6000ms cooldown
-  assert.equal(limiter.canAttempt(12_000), false);
-  assert.equal(limiter.msUntilNextAllowed(12_000), 4000);
+  // Blocked within 2000ms first backoff
+  assert.equal(limiter.canAttempt(11_000), false);
+  assert.equal(limiter.msUntilNextAllowed(11_000), 1000);
 
-  // Allowed once 6000ms elapses
+  // Allowed once 2000ms elapses -> 2nd attempt starts 4000ms backoff
+  assert.equal(limiter.canAttempt(12_000), true);
+  assert.equal(limiter.recordAttempt(12_000), 2);
+  assert.equal(limiter.msUntilNextAllowed(14_000), 2000);
   assert.equal(limiter.canAttempt(16_000), true);
-  assert.equal(limiter.recordAttempt(16_000), 2);
-  assert.equal(limiter.recordAttempt(22_000), 3);
-  assert.equal(limiter.recordAttempt(28_000), 4);
 
-  // Exhausted after 4 attempts even after cooldown
+  // 3rd attempt starts 8000ms backoff
+  assert.equal(limiter.recordAttempt(16_000), 3);
+  assert.equal(limiter.msUntilNextAllowed(20_000), 4000);
+  assert.equal(limiter.canAttempt(24_000), true);
+
+  // 4th attempt exhausts limiter
+  assert.equal(limiter.recordAttempt(24_000), 4);
   assert.equal(limiter.isExhausted(), true);
   assert.equal(limiter.canAttempt(100_000), false);
 
@@ -300,8 +325,8 @@ test('IceRestartLimiter enforces max 1 restart per 6s up to 4 attempts and reset
   assert.equal(limiter.canAttempt(100_000), true);
 });
 
-test('deriveVoiceConnectionStatus classifies direct live, 4G relay, 2500ms disconnect grace, reconnecting, and blocked-failed accurately', () => {
-  assert.equal(DISCONNECT_GRACE_MS, 2500);
+test('deriveVoiceConnectionStatus classifies direct live, 4G relay, 3000ms disconnect grace, reconnecting, and blocked-failed accurately', () => {
+  assert.equal(DISCONNECT_GRACE_MS, 3000);
 
   // 1. Not in Duo room -> idle
   assert.equal(
