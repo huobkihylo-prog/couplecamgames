@@ -52,6 +52,7 @@ export interface TranslationDictionary {
   lobbySubtitlePrefix: string;
   lobbySubtitleStrong: string;
   lobbySubtitleSuffix: string;
+  homeTagline: string;
   soloCta: string;
   yourNameLabel: string;
   yourNamePlaceholder: string;
@@ -497,6 +498,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     lobbySubtitlePrefix: 'Crée un salon privé pour jouer à ',
     lobbySubtitleStrong: 'Parcheesi et Monopoly Classique',
     lobbySubtitleSuffix: ' jusqu’à 4 joueurs avec audio cristallin, chat et dés 3D.',
+    homeTagline: 'Salons privés · 2 à 4 joueurs',
     soloCta: 'Jouer avec l’IA',
     yourNameLabel: 'Ton prénom',
     yourNamePlaceholder: 'Ex : Alex, Léa, Sam…',
@@ -927,6 +929,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     lobbySubtitlePrefix: 'Create a private room to play ',
     lobbySubtitleStrong: 'Parcheesi & Classic Monopoly',
     lobbySubtitleSuffix: ' with up to 4 players, crisp voice audio, chat, and 3D dice.',
+    homeTagline: 'Private rooms · 2–4 players',
     soloCta: 'Play with AI',
     yourNameLabel: 'Your name',
     yourNamePlaceholder: 'e.g. Alex, Mia, Sam…',
@@ -1357,6 +1360,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     lobbySubtitlePrefix: 'أنشئ غرفة خاصة والعب ',
     lobbySubtitleStrong: 'بارشيسي ومونوبولي الكلاسيكي',
     lobbySubtitleSuffix: ' حتى 4 لاعبين مع صوت واضح ودردشة فورية ونرد ثلاثي الأبعاد.',
+    homeTagline: 'غرف خاصة · 2 إلى 4 لاعبين',
     soloCta: 'اللعب ضد الذكاء الاصطناعي',
     yourNameLabel: 'اسمك',
     yourNamePlaceholder: 'مثال: سامي، سارة، آدم…',

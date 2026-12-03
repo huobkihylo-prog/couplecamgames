@@ -1708,6 +1708,297 @@
   will-change: transform, opacity;
 }
 
+/* --- Riad Royal Home Surfaces & 60fps GPU-Composited 3D Orbital Logo / Pieces --- */
+.riad-home-card {
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid rgba(20, 61, 59, 0.1);
+  border-bottom-width: 3px;
+  border-bottom-color: rgba(20, 61, 59, 0.14);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    0 24px 54px -22px rgba(20, 61, 59, 0.18),
+    0 6px 18px -8px rgba(180, 123, 20, 0.1);
+}
+
+.riad-btn-coral {
+  color: #ffffff;
+  background: linear-gradient(180deg, #ff7363 0%, #ff5e4d 54%, #e84938 100%);
+  border-bottom: 3.5px solid #be3425;
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.34),
+    0 12px 24px -8px rgba(255, 94, 77, 0.45);
+  transition: transform 150ms var(--ease-fluid), filter 150ms ease, box-shadow 150ms ease;
+}
+.riad-btn-coral:hover:not(:disabled) {
+  filter: brightness(1.03);
+  transform: translateY(-1px);
+  box-shadow:
+    inset 0 1.5px 0 rgba(255, 255, 255, 0.38),
+    0 14px 28px -8px rgba(255, 94, 77, 0.52);
+}
+.riad-btn-coral:active:not(:disabled) {
+  transform: translateY(2px) scale(0.985);
+}
+
+.riad-btn-emerald {
+  color: #ffffff;
+  background: linear-gradient(180deg, #1d5754 0%, #143d3b 58%, #0e2d2b 100%);
+  border-bottom: 3.5px solid #081e1d;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 10px 22px -8px rgba(20, 61, 59, 0.42);
+  transition: transform 150ms var(--ease-fluid), filter 150ms ease;
+}
+.riad-btn-emerald:hover:not(:disabled) {
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+.riad-btn-emerald:active:not(:disabled) {
+  transform: translateY(2px) scale(0.985);
+}
+
+/* 3D Orbital TITRITGames Crest */
+.titrit-orbital-stage {
+  perspective: 700px;
+  -webkit-perspective: 700px;
+}
+
+@keyframes titritStarSway3D {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) rotate3d(0.45, 1, 0.1, -9deg);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) rotate3d(0.45, 1, 0.1, 10deg);
+  }
+}
+
+.titrit-star-sway {
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  animation: titritStarSway3D 5.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes titritHaloOrbit {
+  0% {
+    transform: rotateX(66deg) rotateY(-18deg) rotateZ(0deg);
+  }
+  100% {
+    transform: rotateX(66deg) rotateY(-18deg) rotateZ(360deg);
+  }
+}
+
+.titrit-halo-orbit {
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  animation: titritHaloOrbit 14s linear infinite;
+  will-change: transform;
+}
+
+@keyframes titritSparkPulse {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.85;
+  }
+  50% {
+    transform: scale(1.16);
+    opacity: 1;
+  }
+}
+
+.titrit-spark-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: titritSparkPulse 2.8s ease-in-out infinite;
+  will-change: transform, opacity;
+}
+
+@keyframes titritWordmarkSheen {
+  0%,
+  62% {
+    transform: translate3d(-160%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  72% {
+    opacity: 0.8;
+  }
+  88% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+  100% {
+    transform: translate3d(260%, 0, 0) skewX(-22deg);
+    opacity: 0;
+  }
+}
+
+.titrit-wordmark-sheen {
+  animation: titritWordmarkSheen 5.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+  will-change: transform, opacity;
+}
+
+/* 60fps Floating, Tilting & Rolling 3D Game Pieces (HomeBackdrop3D) */
+.riad-piece-perspective {
+  perspective: 800px;
+  -webkit-perspective: 800px;
+}
+
+@keyframes riadCartaFloatA {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) rotateZ(-14deg) rotateX(8deg) rotateY(-14deg);
+  }
+  50% {
+    transform: translate3d(5px, -13px, 0) rotateZ(-9deg) rotateX(-6deg) rotateY(14deg);
+  }
+}
+
+.riad-carta-float-a {
+  transform-style: preserve-3d;
+  animation: riadCartaFloatA 7.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes riadCartaFloatB {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) rotateZ(11deg) rotateX(-7deg) rotateY(13deg);
+  }
+  50% {
+    transform: translate3d(-6px, -11px, 0) rotateZ(15deg) rotateX(8deg) rotateY(-15deg);
+  }
+}
+
+.riad-carta-float-b {
+  transform-style: preserve-3d;
+  animation: riadCartaFloatB 8.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes riadDieRollGold {
+  0% {
+    transform: translate3d(0, 0px, 0) rotateX(18deg) rotateY(22deg) rotateZ(0deg);
+  }
+  25% {
+    transform: translate3d(4px, -10px, 0) rotateX(108deg) rotateY(112deg) rotateZ(45deg);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) rotateX(198deg) rotateY(202deg) rotateZ(90deg);
+  }
+  75% {
+    transform: translate3d(-4px, -12px, 0) rotateX(288deg) rotateY(292deg) rotateZ(135deg);
+  }
+  100% {
+    transform: translate3d(0, 0px, 0) rotateX(378deg) rotateY(382deg) rotateZ(180deg);
+  }
+}
+
+.riad-die-roll-gold {
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  animation: riadDieRollGold 13s linear infinite;
+  will-change: transform;
+}
+
+@keyframes riadDieRollEmerald {
+  0% {
+    transform: translate3d(0, 0px, 0) rotateX(-22deg) rotateY(35deg) rotateZ(10deg);
+  }
+  50% {
+    transform: translate3d(-5px, -12px, 0) rotateX(158deg) rotateY(215deg) rotateZ(-80deg);
+  }
+  100% {
+    transform: translate3d(0, 0px, 0) rotateX(338deg) rotateY(395deg) rotateZ(-170deg);
+  }
+}
+
+.riad-die-roll-emerald {
+  transform-style: preserve-3d;
+  -webkit-transform-style: preserve-3d;
+  animation: riadDieRollEmerald 15.5s linear infinite;
+  will-change: transform;
+}
+
+@keyframes riadEightBallDrift {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) rotate(-7deg);
+  }
+  50% {
+    transform: translate3d(-7px, -14px, 0) rotate(9deg);
+  }
+}
+
+.riad-eightball-drift {
+  animation: riadEightBallDrift 7.8s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes riadVipChipTilt {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) rotateX(18deg) rotateY(-16deg) rotateZ(-8deg);
+  }
+  50% {
+    transform: translate3d(6px, -11px, 0) rotateX(-12deg) rotateY(20deg) rotateZ(10deg);
+  }
+}
+
+.riad-vipchip-tilt {
+  transform-style: preserve-3d;
+  animation: riadVipChipTilt 6.9s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes riadPawnFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) rotate(-5deg);
+  }
+  50% {
+    transform: translate3d(5px, -13px, 0) rotate(6deg);
+  }
+}
+
+.riad-pawn-float {
+  animation: riadPawnFloat 6.6s ease-in-out infinite;
+  will-change: transform;
+}
+
+@keyframes riadBotanicalSwayA {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-1.6deg);
+  }
+  50% {
+    transform: translate3d(3px, -5px, 0) rotate(1.8deg);
+  }
+}
+
+@keyframes riadBotanicalSwayB {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(1.6deg);
+  }
+  50% {
+    transform: translate3d(-3px, -4px, 0) rotate(-1.8deg);
+  }
+}
+
+.riad-botanical-sway-a {
+  animation: riadBotanicalSwayA 9.2s ease-in-out infinite;
+  will-change: transform;
+}
+
+.riad-botanical-sway-b {
+  animation: riadBotanicalSwayB 10.4s ease-in-out infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
