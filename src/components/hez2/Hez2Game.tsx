@@ -40,6 +40,7 @@ import {
 } from '../../game/hez2Rules';
 import { hez2Audio } from '../../utils/hez2Audio';
 import { AudioSettingsPopover } from '../AudioSettingsPopover';
+import { AdsterraIframeBanner } from '../AdBanner';
 import { useI18n } from '../../i18n/LanguageContext';
 import {
   formatHez2ActionToast,
@@ -1384,7 +1385,7 @@ export function Hez2Game({
               initial={{ scale: 0.9, y: 18 }}
               animate={{ scale: 1, y: 0 }}
               transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-              className="w-full max-w-md rounded-3xl bg-[#FAF7F2] border-2 border-[#EAE4DC] shadow-[0_26px_68px_rgba(31,36,45,0.32)] p-5 sm:p-6 space-y-4 text-center"
+              className="w-full max-w-md max-h-[85dvh] overflow-y-auto rounded-3xl bg-[#FAF7F2] border-2 border-[#EAE4DC] shadow-[0_26px_68px_rgba(31,36,45,0.32)] p-5 sm:p-6 space-y-4 text-center"
             >
               <div className="space-y-1">
                 <div className="w-14 h-14 mx-auto rounded-2xl bg-[#FEF6DC] border-2 border-[#F3D677] flex items-center justify-center shadow-sm">
@@ -1463,6 +1464,10 @@ export function Hez2Game({
                 >
                   {t.backToRoomMenu}
                 </button>
+              </div>
+
+              <div className="pt-1 flex justify-center">
+                <AdsterraIframeBanner variant="300x250" testId="hez2-victory-ad" />
               </div>
             </motion.div>
           </motion.div>

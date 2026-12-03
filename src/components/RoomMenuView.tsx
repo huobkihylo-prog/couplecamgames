@@ -47,6 +47,7 @@ import { MirageRulesModal } from './mirage/MirageRulesModal';
 import { PoolLobbyCardSvg, PoolRulesModal } from './pool/PoolArtwork';
 import { Hez2LobbyCardSvg } from './hez2/CartaCard';
 import { Hez2RulesModal } from './hez2/Hez2RulesModal';
+import { LobbyResponsiveAdSlot } from './AdBanner';
 import type { PoolLaunchOptions, PoolTableSkin } from '../game/poolTypes';
 import { DiceSkinSelector } from './StyledDie';
 import { ThrowablePopover } from './ThrowableArtwork';
@@ -1357,6 +1358,9 @@ export function RoomMenuView({
             />
           </div>
         </div>
+
+        {/* Clean Non-Intrusive Lobby Footer Banner (Max 1 Visible Unit: 728x90 Desktop / 320x50 Mobile) */}
+        <LobbyResponsiveAdSlot />
       </div>
 
       {/* Opponent Throwable Popover */}

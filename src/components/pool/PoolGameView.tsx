@@ -21,6 +21,7 @@ import {
   type VoiceConnectionStatus,
 } from '../../types/duoplay';
 import { AudioSettingsPopover } from '../AudioSettingsPopover';
+import { AdsterraIframeBanner } from '../AdBanner';
 import {
   POOL_FIXED_DT,
   POOL_MAX_FRAME_DT,
@@ -2468,7 +2469,7 @@ export function PoolGameView({
           data-testid="pool-victory-card"
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F242D]/40 p-4"
         >
-          <div className="w-full max-w-sm rounded-3xl bg-[#FFFDF9] border-2 border-[#E8B931]/60 shadow-[0_24px_60px_rgba(31,36,45,0.28)] p-6 text-center space-y-4">
+          <div className="w-full max-w-sm max-h-[85dvh] overflow-y-auto rounded-3xl bg-[#FFFDF9] border-2 border-[#E8B931]/60 shadow-[0_24px_60px_rgba(31,36,45,0.28)] p-5 sm:p-6 text-center space-y-4">
             <div className="mx-auto w-16 h-16 rounded-3xl bg-gradient-to-br from-[#FFF3C4] via-[#E8B931] to-[#D4971A] border-2 border-white shadow-[0_10px_24px_rgba(232,185,49,0.42)] flex items-center justify-center text-white">
               <Trophy className="w-8 h-8" />
             </div>
@@ -2570,6 +2571,10 @@ export function PoolGameView({
                   <span>{t.backToRoomMenu}</span>
                 </button>
               )}
+            </div>
+
+            <div className="pt-1 flex justify-center">
+              <AdsterraIframeBanner variant="300x250" testId="pool-victory-ad" />
             </div>
           </div>
         </div>

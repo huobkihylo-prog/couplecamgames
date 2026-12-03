@@ -48,6 +48,7 @@ import {
 } from './MirageChibiArtwork';
 import { MirageIsometricBoard, type MirageDockMode } from './MirageIsometricBoard';
 import { GameFullscreenButton } from '../GameFullscreenIcon';
+import { AdsterraIframeBanner } from '../AdBanner';
 import { LocalSpeakingBars } from '../VoiceStatusBadge';
 
 interface MirageGameViewProps {
@@ -1017,7 +1018,7 @@ export function MirageGameView({
           data-testid="mirage-victory-modal"
           className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-[#1F242D]/45 backdrop-blur-xs"
         >
-          <div className="w-full max-w-sm rounded-3xl bg-[#FFFDF9] border border-[#EAE4DC] border-b-[5px] border-b-[#DDD2C2] shadow-[0_24px_60px_rgba(31,36,45,0.24)] p-6 text-center space-y-4">
+          <div className="w-full max-w-sm max-h-[85dvh] overflow-y-auto rounded-3xl bg-[#FFFDF9] border border-[#EAE4DC] border-b-[5px] border-b-[#DDD2C2] shadow-[0_24px_60px_rgba(31,36,45,0.24)] p-5 sm:p-6 text-center space-y-4">
             <div className="mx-auto w-24 h-24 rounded-3xl bg-gradient-to-b from-[#FFF9DF] to-[#FEF1BF] border-2 border-[#F4D986] flex flex-col items-center justify-center shadow-sm relative">
               <MirageCrownSvg className="w-9 h-8 -mb-2 z-10" />
               <MirageChibiFigurineSvg seat={winnerPlayer.seat} isActive className="w-14 h-16" />
@@ -1071,6 +1072,10 @@ export function MirageGameView({
               >
                 {t.backToRoomMenu}
               </button>
+            </div>
+
+            <div className="pt-1 flex justify-center">
+              <AdsterraIframeBanner variant="300x250" testId="mirage-victory-ad" />
             </div>
           </div>
         </div>

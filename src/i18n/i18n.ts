@@ -461,6 +461,7 @@ export interface TranslationDictionary {
   errorBoundaryTitle: string;
   errorBoundarySub: string;
   reconnectingTitle: string;
+  adSponsored: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
@@ -906,6 +907,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     errorBoundaryTitle: 'Oups, une erreur est survenue',
     errorBoundarySub: 'Ton salon, ton micro et le chat restent connectés.',
     reconnectingTitle: 'Reconnexion au salon en cours…',
+    adSponsored: 'Publicité',
   },
   en: {
     langName: 'English',
@@ -1349,6 +1351,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     errorBoundaryTitle: 'Oops, something went wrong',
     errorBoundarySub: 'Your room, voice call, and chat remain connected.',
     reconnectingTitle: 'Reconnecting to your room…',
+    adSponsored: 'Sponsored',
   },
   ar: {
     langName: 'العربية',
@@ -1792,6 +1795,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     errorBoundaryTitle: 'عذراً، حدث خطأ غير متوقع',
     errorBoundarySub: 'تبقى غرفتك والمكالمة الصوتية والدردشة متصلة.',
     reconnectingTitle: 'جارٍ إعادة الاتصال بالغرفة…',
+    adSponsored: 'إعلان',
   },
 };
 

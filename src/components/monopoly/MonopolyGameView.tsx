@@ -47,6 +47,7 @@ import type {
 import { getDefaultAiName, getDefaultPlayerName } from '../../i18n/i18n';
 import { useI18n } from '../../i18n/LanguageContext';
 import { soundFx } from '../../utils/soundFx';
+import { AdsterraIframeBanner } from '../AdBanner';
 import { formatMonopolyCash } from './monopolyArtMeta';
 import {
   BanknoteBadge,
@@ -1217,7 +1218,7 @@ export function MonopolyGameView({
           data-testid="monopoly-victory-modal"
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#1F242D]/50 p-4"
         >
-          <div className="tactile-card w-full max-w-sm rounded-3xl bg-[#FFFDF9] p-6 text-center space-y-4">
+          <div className="tactile-card w-full max-w-sm max-h-[85dvh] overflow-y-auto rounded-3xl bg-[#FFFDF9] p-5 sm:p-6 text-center space-y-4">
             <div className="w-16 h-16 mx-auto rounded-3xl bg-[#FEF6DC] border border-[#F3E3BE] flex items-center justify-center text-[#D97706] shadow-xs">
               <Trophy className="w-8 h-8" />
             </div>
@@ -1284,6 +1285,10 @@ export function MonopolyGameView({
                 <span>{t.roomMenuGuestWaitingBadge}</span>
               </p>
             )}
+
+            <div className="pt-1 flex justify-center">
+              <AdsterraIframeBanner variant="300x250" testId="monopoly-victory-ad" />
+            </div>
           </div>
         </div>
       )}

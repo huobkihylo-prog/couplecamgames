@@ -35,6 +35,7 @@ import { ParchisiRulesModal } from './ParchisiRulesModal';
 import { ThrowablePopover } from './ThrowableArtwork';
 import { GameFullscreenButton } from './GameFullscreenIcon';
 import { LocalSpeakingBars } from './VoiceStatusBadge';
+import { AdsterraIframeBanner } from './AdBanner';
 
 interface ParchisiDuoGameViewProps {
   localName: string;
@@ -1118,7 +1119,7 @@ export function ParchisiDuoGameView({
             <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-[#1F242D]/40 backdrop-blur-xs">
               <div
                 data-testid="parchisi-victory-modal"
-                className="tactile-card w-full max-w-[336px] rounded-3xl bg-white p-5 text-center space-y-4"
+                className="tactile-card w-full max-w-[360px] max-h-[85dvh] overflow-y-auto rounded-3xl bg-white p-5 text-center space-y-4"
               >
                 <div className="flex flex-col items-center gap-1.5">
                   <span
@@ -1179,6 +1180,10 @@ export function ParchisiDuoGameView({
                     {t.roomMenuGuestWaitingBadge}
                   </p>
                 )}
+
+                <div className="pt-1 flex justify-center">
+                  <AdsterraIframeBanner variant="300x250" testId="parchisi-victory-ad" />
+                </div>
               </div>
             </div>
           )}
