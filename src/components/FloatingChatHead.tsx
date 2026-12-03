@@ -44,6 +44,8 @@ interface FloatingChatHeadProps {
   reactionSfxMuted: boolean;
   onToggleReactionSfxMuted: () => void;
   quickBluffChips?: readonly string[];
+  /** Extra bottom clearance in px on mobile viewports (< 1024px), e.g., above fixed Lobby bottom dock */
+  mobileBottomSafeMargin?: number;
 }
 
 interface PreviewBubble {
@@ -52,16 +54,22 @@ interface PreviewBubble {
   text: string;
 }
 
-function getViewportBounds(): ChatHeadBounds {
+function getViewportBounds(mobileBottomSafeMargin?: number): ChatHeadBounds {
   if (typeof window === 'undefined') {
     return { viewportWidth: 1024, viewportHeight: 768 };
   }
   const vv = window.visualViewport;
+  const vw = vv ? Math.round(vv.width) : window.innerWidth;
+  const bottomSafeMargin =
+    typeof mobileBottomSafeMargin === 'number' && vw < 1024
+      ? mobileBottomSafeMargin
+      : undefined;
   return {
-    viewportWidth: vv ? Math.round(vv.width) : window.innerWidth,
+    viewportWidth: vw,
     viewportHeight: window.innerHeight,
     visualViewportHeight: vv ? Math.round(vv.height) : window.innerHeight,
     visualViewportOffsetTop: vv ? Math.round(vv.offsetTop) : 0,
+    bottomSafeMargin,
   };
 }
 
@@ -90,11 +98,14 @@ export function FloatingChatHead({
   reactionSfxMuted,
   onToggleReactionSfxMuted,
   quickBluffChips,
+  mobileBottomSafeMargin,
 }: FloatingChatHeadProps) {
   const { t } = useI18n();
-  const [bounds, setBounds] = useState<ChatHeadBounds>(() => getViewportBounds());
+  const [bounds, setBounds] = useState<ChatHeadBounds>(() =>
+    getViewportBounds(mobileBottomSafeMargin),
+  );
   const [snappedPos, setSnappedPos] = useState<ChatHeadPosition>(() =>
-    loadPersistedChatHeadPosition(getViewportBounds()),
+    loadPersistedChatHeadPosition(getViewportBounds(mobileBottomSafeMargin)),
   );
   const [dragCoord, setDragCoord] = useState<{ x: number; y: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -118,7 +129,7 @@ export function FloatingChatHead({
   // Track window resize, orientation change, and mobile visualViewport (virtual keyboard)
   useEffect(() => {
     const handleLayoutResize = () => {
-      const nextBounds = getViewportBounds();
+      const nextBounds = getViewportBounds(mobileBottomSafeMargin);
       setBounds(nextBounds);
       setSnappedPos((prev) => ({
         edge: prev.edge,
@@ -126,9 +137,10 @@ export function FloatingChatHead({
       }));
     };
     const handleVisualViewportChange = () => {
-      setBounds(getViewportBounds());
+      setBounds(getViewportBounds(mobileBottomSafeMargin));
     };
 
+    handleLayoutResize();
     window.addEventListener('resize', handleLayoutResize);
     window.addEventListener('orientationchange', handleLayoutResize);
     const vv = window.visualViewport;
@@ -141,7 +153,7 @@ export function FloatingChatHead({
       vv?.removeEventListener('resize', handleVisualViewportChange);
       vv?.removeEventListener('scroll', handleVisualViewportChange);
     };
-  }, []);
+  }, [mobileBottomSafeMargin]);
 
   // Show direction-aware cream-glass preview pill for 2.8s when a new remote message arrives while closed
   useEffect(() => {

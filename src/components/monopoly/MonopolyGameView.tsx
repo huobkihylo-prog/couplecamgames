@@ -65,6 +65,7 @@ import { MonopolyTradeModal } from './MonopolyTradeModal';
 import { ThrowablePopover } from '../ThrowableArtwork';
 import { GameFullscreenButton } from '../GameFullscreenIcon';
 import { LocalSpeakingBars } from '../VoiceStatusBadge';
+import { PreMatchSetupOverlay } from '../PreMatchSetupOverlay';
 
 interface MonopolyGameViewProps {
   localName: string;
@@ -73,6 +74,7 @@ interface MonopolyGameViewProps {
   localSeat: RoomSeatIndex;
   roomPlayers: RoomPlayerSlot[];
   localDiceSkin: DiceSkin;
+  onSelectDiceSkin?: (skin: DiceSkin) => void;
   localSpeaking: boolean;
   remoteSpeakingBySeat: Record<number, boolean>;
   roomMonopolyState: MonopolyState | null;
@@ -134,6 +136,7 @@ export function MonopolyGameView({
   localSeat,
   roomPlayers,
   localDiceSkin,
+  onSelectDiceSkin,
   localSpeaking,
   remoteSpeakingBySeat,
   roomMonopolyState,
@@ -246,6 +249,7 @@ export function MonopolyGameView({
   const [propertiesOpen, setPropertiesOpen] = useState(false);
   const [internalTradeOpen, setInternalTradeOpen] = useState(false);
   const [inspectedSpace, setInspectedSpace] = useState<number | null>(null);
+  const [confirmedMatchId, setConfirmedMatchId] = useState<string>('');
 
   const rulesOpen = controlledRulesOpen ?? internalRulesOpen;
   const closeRules = useCallback(() => {
@@ -531,9 +535,17 @@ export function MonopolyGameView({
   }, [isHost, isAIMode, dispatchAction, registerPeerHandler]);
 
   const isBusy = isRolling || isAnimatingMove || isPostLandingPause;
+  const showPreMatchSetup = Boolean(
+    state.matchId &&
+      confirmedMatchId !== state.matchId &&
+      state.phase === 'WAIT_ROLL' &&
+      state.diceRollSeq === 0 &&
+      state.turnCount <= 1,
+  );
 
   // Multi-AI loop in Solo AI mode: drives ALL non-host active seats (guest, p2, p3)
   useEffect(() => {
+    if (showPreMatchSetup) return;
     if (!isAIMode) return;
     if (state.phase === 'GAME_OVER') return;
     if (isBusy || activeCardModal) return;
@@ -564,7 +576,7 @@ export function MonopolyGameView({
     }, delayMs);
 
     return () => window.clearTimeout(timer);
-  }, [isAIMode, state, playerOrder, isBusy, activeCardModal, dispatchAction]);
+  }, [showPreMatchSetup, isAIMode, state, playerOrder, isBusy, activeCardModal, dispatchAction]);
 
   const handlePlayAgain = useCallback(() => {
     if (!isHost) return;
@@ -1292,6 +1304,16 @@ export function MonopolyGameView({
           </div>
         </div>
       )}
+
+      {/* Pre-Match 3D Dice Skin Setup Overlay */}
+      <PreMatchSetupOverlay
+        open={showPreMatchSetup}
+        mode="dice"
+        selectedDiceSkin={localDiceSkin}
+        onSelectDiceSkin={(skin) => onSelectDiceSkin?.(skin)}
+        isHostOrAi={isHostOrAi}
+        onConfirm={() => setConfirmedMatchId(state.matchId)}
+      />
     </main>
   );
 }

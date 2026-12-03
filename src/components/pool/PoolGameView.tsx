@@ -66,6 +66,7 @@ import type {
   PoolLaunchOptions,
   PoolShotEvent,
   PoolState,
+  PoolTableSkin,
 } from '../../game/poolTypes';
 import {
   computePoolStereoPan,
@@ -98,6 +99,8 @@ import { PoolPowerGauge } from './PoolPowerGauge';
 import { usePoolFullscreen } from './usePoolFullscreen';
 import type { ActiveMatchStake } from '../../game/coinsEngine';
 import { LivePotBadge } from '../CasinoBettingUI';
+import { PreMatchSetupOverlay } from '../PreMatchSetupOverlay';
+import { loadGearPrefs } from '../../utils/gearPrefs';
 
 interface PoolGameViewProps {
   connectionMode: ConnectionMode;
@@ -243,6 +246,10 @@ export function PoolGameView({
 
   const [rulesOpen, setRulesOpen] = useState(false);
   const [spinOpen, setSpinOpen] = useState(false);
+  const [selectedCueSkin, setSelectedCueSkin] = useState<PoolTableSkin>(
+    () => roomPoolState?.tableSkin ?? loadGearPrefs().poolCueSkin,
+  );
+  const [confirmedMatchId, setConfirmedMatchId] = useState<string>('');
   const [spinX, setSpinX] = useState(0);
   const [spinY, setSpinY] = useState(0);
   const [powerDisplay, setPowerDisplay] = useState(0);
@@ -408,6 +415,15 @@ export function PoolGameView({
   );
   const localMustCallPocket = activeShooterNeedsCallPocket && isMyTurn;
 
+  const showPreMatchSetup = Boolean(
+    roomPoolState &&
+      roomPoolState.isBreakShot &&
+      roomPoolState.shotCount === 0 &&
+      roomPoolState.phase !== 'SHOOTING' &&
+      roomPoolState.phase !== 'GAME_OVER' &&
+      confirmedMatchId !== roomPoolState.matchId,
+  );
+
   // Keep non-physics visual flags synced to `renderStateRef`
   useEffect(() => {
     const rs = renderStateRef.current;
@@ -416,7 +432,7 @@ export function PoolGameView({
     if (!roomPoolState) return;
     const canPreBreakPlace = roomPoolState.isBreakShot && roomPoolState.shotCount === 0;
     rs.guideEnabled = roomPoolState.guideEnabled;
-    rs.tableSkin = roomPoolState.tableSkin;
+    rs.tableSkin = showPreMatchSetup ? selectedCueSkin : roomPoolState.tableSkin;
     rs.ballInHand = (roomPoolState.ballInHand || canPreBreakPlace) && !isSimulatingRef.current;
     rs.ballInHandBehindHeadString =
       roomPoolState.ballInHandBehindHeadString || canPreBreakPlace;
@@ -424,7 +440,7 @@ export function PoolGameView({
     if (roomPoolState.calledPocketId !== undefined) {
       rs.calledPocketId = roomPoolState.calledPocketId;
     }
-    rs.canInteract = isMyTurn;
+    rs.canInteract = isMyTurn && !showPreMatchSetup;
     rs.showCue =
       roomPoolState.phase !== 'GAME_OVER' &&
       (!isSimulatingRef.current || strikeAnimRef.current.active);
@@ -434,7 +450,15 @@ export function PoolGameView({
       rs.cueAnchorX = null;
       rs.cueAnchorY = null;
     }
-  }, [isPortrait, isPoolFullscreen, roomPoolState, isMyTurn, activeShooterNeedsCallPocket]);
+  }, [
+    isPortrait,
+    isPoolFullscreen,
+    roomPoolState,
+    isMyTurn,
+    activeShooterNeedsCallPocket,
+    showPreMatchSetup,
+    selectedCueSkin,
+  ]);
 
   // Execute a deterministic shot locally (called by Shooter, Host, Guest, Spectator, or Solo AI)
   const triggerLocalShot = useCallback((shot: PoolShotEvent) => {
@@ -773,7 +797,7 @@ export function PoolGameView({
 
   // 30-Second Shot Clock ticker (automatically pauses while balls move/drop or during GAME_OVER)
   useEffect(() => {
-    if (!roomPoolState || !roomPoolState.shotClockEnabled) {
+    if (showPreMatchSetup || !roomPoolState || !roomPoolState.shotClockEnabled) {
       setClockRemainingSec(POOL_DEFAULT_SHOT_CLOCK_SEC);
       return;
     }
@@ -816,7 +840,7 @@ export function PoolGameView({
     updateClock();
     const intervalId = window.setInterval(updateClock, 100);
     return () => window.clearInterval(intervalId);
-  }, [roomPoolState, canAuthoritate, localSeat, onCommitPoolState, onSendPeerMessage]);
+  }, [showPreMatchSetup, roomPoolState, canAuthoritate, localSeat, onCommitPoolState, onSendPeerMessage]);
 
   // Dedicated Fixed-Timestep 120Hz Physics Loop + Sub-Frame Interpolation (zero-GC hot path)
   useEffect(() => {
@@ -1026,6 +1050,7 @@ export function PoolGameView({
 
   // Smooth Solo AI Bot Turn: ~1.0s smooth cue rotation + ~0.38s power pullback + shot release
   useEffect(() => {
+    if (showPreMatchSetup) return;
     if (!isSolo || !roomPoolState) return;
     if (!isAiTurn) return;
     if (roomPoolState.phase === 'GAME_OVER' || roomPoolState.phase === 'SHOOTING') return;
@@ -1111,7 +1136,7 @@ export function PoolGameView({
       window.clearTimeout(startDelay);
       cancelAnimationFrame(rafId);
     };
-  }, [isSolo, roomPoolState, isAiTurn, onCommitPoolState, triggerLocalShot]);
+  }, [showPreMatchSetup, isSolo, roomPoolState, isAiTurn, onCommitPoolState, triggerLocalShot]);
 
   // Throttled aim broadcast (~150ms) so opponent & spectators see cue rotation smoothly
   const broadcastAimThrottled = useCallback(
@@ -1473,7 +1498,8 @@ export function PoolGameView({
     );
   }
 
-  const theme = POOL_SKIN_THEMES[roomPoolState.tableSkin];
+  const effectiveTableSkin = showPreMatchSetup ? selectedCueSkin : roomPoolState.tableSkin;
+  const theme = POOL_SKIN_THEMES[effectiveTableSkin];
   const p1Active = roomPoolState.turnSeat === seat0 && roomPoolState.phase !== 'GAME_OVER';
   const p2Active = roomPoolState.turnSeat === seat1 && roomPoolState.phase !== 'GAME_OVER';
   const p1Speaking =
@@ -2596,6 +2622,37 @@ export function PoolGameView({
 
       {/* ==================== 3-STEP RULES MODAL ==================== */}
       <PoolRulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
+
+      {/* ==================== PRE-MATCH CUE SKIN SETUP OVERLAY ==================== */}
+      <PreMatchSetupOverlay
+        open={showPreMatchSetup}
+        mode="cue"
+        selectedCueSkin={selectedCueSkin}
+        onSelectCueSkin={(skin) => {
+          setSelectedCueSkin(skin);
+          renderStateRef.current.tableSkin = skin;
+          if (canAuthoritate && roomPoolState) {
+            void onCommitPoolState({
+              ...roomPoolState,
+              tableSkin: skin,
+              stateVersion: roomPoolState.stateVersion + 1,
+              updatedAt: Date.now(),
+            });
+          }
+        }}
+        isHostOrAi={canAuthoritate}
+        onConfirm={() => {
+          if (canAuthoritate && roomPoolState && roomPoolState.tableSkin !== selectedCueSkin) {
+            void onCommitPoolState({
+              ...roomPoolState,
+              tableSkin: selectedCueSkin,
+              stateVersion: roomPoolState.stateVersion + 1,
+              updatedAt: Date.now(),
+            });
+          }
+          setConfirmedMatchId(roomPoolState.matchId);
+        }}
+      />
     </div>
   );
 }

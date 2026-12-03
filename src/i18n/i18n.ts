@@ -462,6 +462,51 @@ export interface TranslationDictionary {
   errorBoundarySub: string;
   reconnectingTitle: string;
   adSponsored: string;
+  // Reorganized Room Lobby, Pre-Match Setup & Fluid Scoreboard
+  chooseYourDice: string;
+  chooseYourCue: string;
+  startMatchBtn: string;
+  readyBtn: string;
+  playBreakBtn: string;
+  overallTab: string;
+  winRateLabel: string;
+  waitingEllipsis: string;
+  copyCodeTitle: string;
+  rankingBtnLabel: string;
+  scoreboardTitle: string;
+  scoreboardPointsUnit: string;
+  scoreboardEmptyTitle: string;
+  scoreboardEmptyHint: string;
+  scoreboardResetBtn: string;
+  scoreboardResetConfirmBtn: string;
+  scoreboardResetCancelBtn: string;
+  scoreboardBreakdownTitle: string;
+  scoreboardWinsShort: string;
+  lobbyStartGameBtn: string;
+  lobbySoloBadge: string;
+  lobbyPlayersRange2to4: string;
+  lobbyPlayersRange1v1: string;
+  lobbyGameShortHez2: string;
+  lobbyGameShortPool: string;
+  lobbyGameShortParcheesi: string;
+  lobbyGameShortMonopoly: string;
+  lobbyGameShortMirage: string;
+  cueClassicLabel: string;
+  cueGirlyLabel: string;
+  cueGoldenLabel: string;
+  cueClassicSub: string;
+  cueGirlySub: string;
+  cueGoldenSub: string;
+  diceGearSavedHint: string;
+  preMatchGuestHint: string;
+  selectedBadge: string;
+  tableStakesLabel: string;
+  lobbyPotShort: string;
+  bannerTagHez2: string;
+  bannerTagPool: string;
+  bannerTagParcheesi: string;
+  bannerTagMonopoly: string;
+  bannerTagMirage: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
@@ -908,6 +953,50 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     errorBoundarySub: 'Ton salon, ton micro et le chat restent connectés.',
     reconnectingTitle: 'Reconnexion au salon en cours…',
     adSponsored: 'Publicité',
+    chooseYourDice: 'Choisis tes dés',
+    chooseYourCue: 'Choisis ta queue',
+    startMatchBtn: 'Lancer la partie',
+    readyBtn: 'Prêt',
+    playBreakBtn: 'Jouer & Casser',
+    overallTab: 'Général',
+    winRateLabel: 'Taux de victoire',
+    waitingEllipsis: 'En attente…',
+    copyCodeTitle: 'Copier le code',
+    rankingBtnLabel: 'Classement',
+    scoreboardTitle: 'Classement du Salon',
+    scoreboardPointsUnit: 'pts',
+    scoreboardEmptyTitle: 'Aucun match terminé',
+    scoreboardEmptyHint: 'Termine une partie pour illuminer le podium royal !',
+    scoreboardResetBtn: 'Réinitialiser',
+    scoreboardResetConfirmBtn: 'Confirmer la remise à zéro',
+    scoreboardResetCancelBtn: 'Annuler',
+    scoreboardBreakdownTitle: 'Détail des 5 jeux',
+    scoreboardWinsShort: 'V',
+    lobbyStartGameBtn: 'Lancer le jeu',
+    lobbySoloBadge: 'Mode Solo IA',
+    lobbyPlayersRange2to4: '2–4J',
+    lobbyPlayersRange1v1: '1v1',
+    lobbyGameShortHez2: 'Hez 2',
+    lobbyGameShortPool: '8-Ball',
+    lobbyGameShortParcheesi: 'Parcheesi',
+    lobbyGameShortMonopoly: 'Monopoly',
+    lobbyGameShortMirage: 'MIRAGE',
+    cueClassicLabel: 'Noyer & Turquoise',
+    cueGirlyLabel: 'Rose & Nacre',
+    cueGoldenLabel: 'Ébène & Or 24K',
+    cueClassicSub: 'Équilibre classique',
+    cueGirlySub: 'Finition perlée',
+    cueGoldenSub: 'Édition Prestige',
+    diceGearSavedHint: 'Style enregistré pour tes prochaines parties',
+    preMatchGuestHint: 'En attente que l’hôte lance le coup d’envoi…',
+    selectedBadge: 'Sélectionné',
+    tableStakesLabel: 'Mise de table',
+    lobbyPotShort: 'Pot',
+    bannerTagHez2: 'Carta · Classique',
+    bannerTagPool: 'Physique 120Hz',
+    bannerTagParcheesi: 'Plateau · Dés',
+    bannerTagMonopoly: 'Empire · Enchères',
+    bannerTagMirage: 'Île 3D · Bluff',
   },
   en: {
     langName: 'English',
@@ -1352,6 +1441,50 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     errorBoundarySub: 'Your room, voice call, and chat remain connected.',
     reconnectingTitle: 'Reconnecting to your room…',
     adSponsored: 'Sponsored',
+    chooseYourDice: 'Choose Your Dice',
+    chooseYourCue: 'Choose Your Cue',
+    startMatchBtn: 'Start Match',
+    readyBtn: 'Ready',
+    playBreakBtn: 'Play & Break',
+    overallTab: 'Overall',
+    winRateLabel: 'Win Rate',
+    waitingEllipsis: 'Waiting…',
+    copyCodeTitle: 'Copy Code',
+    rankingBtnLabel: 'Ranking',
+    scoreboardTitle: 'Room Ranking',
+    scoreboardPointsUnit: 'pts',
+    scoreboardEmptyTitle: 'No finished matches yet',
+    scoreboardEmptyHint: 'Finish any match to crown the royal podium!',
+    scoreboardResetBtn: 'Reset Scores',
+    scoreboardResetConfirmBtn: 'Confirm Reset',
+    scoreboardResetCancelBtn: 'Cancel',
+    scoreboardBreakdownTitle: '5-Game Breakdown',
+    scoreboardWinsShort: 'W',
+    lobbyStartGameBtn: 'Start Game',
+    lobbySoloBadge: 'Solo AI Room',
+    lobbyPlayersRange2to4: '2–4P',
+    lobbyPlayersRange1v1: '1v1',
+    lobbyGameShortHez2: 'Hez 2',
+    lobbyGameShortPool: '8-Ball',
+    lobbyGameShortParcheesi: 'Parcheesi',
+    lobbyGameShortMonopoly: 'Monopoly',
+    lobbyGameShortMirage: 'MIRAGE',
+    cueClassicLabel: 'Walnut & Teal',
+    cueGirlyLabel: 'Rosewood Pearl',
+    cueGoldenLabel: 'Ebony & 24K Gold',
+    cueClassicSub: 'Tournament balance',
+    cueGirlySub: 'Satin pearl finish',
+    cueGoldenSub: 'VIP Masterwork',
+    diceGearSavedHint: 'Saved automatically for your next matches',
+    preMatchGuestHint: 'Waiting for the host to start the match…',
+    selectedBadge: 'Selected',
+    tableStakesLabel: 'Table Stakes',
+    lobbyPotShort: 'Pot',
+    bannerTagHez2: 'Carta · Classic',
+    bannerTagPool: '120Hz Physics',
+    bannerTagParcheesi: 'Board · Dice',
+    bannerTagMonopoly: 'Empire · Deals',
+    bannerTagMirage: '3D Island · Bluff',
   },
   ar: {
     langName: 'العربية',
@@ -1796,6 +1929,50 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     errorBoundarySub: 'تبقى غرفتك والمكالمة الصوتية والدردشة متصلة.',
     reconnectingTitle: 'جارٍ إعادة الاتصال بالغرفة…',
     adSponsored: 'إعلان',
+    chooseYourDice: 'اختر النرد',
+    chooseYourCue: 'اختر عصا البلياردو',
+    startMatchBtn: 'ابدأ المباراة',
+    readyBtn: 'جاهز',
+    playBreakBtn: 'العب واكسر',
+    overallTab: 'الترتيب العام',
+    winRateLabel: 'نسبة الفوز',
+    waitingEllipsis: 'في الانتظار…',
+    copyCodeTitle: 'نسخ الرمز',
+    rankingBtnLabel: 'الترتيب',
+    scoreboardTitle: 'ترتيب الغرفة',
+    scoreboardPointsUnit: 'نقطة',
+    scoreboardEmptyTitle: 'لا توجد مباريات منتهية بعد',
+    scoreboardEmptyHint: 'أكمل أي مباراة لتتويج منصة الأبطال!',
+    scoreboardResetBtn: 'تصفير النتائج',
+    scoreboardResetConfirmBtn: 'تأكيد التصفير',
+    scoreboardResetCancelBtn: 'إلغاء',
+    scoreboardBreakdownTitle: 'تفاصيل الألعاب الخمس',
+    scoreboardWinsShort: 'فوز',
+    lobbyStartGameBtn: 'ابدأ اللعبة',
+    lobbySoloBadge: 'غرفة الذكاء الاصطناعي',
+    lobbyPlayersRange2to4: '2–4 لاعبين',
+    lobbyPlayersRange1v1: '1 ضد 1',
+    lobbyGameShortHez2: 'هز 2',
+    lobbyGameShortPool: 'بلياردو 8',
+    lobbyGameShortParcheesi: 'بارشيسي',
+    lobbyGameShortMonopoly: 'مونوبولي',
+    lobbyGameShortMirage: 'ميراج',
+    cueClassicLabel: 'جوز وفيروزي',
+    cueGirlyLabel: 'خشب الورد واللؤلؤ',
+    cueGoldenLabel: 'أبنوس وذهب 24 قيراط',
+    cueClassicSub: 'توازن كلاسيكي',
+    cueGirlySub: 'لمسة لؤلؤية',
+    cueGoldenSub: 'إصدار ملكي فاخر',
+    diceGearSavedHint: 'يتم الحفظ تلقائياً لمبارياتك القادمة',
+    preMatchGuestHint: 'بانتظار المضيف لبدء المباراة…',
+    selectedBadge: 'محدد',
+    tableStakesLabel: 'رهان الطاولة',
+    lobbyPotShort: 'الرهان',
+    bannerTagHez2: 'كارطة · كلاسيك',
+    bannerTagPool: 'فيزياء 120Hz',
+    bannerTagParcheesi: 'لوحة · نرد',
+    bannerTagMonopoly: 'إمبراطورية · صفقات',
+    bannerTagMirage: 'جزيرة 3D · خداع',
   },
 };
 

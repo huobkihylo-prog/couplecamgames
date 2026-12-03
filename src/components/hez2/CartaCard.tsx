@@ -8,62 +8,57 @@ import type { Hez2Card, Hez2Rank, Hez2Suit } from '../../game/hez2Types';
  */
 export const CARTA_SHEET_URL = 'https://i.postimg.cc/wBRZTr00/carta-sheet.jpg';
 
-const SUIT_ROW_INDEX: Record<Hez2Suit, number> = {
-  zrawet: 0,
-  sif: 1,
-  dheb: 2,
-  kbas: 3,
-};
+export const CARTA_PAPER_BG = '#F4F1EA';
 
-// Tight inner-paper [x%, y%, w%, h%] crop box for each card in the 10x4 photo (zero brown edge)
-const CARD_RECTS: Record<Hez2Suit, Record<Hez2Rank, [number, number, number, number]>> = {
+// Tight inner-paper [x%, y%, w%, h%] crop box strictly inside each card's white paper border
+export const CARD_RECTS: Record<Hez2Suit, Record<Hez2Rank, [number, number, number, number]>> = {
   zrawet: {
-    1: [1.7, 1.4, 8.1, 22.0],
-    2: [11.0, 1.5, 8.1, 22.0],
-    3: [20.3, 1.7, 8.1, 22.0],
-    4: [29.9, 2.0, 8.1, 22.0],
-    5: [39.4, 2.0, 8.1, 22.0],
-    6: [48.9, 2.2, 8.1, 22.0],
-    7: [58.5, 2.4, 8.1, 22.0],
-    10: [68.5, 2.7, 8.2, 22.0],
-    11: [78.3, 2.9, 8.2, 22.1],
-    12: [88.2, 3.1, 8.3, 22.1],
+    1: [1.9, 1.7, 7.5, 21.4],
+    2: [11.1, 1.8, 7.6, 21.4],
+    3: [20.5, 2.0, 7.6, 21.4],
+    4: [30.0, 2.3, 7.6, 21.4],
+    5: [39.4, 2.3, 7.7, 21.4],
+    6: [48.9, 2.5, 7.7, 21.4],
+    7: [58.7, 2.7, 7.7, 21.4],
+    10: [68.6, 3.0, 7.8, 21.4],
+    11: [78.4, 3.2, 7.8, 21.4],
+    12: [88.3, 3.4, 7.8, 21.4],
   },
   sif: {
-    1: [1.4, 24.8, 8.1, 22.1],
-    2: [10.7, 25.0, 8.1, 22.1],
-    3: [20.2, 25.5, 8.1, 22.1],
-    4: [29.9, 25.9, 8.2, 22.1],
-    5: [39.5, 25.9, 8.2, 22.1],
-    6: [49.1, 26.3, 8.2, 22.1],
-    7: [58.8, 26.6, 8.2, 22.1],
-    10: [68.7, 27.0, 8.3, 22.1],
-    11: [78.7, 27.3, 8.3, 22.1],
-    12: [88.8, 27.5, 8.4, 22.2],
+    1: [1.6, 25.1, 7.6, 21.5],
+    2: [10.9, 25.3, 7.6, 21.5],
+    3: [20.4, 25.7, 7.6, 21.5],
+    4: [30.0, 26.1, 7.7, 21.5],
+    5: [39.6, 26.2, 7.7, 21.5],
+    6: [49.2, 26.5, 7.7, 21.5],
+    7: [58.9, 26.8, 7.7, 21.5],
+    10: [68.8, 27.2, 7.8, 21.5],
+    11: [78.7, 27.5, 7.8, 21.5],
+    12: [88.7, 27.7, 7.8, 21.5],
   },
   dheb: {
-    1: [1.1, 49.0, 8.3, 22.3],
-    2: [10.8, 49.1, 8.3, 22.3],
-    3: [20.6, 49.5, 8.3, 22.3],
-    4: [30.6, 49.7, 8.3, 22.3],
-    5: [40.5, 50.0, 8.3, 22.3],
-    6: [49.7, 50.2, 8.3, 22.3],
-    7: [59.1, 50.4, 8.4, 22.3],
-    10: [69.3, 50.6, 8.4, 22.3],
-    11: [79.1, 50.8, 8.4, 22.3],
-    12: [89.4, 51.0, 8.5, 22.3],
+    1: [1.4, 49.3, 7.7, 21.7],
+    2: [11.0, 49.4, 7.8, 21.7],
+    3: [20.7, 49.7, 7.8, 21.7],
+    4: [30.7, 49.9, 7.8, 21.7],
+    5: [40.5, 50.2, 7.8, 21.7],
+    6: [49.9, 50.4, 7.8, 21.7],
+    7: [59.4, 50.6, 7.9, 21.7],
+    10: [69.4, 50.8, 7.9, 21.7],
+    11: [79.2, 51.0, 7.9, 21.7],
+    12: [89.3, 51.2, 8.0, 21.7],
   },
   kbas: {
-    1: [1.0, 73.2, 8.4, 22.7],
-    2: [10.7, 73.4, 8.4, 22.7],
-    3: [20.7, 73.7, 8.4, 22.7],
-    4: [30.8, 74.0, 8.4, 22.7],
-    5: [40.7, 74.2, 8.4, 22.7],
-    6: [50.5, 74.4, 8.4, 22.7],
-    7: [60.4, 74.6, 8.4, 22.7],
-    10: [70.4, 74.9, 8.5, 22.7],
-    11: [80.2, 75.1, 8.5, 22.7],
-    12: [90.4, 75.3, 8.5, 22.7],
+    1: [1.3, 73.5, 7.8, 22.0],
+    2: [10.9, 73.7, 7.9, 22.0],
+    3: [20.8, 74.0, 7.9, 22.0],
+    4: [30.9, 74.3, 7.9, 22.0],
+    5: [40.8, 74.5, 7.9, 22.0],
+    6: [50.7, 74.7, 7.9, 22.0],
+    7: [60.5, 74.9, 7.9, 22.0],
+    10: [70.5, 75.2, 8.0, 22.0],
+    11: [80.4, 75.4, 8.0, 22.0],
+    12: [90.4, 75.6, 8.0, 22.0],
   },
 };
 
@@ -75,6 +70,7 @@ function getCartaRectBackgroundStyle(suit: Hez2Suit, rank: Hez2Rank) {
   const bgPosY = (y / (100 - h)) * 100;
 
   return {
+    backgroundColor: CARTA_PAPER_BG,
     backgroundImage: `url('${CARTA_SHEET_URL}')`,
     backgroundSize: `${bgWidth.toFixed(4)}% ${bgHeight.toFixed(4)}%`,
     backgroundPosition: `${bgPosX.toFixed(4)}% ${bgPosY.toFixed(4)}%`,
@@ -255,25 +251,20 @@ export const SuitAceBadge = memo(function SuitAceBadge({
   className?: string;
 }) {
   const pal = HEZ2_SUIT_PALETTE[suit];
-  const row = SUIT_ROW_INDEX[suit];
+  const aceCropStyle = getCartaRectBackgroundStyle(suit, 1);
 
   return (
     <span
       data-testid={`hez2-suit-ace-${suit}`}
       data-sprite-mode="real-photo-ace"
-      style={{ borderColor: pal.softBorder, backgroundColor: '#F4F1E8' }}
+      style={{ borderColor: pal.softBorder, backgroundColor: CARTA_PAPER_BG }}
       className={`relative inline-flex items-center justify-center rounded-full overflow-hidden border-[1.5px] shadow-[inset_0_1px_2px_rgba(255,255,255,0.85),0_2px_5px_rgba(35,28,20,0.22)] shrink-0 ${className}`}
     >
-      <span className="w-[82%] aspect-[100/162] overflow-hidden flex items-center justify-center shrink-0">
+      <span className="w-[82%] aspect-[100/162] overflow-hidden flex items-center justify-center shrink-0 bg-[#F4F1EA]">
         <span
           aria-hidden="true"
-          className="block w-full h-full scale-[1.24]"
-          style={{
-            backgroundImage: `url('${CARTA_SHEET_URL}')`,
-            backgroundSize: '1000% 400%',
-            backgroundPosition: `0% ${(row / 3) * 100}%`,
-            backgroundRepeat: 'no-repeat',
-          }}
+          className="block w-full h-full scale-[1.18]"
+          style={aceCropStyle}
         />
       </span>
     </span>
@@ -306,7 +297,7 @@ export const CartaCard = memo(function CartaCard({
     return (
       <div
         data-carta-render="back"
-        className={`relative overflow-hidden rounded-[9px] aspect-[100/162] bg-[#F4F1E8] border border-[#E2D9C5] shadow-[0_6px_14px_rgba(30,24,18,0.28)] select-none ${className}`}
+        className={`relative overflow-hidden rounded-[9px] aspect-[100/162] bg-[#F4F1EA] border border-[#E2DDD2] shadow-[0_6px_14px_rgba(30,24,18,0.28)] select-none ${className}`}
       >
         <MoroccanCardBackSvg />
       </div>
@@ -319,9 +310,16 @@ export const CartaCard = memo(function CartaCard({
     <div
       data-carta-render="real-photo-sheet"
       data-carta-id={card.id}
-      className={`relative overflow-hidden rounded-[9px] aspect-[100/162] bg-[#F4F1E8] border border-[#E2D9C5] shadow-[0_6px_14px_rgba(30,24,18,0.28)] select-none ${className}`}
+      className={`relative overflow-hidden rounded-[9px] aspect-[100/162] bg-[#F4F1EA] p-[2.5px] border border-[#E2DDD2] shadow-[0_6px_14px_rgba(30,24,18,0.28)] select-none ${className}`}
     >
-      <div aria-hidden="true" className="w-full h-full" style={cropStyle} />
+      <div
+        aria-hidden="true"
+        className="w-full h-full rounded-[6px] overflow-hidden bg-[#F4F1EA]"
+        style={{
+          ...cropStyle,
+          boxShadow: 'inset 0 0 2px 1.5px #F4F1EA',
+        }}
+      />
 
       {/* Compact special-card power pill (+2, +1, Skip, Wish) */}
       {showPowerBadge && <SpecialPowerPillOverlay rank={card.rank} />}

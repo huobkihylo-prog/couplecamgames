@@ -1,0 +1,531 @@
+import { useId } from 'react';
+import { Check } from 'lucide-react';
+import type { ScoreboardGameKey } from '../game/scoreboard';
+
+export interface GameBannerCardProps {
+  gameKey: ScoreboardGameKey;
+  title: string;
+  genreTag: string;
+  playersBadge: string;
+  selectedLabel: string;
+  selected: boolean;
+  isRtl?: boolean;
+  onSelect: () => void;
+  className?: string;
+}
+
+interface BannerTheme {
+  bgStyle: string;
+  glowStyle: string;
+  accentDot: string;
+}
+
+const BANNER_THEMES: Record<ScoreboardGameKey, BannerTheme> = {
+  hez2: {
+    bgStyle: 'linear-gradient(135deg, #0D3530 0%, #134A42 52%, #185D52 100%)',
+    glowStyle:
+      'radial-gradient(circle at 82% 24%, rgba(229, 181, 59, 0.34) 0%, rgba(229, 181, 59, 0.08) 44%, transparent 72%)',
+    accentDot: '#E5B53B',
+  },
+  pool: {
+    bgStyle: 'linear-gradient(135deg, #092431 0%, #103A4B 52%, #175265 100%)',
+    glowStyle:
+      'radial-gradient(circle at 80% 22%, rgba(125, 224, 235, 0.28) 0%, rgba(229, 181, 59, 0.14) 46%, transparent 72%)',
+    accentDot: '#5CE1E6',
+  },
+  parcheesi: {
+    bgStyle: 'linear-gradient(135deg, #561C24 0%, #7B2627 52%, #A2372A 100%)',
+    glowStyle:
+      'radial-gradient(circle at 82% 24%, rgba(248, 198, 92, 0.34) 0%, rgba(255, 94, 77, 0.14) 48%, transparent 74%)',
+    accentDot: '#F6C65A',
+  },
+  monopoly: {
+    bgStyle: 'linear-gradient(135deg, #0E2933 0%, #143B3E 52%, #1D524B 100%)',
+    glowStyle:
+      'radial-gradient(circle at 82% 22%, rgba(235, 196, 102, 0.30) 0%, rgba(45, 178, 140, 0.14) 46%, transparent 72%)',
+    accentDot: '#EBC466',
+  },
+  mirage: {
+    bgStyle: 'linear-gradient(135deg, #1B1836 0%, #33224D 52%, #502D5E 100%)',
+    glowStyle:
+      'radial-gradient(circle at 80% 26%, rgba(246, 177, 68, 0.38) 0%, rgba(255, 114, 94, 0.14) 48%, transparent 74%)',
+    accentDot: '#F6B144',
+  },
+};
+
+function Hez2BannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
+  const rtlShift = isRtl ? 'translate(-156 0)' : undefined;
+  return (
+    <svg
+      viewBox="0 0 360 220"
+      preserveAspectRatio="xMidYMid slice"
+      className="w-full h-full"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <pattern id={`zellige-${uid}`} width="44" height="44" patternUnits="userSpaceOnUse">
+          <path
+            d="M22 2 L27 17 L42 22 L27 27 L22 42 L17 27 L2 22 L17 17 Z"
+            stroke="#E5B53B"
+            strokeOpacity="0.14"
+            strokeWidth="0.9"
+            fill="none"
+          />
+          <circle cx="22" cy="22" r="2.2" fill="#E5B53B" fillOpacity="0.16" />
+        </pattern>
+        <linearGradient id={`goldCard-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FFF0AD" />
+          <stop offset="50%" stopColor="#E5B53B" />
+          <stop offset="100%" stopColor="#B67C11" />
+        </linearGradient>
+        <linearGradient id={`cardPaper-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#FAF8F2" />
+          <stop offset="100%" stopColor="#ECE6D8" />
+        </linearGradient>
+      </defs>
+
+      {/* Subtle Moroccan Zellige Geometric Lattice */}
+      <rect width="360" height="220" fill={`url(#zellige-${uid})`} />
+
+      <g transform={rtlShift}>
+      {/* Warm 24K Gold Rim Arc */}
+      <circle cx="272" cy="96" r="88" stroke="#E5B53B" strokeOpacity="0.16" strokeWidth="1.2" />
+      <circle cx="272" cy="96" r="64" stroke="#FFE49E" strokeOpacity="0.14" strokeWidth="1" strokeDasharray="4 5" />
+
+      {/* Fanned Moroccan Carta Trio (Right-Focused Focal Composition) */}
+      {/* Back-Left Card (Cobalt / Sword Suit) */}
+      <g transform="translate(208 42) rotate(-18)">
+        <rect x="0" y="0" width="70" height="104" rx="9" fill="#082420" fillOpacity="0.35" transform="translate(3 6)" />
+        <rect x="0" y="0" width="70" height="104" rx="9" fill={`url(#cardPaper-${uid})`} stroke="#D8CCB6" strokeWidth="1.5" />
+        <rect x="5" y="5" width="60" height="94" rx="6" stroke="#1D5B8A" strokeWidth="1.4" strokeOpacity="0.7" />
+        <text x="11" y="20" fill="#1D5B8A" fontSize="13" fontWeight="900" fontFamily="Outfit, sans-serif">
+          11
+        </text>
+        <path d="M35 28 L41 56 L35 76 L29 56 Z" fill="#1D5B8A" fillOpacity="0.86" />
+        <rect x="27" y="54" width="16" height="4" rx="2" fill="#E5B53B" />
+      </g>
+
+      {/* Back-Right Card (Emerald / Club Suit) */}
+      <g transform="translate(262 34) rotate(14)">
+        <rect x="0" y="0" width="70" height="104" rx="9" fill="#082420" fillOpacity="0.35" transform="translate(3 6)" />
+        <rect x="0" y="0" width="70" height="104" rx="9" fill={`url(#cardPaper-${uid})`} stroke="#D8CCB6" strokeWidth="1.5" />
+        <rect x="5" y="5" width="60" height="94" rx="6" stroke="#1B7A56" strokeWidth="1.4" strokeOpacity="0.7" />
+        <text x="11" y="20" fill="#1B7A56" fontSize="13" fontWeight="900" fontFamily="Outfit, sans-serif">
+          6
+        </text>
+        <circle cx="35" cy="52" r="13" fill="#1B7A56" fillOpacity="0.85" />
+        <circle cx="35" cy="52" r="6" fill="#E5B53B" />
+      </g>
+
+      {/* Front Hero Card: 7 of Oro (Golden Sun Medallion + +2 Badge) */}
+      <g transform="translate(230 30) rotate(-2)">
+        <rect x="0" y="0" width="78" height="114" rx="10" fill="#061D1A" fillOpacity="0.45" transform="translate(4 9)" />
+        <rect x="0" y="0" width="78" height="114" rx="10" fill={`url(#cardPaper-${uid})`} stroke={`url(#goldCard-${uid})`} strokeWidth="2.2" />
+        <rect x="6" y="6" width="66" height="102" rx="6" stroke="#C9921A" strokeWidth="1.3" strokeOpacity="0.85" />
+        <text x="12" y="22" fill="#B57B0E" fontSize="14" fontWeight="900" fontFamily="Outfit, sans-serif">
+          7
+        </text>
+        <text x="58" y="102" fill="#B57B0E" fontSize="14" fontWeight="900" fontFamily="Outfit, sans-serif">
+          7
+        </text>
+        {/* Moroccan Oro Sun Medallion */}
+        <circle cx="39" cy="57" r="21" fill={`url(#goldCard-${uid})`} stroke="#9E680A" strokeWidth="1.5" />
+        <circle cx="39" cy="57" r="14.5" fill="#FFF7D4" stroke="#C8921E" strokeWidth="1.1" />
+        <path
+          d="M39 45 L42.5 53.5 L51 57 L42.5 60.5 L39 69 L35.5 60.5 L27 57 L35.5 53.5 Z"
+          fill="#C8921E"
+        />
+        {/* Crisp Coral +2 Attack Medallion */}
+        <circle cx="67" cy="97" r="14" fill="#FF5E4D" stroke="#FFFDF9" strokeWidth="2.2" />
+        <text x="67" y="101.5" textAnchor="middle" fill="#FFFFFF" fontSize="11.5" fontWeight="900" fontFamily="Outfit, sans-serif">
+          +2
+        </text>
+      </g>
+      </g>
+    </svg>
+  );
+}
+
+function PoolBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
+  const rtlShift = isRtl ? 'translate(-148 0)' : undefined;
+  return (
+    <svg
+      viewBox="0 0 360 220"
+      preserveAspectRatio="xMidYMid slice"
+      className="w-full h-full"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <radialGradient id={`ball8-${uid}`} cx="36%" cy="30%" r="70%">
+          <stop offset="0%" stopColor="#4B5563" />
+          <stop offset="35%" stopColor="#171A21" />
+          <stop offset="100%" stopColor="#05070B" />
+        </radialGradient>
+        <radialGradient id={`ballGold-${uid}`} cx="34%" cy="30%" r="70%">
+          <stop offset="0%" stopColor="#FFF0A8" />
+          <stop offset="48%" stopColor="#E5B53B" />
+          <stop offset="100%" stopColor="#9A640A" />
+        </radialGradient>
+        <linearGradient id={`cueWood-${uid}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#3B1D14" />
+          <stop offset="42%" stopColor="#7C4327" />
+          <stop offset="68%" stopColor="#E5B53B" />
+          <stop offset="100%" stopColor="#F8EBD0" />
+        </linearGradient>
+      </defs>
+
+      {/* Tournament Baize Table Lines & Diamond Sights */}
+      <rect x="18" y="18" width="324" height="184" rx="18" stroke="#7DE0EB" strokeOpacity="0.14" strokeWidth="1.2" />
+      <line x1="120" y1="18" x2="120" y2="202" stroke="#7DE0EB" strokeOpacity="0.1" strokeWidth="1" strokeDasharray="5 5" />
+      <polygon points="180,18 184,23 180,28 176,23" fill="#E5B53B" fillOpacity="0.35" />
+      <polygon points="270,18 274,23 270,28 266,23" fill="#E5B53B" fillOpacity="0.35" />
+
+      {/* Subtle Aim Trajectory Line */}
+      <g transform={rtlShift}>
+      <line x1="148" y1="142" x2="262" y2="96" stroke="#E5F9FC" strokeOpacity="0.35" strokeWidth="1.6" strokeDasharray="4 5" />
+      <circle cx="262" cy="96" r="46" stroke="#7DE0EB" strokeOpacity="0.18" strokeWidth="1.1" />
+
+      {/* Secondary Striped Gold Ball */}
+      <g transform="translate(306 58)">
+        <ellipse cx="4" cy="24" rx="20" ry="6" fill="#04151E" fillOpacity="0.48" />
+        <circle cx="0" cy="0" r="21" fill="#FBF8F1" />
+        <path d="M-19 -8 H19 V8 H-19 Z" fill={`url(#ballGold-${uid})`} />
+        <circle cx="0" cy="0" r="21" stroke="#08202B" strokeOpacity="0.25" strokeWidth="1.2" />
+        <ellipse cx="-6" cy="-8" rx="6" ry="3.5" transform="rotate(-24 -6 -8)" fill="#FFFFFF" fillOpacity="0.6" />
+      </g>
+
+      {/* Hero 3D Obsidian 8-Ball */}
+      <g transform="translate(258 98)">
+        <ellipse cx="5" cy="40" rx="34" ry="10" fill="#04121B" fillOpacity="0.58" />
+        <circle cx="0" cy="0" r="38" fill={`url(#ball8-${uid})`} stroke="#E5B53B" strokeOpacity="0.35" strokeWidth="1.4" />
+        {/* Specular Studio Light Arc */}
+        <path d="M-24 -18 C-16 -30 4 -33 18 -24" stroke="#FFFFFF" strokeOpacity="0.42" strokeWidth="3.5" strokeLinecap="round" />
+        <ellipse cx="-14" cy="-16" rx="8" ry="4.5" transform="rotate(-32 -14 -16)" fill="#FFFFFF" fillOpacity="0.36" />
+        {/* Center Ivory Medallion & 8 */}
+        <circle cx="0" cy="1" r="15.5" fill="#FFFDF8" />
+        <text x="0" y="7" textAnchor="middle" fill="#111827" fontSize="18" fontWeight="900" fontFamily="Outfit, sans-serif">
+          8
+        </text>
+      </g>
+
+      {/* Angled Golden-Inlay Pro Cue Stick */}
+      <g transform="translate(162 152) rotate(-22)">
+        <rect x="-56" y="4" width="166" height="9" rx="4" fill="#04121B" fillOpacity="0.4" />
+        <path d="M-58 -5 L92 -2.6 L92 2.6 L-58 5 Z" fill={`url(#cueWood-${uid})`} />
+        {/* Gold Collar Ring */}
+        <rect x="26" y="-3.6" width="8" height="7.2" fill="#E5B53B" />
+        {/* Ivory Ferrule & Blue Chalked Tip */}
+        <rect x="92" y="-2.5" width="9" height="5" rx="0.8" fill="#FAF8F2" />
+        <path d="M101 -2.4 L106 -1.9 C107.6 -1.1 107.6 1.1 106 1.9 L101 2.4 Z" fill="#38BDF8" />
+        {/* Glint Line */}
+        <line x1="-50" y1="-2.4" x2="90" y2="-1.2" stroke="#FFFFFF" strokeOpacity="0.45" strokeWidth="1.1" />
+      </g>
+      </g>
+    </svg>
+  );
+}
+
+function ParcheesiBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
+  const rtlShift = isRtl ? 'translate(-156 0)' : undefined;
+  return (
+    <svg
+      viewBox="0 0 360 220"
+      preserveAspectRatio="xMidYMid slice"
+      className="w-full h-full"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`dieGold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FFF2B8" />
+          <stop offset="48%" stopColor="#E5B53B" />
+          <stop offset="100%" stopColor="#AA710D" />
+        </linearGradient>
+        <linearGradient id={`pawnEmerald-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#43C6A8" />
+          <stop offset="55%" stopColor="#177867" />
+          <stop offset="100%" stopColor="#0D433A" />
+        </linearGradient>
+        <linearGradient id={`pawnCoral-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FF9788" />
+          <stop offset="55%" stopColor="#FF5E4D" />
+          <stop offset="100%" stopColor="#B82A1D" />
+        </linearGradient>
+      </defs>
+
+      {/* Architectural Quadrant Board Track Geometry */}
+      <g transform={rtlShift}>
+      <g opacity="0.22" stroke="#FCE59B" strokeWidth="1.2">
+        <rect x="206" y="18" width="132" height="132" rx="16" />
+        <line x1="272" y1="18" x2="272" y2="150" />
+        <line x1="206" y1="84" x2="338" y2="84" />
+        <polygon points="272,62 294,84 272,106 250,84" fill="#E5B53B" fillOpacity="0.24" />
+      </g>
+
+      {/* Secondary Coral Sculpted Pawn */}
+      <g transform="translate(228 66)">
+        <ellipse cx="0" cy="56" rx="18" ry="6" fill="#2A0B0F" fillOpacity="0.45" />
+        <path d="M-15 54 C-15 44 -8 38 -6 22 L6 22 C8 38 15 44 15 54 Z" fill={`url(#pawnCoral-${uid})`} stroke="#FFD0C7" strokeOpacity="0.55" strokeWidth="1" />
+        <circle cx="0" cy="14" r="12" fill={`url(#pawnCoral-${uid})`} stroke="#FFE0D9" strokeOpacity="0.65" strokeWidth="1" />
+        <ellipse cx="-4" cy="10" rx="3.5" ry="2.2" transform="rotate(-28 -4 10)" fill="#FFFFFF" fillOpacity="0.55" />
+      </g>
+
+      {/* Hero Emerald Sculpted Pawn */}
+      <g transform="translate(264 52)">
+        <ellipse cx="0" cy="68" rx="22" ry="7" fill="#2A0B0F" fillOpacity="0.52" />
+        <path d="M-19 65 C-19 52 -10 44 -8 24 L8 24 C10 44 19 52 19 65 Z" fill={`url(#pawnEmerald-${uid})`} stroke="#B8F5E6" strokeOpacity="0.55" strokeWidth="1.1" />
+        <rect x="-11" y="22" width="22" height="4.5" rx="2.2" fill="#E5B53B" />
+        <circle cx="0" cy="12" r="14" fill={`url(#pawnEmerald-${uid})`} stroke="#E5B53B" strokeOpacity="0.7" strokeWidth="1.2" />
+        <ellipse cx="-5" cy="7" rx="4.2" ry="2.5" transform="rotate(-28 -5 7)" fill="#FFFFFF" fillOpacity="0.58" />
+      </g>
+
+      {/* Tilted 24K Golden Die Showing 5 */}
+      <g transform="translate(292 86) rotate(14)">
+        <rect x="2" y="6" width="46" height="46" rx="11" fill="#2A0B0F" fillOpacity="0.48" />
+        <rect x="0" y="0" width="46" height="46" rx="11" fill={`url(#dieGold-${uid})`} stroke="#FFF6D1" strokeWidth="1.6" />
+        <circle cx="13" cy="13" r="3.6" fill="#462A04" />
+        <circle cx="33" cy="13" r="3.6" fill="#462A04" />
+        <circle cx="23" cy="23" r="3.6" fill="#462A04" />
+        <circle cx="13" cy="33" r="3.6" fill="#462A04" />
+        <circle cx="33" cy="33" r="3.6" fill="#462A04" />
+      </g>
+      </g>
+    </svg>
+  );
+}
+
+function MonopolyBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
+  const rtlShift = isRtl ? 'translate(-156 0)' : undefined;
+  return (
+    <svg
+      viewBox="0 0 360 220"
+      preserveAspectRatio="xMidYMid slice"
+      className="w-full h-full"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`crestGold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FFF0B0" />
+          <stop offset="50%" stopColor="#E5B53B" />
+          <stop offset="100%" stopColor="#B0770F" />
+        </linearGradient>
+        <linearGradient id={`skyline-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#EBC466" stopOpacity="0.24" />
+          <stop offset="100%" stopColor="#EBC466" stopOpacity="0.02" />
+        </linearGradient>
+      </defs>
+
+      {/* Subtle Art-Deco Architectural Skyline Silhouette */}
+      <g transform={rtlShift}>
+      <path
+        d="M148 164 V112 H166 V94 H182 V112 H198 V74 H218 V56 H228 V74 H246 V102 H268 V64 H292 V46 H304 V64 H324 V96 H344 V164 Z"
+        fill={`url(#skyline-${uid})`}
+      />
+
+      {/* Beveled Champagne Gold Estate Crest */}
+      <g transform="translate(264 92)">
+        <polygon points="0,-54 54,0 0,54 -54,0" fill="#0B2228" fillOpacity="0.55" stroke={`url(#crestGold-${uid})`} strokeWidth="2.2" />
+        <polygon points="0,-45 45,0 0,45 -45,0" fill="none" stroke="#FFF2B8" strokeOpacity="0.35" strokeWidth="1" />
+
+        {/* Grand Hotel / Estate Silhouette inside Crest */}
+        <path d="M-24 20 V-4 L0 -22 L24 -4 V20 Z" fill={`url(#crestGold-${uid})`} />
+        <path d="M-28 -2 L0 -25 L28 -2" stroke="#FFF6D1" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />
+        {/* Windows */}
+        <rect x="-14" y="0" width="6" height="7" rx="1.2" fill="#102C36" />
+        <rect x="-3" y="0" width="6" height="7" rx="1.2" fill="#102C36" />
+        <rect x="8" y="0" width="6" height="7" rx="1.2" fill="#102C36" />
+        <rect x="-4" y="11" width="8" height="9" rx="1.2" fill="#102C36" />
+      </g>
+
+      {/* Crisp Ivory & Gold Die Glint Accent */}
+      <g transform="translate(186 98) rotate(-14)">
+        <rect x="2" y="5" width="38" height="38" rx="9" fill="#07191E" fillOpacity="0.45" />
+        <rect x="0" y="0" width="38" height="38" rx="9" fill="#FAF7F0" stroke="#E5B53B" strokeWidth="1.6" />
+        <circle cx="11" cy="11" r="3" fill="#143D3B" />
+        <circle cx="27" cy="11" r="3" fill="#143D3B" />
+        <circle cx="11" cy="19" r="3" fill="#143D3B" />
+        <circle cx="27" cy="19" r="3" fill="#143D3B" />
+        <circle cx="11" cy="27" r="3" fill="#143D3B" />
+        <circle cx="27" cy="27" r="3" fill="#143D3B" />
+      </g>
+      </g>
+    </svg>
+  );
+}
+
+function MirageBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
+  const rtlShift = isRtl ? 'translate(-156 0)' : undefined;
+  return (
+    <svg
+      viewBox="0 0 360 220"
+      preserveAspectRatio="xMidYMid slice"
+      className="w-full h-full"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`prismLit-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FFF5C4" />
+          <stop offset="48%" stopColor="#F6B744" />
+          <stop offset="100%" stopColor="#C87518" />
+        </linearGradient>
+        <linearGradient id={`prismShade-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#E59A2B" />
+          <stop offset="100%" stopColor="#8A4512" />
+        </linearGradient>
+        <linearGradient id={`dune-${uid}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#F6B144" stopOpacity="0.22" />
+          <stop offset="100%" stopColor="#FF5E4D" stopOpacity="0.06" />
+        </linearGradient>
+      </defs>
+
+      {/* Celestial Orbit Arcs & Desert Horizon */}
+      <g transform={rtlShift}>
+      <circle cx="268" cy="86" r="78" stroke="#F6B144" strokeOpacity="0.16" strokeWidth="1.2" />
+      <circle cx="268" cy="86" r="54" stroke="#FFE6A8" strokeOpacity="0.2" strokeWidth="1" strokeDasharray="3 5" />
+      <path d="M120 178 Q210 132 292 158 T365 144 V220 H120 Z" fill={`url(#dune-${uid})`} />
+
+      {/* Isometric Desert Oasis Tile Base */}
+      <g transform="translate(268 128)">
+        <polygon points="0,-16 48,6 0,28 -48,6" fill="#2A1A42" stroke="#F6B744" strokeOpacity="0.55" strokeWidth="1.3" />
+        <polygon points="0,-10 32,5 0,20 -32,5" fill="#F6B744" fillOpacity="0.18" />
+      </g>
+
+      {/* Radiant Golden Mirage Star Prism */}
+      <g transform="translate(268 82)">
+        {/* Light Rays */}
+        <line x1="0" y1="-52" x2="0" y2="-38" stroke="#FFF4C2" strokeOpacity="0.7" strokeWidth="1.6" strokeLinecap="round" />
+        <line x1="42" y1="0" x2="54" y2="0" stroke="#FFF4C2" strokeOpacity="0.55" strokeWidth="1.4" strokeLinecap="round" />
+        <line x1="-42" y1="0" x2="-54" y2="0" stroke="#FFF4C2" strokeOpacity="0.55" strokeWidth="1.4" strokeLinecap="round" />
+
+        {/* Multi-Faceted 3D Diamond Star */}
+        <polygon points="0,-36 14,-10 0,0" fill={`url(#prismLit-${uid})`} />
+        <polygon points="0,-36 -14,-10 0,0" fill="#FFF7D6" />
+        <polygon points="36,0 14,10 0,0" fill={`url(#prismShade-${uid})`} />
+        <polygon points="36,0 14,-10 0,0" fill={`url(#prismLit-${uid})`} />
+        <polygon points="0,36 14,10 0,0" fill={`url(#prismShade-${uid})`} />
+        <polygon points="0,36 -14,10 0,0" fill={`url(#prismLit-${uid})`} />
+        <polygon points="-36,0 -14,-10 0,0" fill="#FFEBA3" />
+        <polygon points="-36,0 -14,10 0,0" fill={`url(#prismShade-${uid})`} />
+
+        {/* Coral-Ruby Core Spark */}
+        <polygon points="0,-10 8,0 0,10 -8,0" fill="#FF5E4D" stroke="#FFF8DB" strokeWidth="1.3" />
+      </g>
+
+      {/* Ambient Twinkling Stars */}
+      <circle cx="192" cy="48" r="2.2" fill="#FFF4C2" fillOpacity="0.75" />
+      <circle cx="218" cy="30" r="1.5" fill="#F6B744" fillOpacity="0.65" />
+      <circle cx="326" cy="44" r="2" fill="#FFF4C2" fillOpacity="0.7" />
+      </g>
+    </svg>
+  );
+}
+
+export function GameBannerCard({
+  gameKey,
+  title,
+  genreTag,
+  playersBadge,
+  selectedLabel,
+  selected,
+  isRtl = false,
+  onSelect,
+  className = '',
+}: GameBannerCardProps) {
+  const uid = useId().replace(/:/g, '');
+  const theme = BANNER_THEMES[gameKey];
+
+  return (
+    <button
+      type="button"
+      data-testid={`lobby-game-card-${gameKey}`}
+      aria-pressed={selected}
+      onClick={onSelect}
+      className={`group relative w-full overflow-hidden rounded-[20px] text-start transition-all duration-200 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E5B53B] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAF7F2] ${
+        selected
+          ? 'ring-2 ring-[#E5B53B] shadow-[0_14px_30px_rgba(20,61,59,0.28)]'
+          : 'ring-1 ring-[#143D3B]/15 hover:ring-[#E5B53B]/70 shadow-[0_6px_18px_rgba(20,61,59,0.12)]'
+      } ${className}`}
+      style={{
+        backgroundImage: theme.bgStyle,
+      }}
+    >
+      {/* Ambient Radial Rim Light */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0"
+        style={{ backgroundImage: theme.glowStyle }}
+      />
+
+      {/* Bespoke High-Res Inline SVG Focal Artwork with GPU Hover Zoom */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] group-hover:scale-[1.04]"
+      >
+        {gameKey === 'hez2' && <Hez2BannerArt uid={uid} isRtl={isRtl} />}
+        {gameKey === 'pool' && <PoolBannerArt uid={uid} isRtl={isRtl} />}
+        {gameKey === 'parcheesi' && <ParcheesiBannerArt uid={uid} isRtl={isRtl} />}
+        {gameKey === 'monopoly' && <MonopolyBannerArt uid={uid} isRtl={isRtl} />}
+        {gameKey === 'mirage' && <MirageBannerArt uid={uid} isRtl={isRtl} />}
+      </div>
+
+      {/* GPU Diagonal Glass Sheen Sweep on Hover */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/18 to-transparent -translate-x-full group-hover:translate-x-[360%] transition-transform duration-700 ease-[cubic-bezier(0.22,1,0.36,1)]"
+      />
+
+      {/* Measured Bottom Dark Readability Scrim */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 bg-gradient-to-t from-black/82 via-black/26 to-black/10"
+      />
+
+      {/* Inner Crisp Highlight Bezel */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-0 rounded-[20px] border transition-colors ${
+          selected ? 'border-[#FCE588]/70' : 'border-white/12 group-hover:border-white/25'
+        }`}
+      />
+
+      {/* Banner Content Overlay */}
+      <div className="relative z-10 h-full w-full p-3 sm:p-3.5 flex flex-col justify-between">
+        {/* Top Row: Player Format Badge (Left) + Selected Checkmark Badge (Right) */}
+        <div className="flex items-start justify-between gap-2">
+          <span className="inline-flex items-center px-2 py-0.5 rounded-full bg-black/40 backdrop-blur-md border border-white/18 text-[10px] sm:text-[10.5px] font-extrabold text-white/95 tracking-wide whitespace-nowrap">
+            {playersBadge}
+          </span>
+
+          {selected && (
+            <span
+              data-testid={`lobby-game-selected-${gameKey}`}
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-r from-[#E5B53B] to-[#F7D774] text-[#143D3B] text-[10px] font-black shadow-[0_4px_12px_rgba(229,181,59,0.4)] whitespace-nowrap"
+            >
+              <Check className="w-3 h-3 stroke-[3]" />
+              <span className="hidden min-[380px]:inline">{selectedLabel}</span>
+            </span>
+          )}
+        </div>
+
+        {/* Bottom-Left: Bold Localized Game Title + Ultra-Short Genre Tag */}
+        <div className="min-w-0">
+          <h3 className="text-[15px] sm:text-[17px] font-black tracking-tight text-white leading-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] truncate">
+            {title}
+          </h3>
+          <p className="mt-0.5 flex items-center gap-1.5 text-[10.5px] sm:text-[11px] font-bold text-white/80 tracking-wide truncate">
+            <span
+              aria-hidden="true"
+              className="w-1.5 h-1.5 rounded-full shrink-0"
+              style={{ backgroundColor: theme.accentDot }}
+            />
+            <span className="truncate">{genreTag}</span>
+          </p>
+        </div>
+      </div>
+    </button>
+  );
+}

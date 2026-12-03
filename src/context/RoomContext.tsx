@@ -99,6 +99,12 @@ import {
 } from '../utils/sessionPersistence';
 import { getMicAudioConstraints } from '../services/voiceCallLogic';
 import type { CasinoAnimationEvent } from '../components/CasinoBettingUI';
+import { loadGearPrefs, saveGearPrefs } from '../utils/gearPrefs';
+import {
+  loadScoreboardStore,
+  recordMatchScoreboardResult,
+  saveScoreboardStore,
+} from '../game/scoreboard';
 
 export interface MicDeviceOption {
   deviceId: string;
@@ -341,7 +347,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [isRestoringSession, setIsRestoringSession] = useState<boolean>(false);
 
   const [playerName, setPlayerNameState] = useState<string>(() => loadPersistedPlayerName());
-  const [diceSkin, setDiceSkinState] = useState<DiceSkin>(() => loadPersistedDiceSkin());
+  const [diceSkin, setDiceSkinState] = useState<DiceSkin>(() => {
+    const gear = loadGearPrefs();
+    return gear.diceSkin !== 'simple' ? gear.diceSkin : loadPersistedDiceSkin();
+  });
   const [aiOpponentCount, setAiOpponentCountState] = useState<AiOpponentCount>(1);
 
   const [hostName, setHostName] = useState<string>(() =>
@@ -463,6 +472,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setDiceSkinState(skin);
     diceSkinRef.current = skin;
     savePersistedDiceSkin(skin);
+    saveGearPrefs({ diceSkin: skin });
     saveTitritSessionPatch({ avatar: skin });
     if (connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest') {
       serviceRef.current?.syncDiceSkin(skin);
@@ -2201,6 +2211,61 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     roomPoolState,
     roomHez2State,
     triggerCasinoAnim,
+  ]);
+
+  // 5. Persistent Multi-Game Scoreboard recording across ALL 5 games (Free & Paid matches, idempotent per matchId)
+  useEffect(() => {
+    if (connectionMode === 'idle' || !activeGame) return;
+    const currentState =
+      activeGame === 'parcheesi'
+        ? roomGameState
+        : activeGame === 'monopoly'
+          ? roomMonopolyState
+          : activeGame === 'mirage'
+            ? roomMirageState
+            : activeGame === 'pool'
+              ? roomPoolState
+              : roomHez2State;
+
+    const outcome = extractMatchOutcome(activeGame, currentState);
+    if (!outcome || !outcome.isOver || !outcome.matchId || outcome.rankedWinnerIds.length === 0) {
+      return;
+    }
+
+    const rosterById = new Map<string, { seat: number; name: string }>();
+    for (const p of roomPlayersRef.current) {
+      rosterById.set(`seat-${p.seat}`, { seat: p.seat, name: p.name });
+    }
+
+    const participants = outcome.participantIds.map((pid, idx) => {
+      const parsedSeat = Number(pid.replace('seat-', ''));
+      const seat = Number.isFinite(parsedSeat) ? Math.max(0, Math.min(3, parsedSeat)) : idx;
+      const found = rosterById.get(pid);
+      return {
+        id: pid,
+        seat: found?.seat ?? seat,
+        name: found?.name ?? `Player ${seat + 1}`,
+      };
+    });
+
+    const currentStore = loadScoreboardStore();
+    const res = recordMatchScoreboardResult(currentStore, {
+      matchId: outcome.matchId,
+      gameKey: activeGame,
+      participants,
+      winnerIds: outcome.rankedWinnerIds,
+    });
+    if (res.recorded) {
+      saveScoreboardStore(res.store);
+    }
+  }, [
+    activeGame,
+    connectionMode,
+    roomGameState,
+    roomMonopolyState,
+    roomMirageState,
+    roomPoolState,
+    roomHez2State,
   ]);
 
   // Cleanup local audio tracks ONLY on full provider unmount

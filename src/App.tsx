@@ -429,7 +429,7 @@ function TitritGamesApp() {
         </motion.div>
       ) : (
         <div className="h-[100dvh] overflow-hidden flex flex-col bg-[#FAF7F2] text-[#1F242D]">
-          {screen !== 'pool' && screen !== 'hez2' && !isBoardFullscreen && (
+          {screen !== 'room-menu' && screen !== 'pool' && screen !== 'hez2' && !isBoardFullscreen && (
             <SessionToolbar
               screen={screen}
               connectionMode={connectionMode}
@@ -548,6 +548,7 @@ function TitritGamesApp() {
                   localSeat={localSeat}
                   roomPlayers={roomPlayers}
                   localDiceSkin={diceSkin}
+                  onSelectDiceSkin={setDiceSkin}
                   lockedDiceCount={diceCount}
                   lockedGameMode={gameMode}
                   roomGameState={roomGameState}
@@ -627,6 +628,7 @@ function TitritGamesApp() {
                   localSeat={localSeat}
                   roomPlayers={roomPlayers}
                   localDiceSkin={diceSkin}
+                  onSelectDiceSkin={setDiceSkin}
                   localSpeaking={localSpeaking}
                   remoteSpeakingBySeat={remoteSpeakingBySeat}
                   roomMonopolyState={roomMonopolyState}
@@ -845,6 +847,7 @@ function TitritGamesApp() {
             reactionSfxMuted={reactionSfxMuted}
             onToggleReactionSfxMuted={toggleReactionSfxMuted}
             quickBluffChips={screen === 'mirage' ? getMirageQuickBluffChips(lang) : undefined}
+            mobileBottomSafeMargin={screen === 'room-menu' ? 164 : undefined}
           />
 
           {/* Non-Blocking Playful Reactions Overlay (Throwables, Trails & Soundboard) */}

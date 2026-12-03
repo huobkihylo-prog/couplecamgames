@@ -36,6 +36,7 @@ import { ThrowablePopover } from './ThrowableArtwork';
 import { GameFullscreenButton } from './GameFullscreenIcon';
 import { LocalSpeakingBars } from './VoiceStatusBadge';
 import { AdsterraIframeBanner } from './AdBanner';
+import { PreMatchSetupOverlay } from './PreMatchSetupOverlay';
 
 interface ParchisiDuoGameViewProps {
   localName: string;
@@ -44,6 +45,7 @@ interface ParchisiDuoGameViewProps {
   localSeat: RoomSeatIndex;
   roomPlayers: RoomPlayerSlot[];
   localDiceSkin: DiceSkin;
+  onSelectDiceSkin?: (skin: DiceSkin) => void;
   lockedDiceCount: ParchisiDiceCount;
   lockedGameMode: ParchisiMode;
   roomGameState: ParchisiState | null;
@@ -199,6 +201,7 @@ export function ParchisiDuoGameView({
   localSeat,
   roomPlayers,
   localDiceSkin,
+  onSelectDiceSkin,
   lockedDiceCount,
   lockedGameMode,
   roomGameState,
@@ -311,6 +314,7 @@ export function ParchisiDuoGameView({
   const [floatingReactions, setFloatingReactions] = useState<FloatingReactionItem[]>([]);
   const [turnSecondsLeft, setTurnSecondsLeft] = useState(PARCHISI_TURN_SECONDS);
   const [noMovesBanner, setNoMovesBanner] = useState(false);
+  const [confirmedMatchId, setConfirmedMatchId] = useState<string>('');
 
   const reactionIdRef = useRef(1);
   const lastRollSeqRef = useRef<number>(gameState.rollSeq);
@@ -721,8 +725,17 @@ export function ParchisiDuoGameView({
     commitHostState,
   ]);
 
+  const showPreMatchSetup = Boolean(
+    gameState.matchId &&
+      confirmedMatchId !== gameState.matchId &&
+      gameState.phase !== 'GAME_OVER' &&
+      gameState.rollSeq === 0 &&
+      (gameState.phase === 'WAIT_ROLL' || gameState.phase === 'READY'),
+  );
+
   // Host Smart AI Loop for ALL active AI seats (2P / 3P / 4P)
   useEffect(() => {
+    if (showPreMatchSetup) return;
     if (!isHost || isRollingAnim || isMoveAnimating) return;
     if (!isBotTurn(gameState)) return;
 
@@ -749,6 +762,7 @@ export function ParchisiDuoGameView({
       return () => window.clearTimeout(timer);
     }
   }, [
+    showPreMatchSetup,
     isHost,
     gameState,
     legalMoves.length,
@@ -760,7 +774,7 @@ export function ParchisiDuoGameView({
 
   // 30-second Turn Countdown Timer
   useEffect(() => {
-    if (gameState.phase !== 'WAIT_ROLL' && gameState.phase !== 'WAIT_MOVE') {
+    if (showPreMatchSetup || (gameState.phase !== 'WAIT_ROLL' && gameState.phase !== 'WAIT_MOVE')) {
       setTurnSecondsLeft(PARCHISI_TURN_SECONDS);
       return;
     }
@@ -791,6 +805,7 @@ export function ParchisiDuoGameView({
     const interval = window.setInterval(updateRemaining, 250);
     return () => window.clearInterval(interval);
   }, [
+    showPreMatchSetup,
     gameState.phase,
     gameState.turnStartedAt,
     gameState.stateSeq,
@@ -1290,6 +1305,16 @@ export function ParchisiDuoGameView({
 
       {/* Parcheesi Rules Guide Modal */}
       <ParchisiRulesModal open={rulesOpen} onClose={onCloseRules} />
+
+      {/* Pre-Match 3D Dice Skin Setup Overlay */}
+      <PreMatchSetupOverlay
+        open={showPreMatchSetup}
+        mode="dice"
+        selectedDiceSkin={localDiceSkin}
+        onSelectDiceSkin={(skin) => onSelectDiceSkin?.(skin)}
+        isHostOrAi={isHostOrAi}
+        onConfirm={() => setConfirmedMatchId(gameState.matchId)}
+      />
     </section>
   );
 }

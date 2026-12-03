@@ -1,0 +1,1205 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  BookOpen,
+  Bot,
+  Check,
+  Clock,
+  Copy,
+  Crown,
+  Dices,
+  Eye,
+  Lock,
+  LogOut,
+  Play,
+  Share2,
+  Timer,
+  Trophy,
+  UserPlus,
+  Users,
+} from 'lucide-react';
+import {
+  ROOM_SEAT_COLOR_ORDER,
+  ROOM_SEAT_HEX,
+  type AiOpponentCount,
+  type FloatingQuickReaction,
+  type MicAccessStatus,
+  type ParchisiDiceCount,
+  type ParchisiMode,
+  type RoomPlayerSlot,
+  type RoomReactionKind,
+  type RoomSeatIndex,
+  type ThrowableItemId,
+  type VoiceConnectionStatus,
+} from '../types/duoplay';
+import { MONOPOLY_TOKEN_ORDER, type MonopolyTokenId } from '../game/monopolyTypes';
+import type { PoolLaunchOptions } from '../game/poolTypes';
+import {
+  INITIAL_WALLET_COINS,
+  STAKE_TIERS,
+  canAffordStake,
+  canClaimFreeRefill,
+  type StakeTier,
+} from '../game/coinsEngine';
+import {
+  buildLeaderboardRows,
+  loadScoreboardStore,
+  resetScoreboardStore,
+  type ScoreboardGameKey,
+  type ScoreboardRosterPlayer,
+  type ScoreboardStore,
+} from '../game/scoreboard';
+import { loadGearPrefs } from '../utils/gearPrefs';
+import { buildRoomShareUrl, copyTextToClipboard } from '../utils/clipboard';
+import { isSeatBrieflyReconnecting } from '../utils/sessionPersistence';
+import { soundFx } from '../utils/soundFx';
+import { useI18n } from '../i18n/LanguageContext';
+import { getDefaultAiName, getLocalizedTokenName } from '../i18n/i18n';
+import { TitritLogo } from './TitritLogo';
+import { LanguageSwitcher } from './LanguageSwitcher';
+import { AudioSettingsPopover, MicControlButton } from './AudioSettingsPopover';
+import { VoiceStatusBadge } from './VoiceStatusBadge';
+import { InstallAppBanner } from './InstallAppBanner';
+import { AdsterraIframeBanner } from './AdBanner';
+import { CasinoChipSvg, GoldCoinSvg, WalletBadge } from './CasinoBettingUI';
+import { ThrowablePopover } from './ThrowableArtwork';
+import { ScoreboardModal } from './ScoreboardModal';
+import { GameBannerCard } from './GameBannerCard';
+import { ParchisiRulesModal } from './ParchisiRulesModal';
+import { MonopolyRulesModal } from './monopoly/MonopolyRulesModal';
+import { MirageRulesModal } from './mirage/MirageRulesModal';
+import { PoolRulesModal } from './pool/PoolArtwork';
+import { Hez2RulesModal } from './hez2/Hez2RulesModal';
+import { MonopolyTokenSvg } from './monopoly/MonopolyBoardArtwork';
+
+export interface RoomLobbyProps {
+  roomCode: string;
+  isHost: boolean;
+  isAIMode: boolean;
+  localSeat: RoomSeatIndex;
+  roomPlayers: RoomPlayerSlot[];
+  aiOpponentCount: AiOpponentCount;
+  guestConnected: boolean;
+  diceCount: ParchisiDiceCount;
+  gameMode?: ParchisiMode;
+  micMuted: boolean;
+  micStatus?: MicAccessStatus;
+  micHint?: string | null;
+  voiceStatus: VoiceConnectionStatus;
+  localSpeaking: boolean;
+  remoteSpeaking: boolean;
+  remoteSpeakingBySeat: Record<number, boolean>;
+  floatingReactions: FloatingQuickReaction[];
+  onSetDiceCount: (count: ParchisiDiceCount) => void;
+  onSetAiOpponentCount: (count: AiOpponentCount) => void;
+  onStartParcheesi: () => void;
+  onStartMonopoly: (hostToken: MonopolyTokenId, guestToken: MonopolyTokenId) => void;
+  onStartMirage: () => void;
+  onStartPool: (options: PoolLaunchOptions) => void;
+  onStartHez2: () => void;
+  onRetryVoiceCall: () => void;
+  onRequestLeaveRoom: () => void;
+  onSendRoomReaction: (
+    kind: RoomReactionKind,
+    item: string,
+    targetSeat?: RoomSeatIndex,
+  ) => Promise<boolean> | void;
+  reactionCooldownActive: boolean;
+  walletCoins: number;
+  selectedStake: StakeTier;
+  onSelectStake: (tier: StakeTier) => void;
+  onClaimFreeRefill: () => void;
+  onNotify?: (message: string, tone?: 'success' | 'info' | 'accent') => void;
+}
+
+const SEAT_INTERACTIVE_BG: readonly string[] = [
+  'bg-[#FFF8F6] border-[#F5D6CE] hover:border-[#FF5E4D]/55',
+  'bg-[#F3FBF6] border-[#CBE9D7] hover:border-[#16A34A]/55',
+  'bg-[#F4F8FF] border-[#CFE0FA] hover:border-[#2563EB]/55',
+  'bg-[#FFFBF0] border-[#F4DFAA] hover:border-[#D97706]/55',
+];
+
+function useIsDesktopLg(): boolean {
+  const [isDesktop, setIsDesktop] = useState<boolean>(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return true;
+    return window.matchMedia('(min-width: 1024px)').matches;
+  });
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia('(min-width: 1024px)');
+    const onChange = (e: MediaQueryListEvent) => setIsDesktop(e.matches);
+    setIsDesktop(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  return isDesktop;
+}
+
+export function RoomLobby({
+  roomCode,
+  isHost,
+  isAIMode,
+  localSeat,
+  roomPlayers,
+  aiOpponentCount,
+  guestConnected,
+  diceCount,
+  voiceStatus,
+  localSpeaking,
+  remoteSpeaking,
+  remoteSpeakingBySeat,
+  floatingReactions,
+  onSetDiceCount,
+  onSetAiOpponentCount,
+  onStartParcheesi,
+  onStartMonopoly,
+  onStartMirage,
+  onStartPool,
+  onStartHez2,
+  onRetryVoiceCall,
+  onRequestLeaveRoom,
+  onSendRoomReaction,
+  reactionCooldownActive,
+  walletCoins,
+  selectedStake,
+  onSelectStake,
+  onClaimFreeRefill,
+  onNotify,
+}: RoomLobbyProps) {
+  const { lang, t } = useI18n();
+  const isDesktopLg = useIsDesktopLg();
+  const initialGear = useMemo(() => loadGearPrefs(), []);
+
+  const [selectedGame, setSelectedGame] = useState<ScoreboardGameKey>('hez2');
+  const [scoreboardOpen, setScoreboardOpen] = useState(false);
+  const [scoreboardStore, setScoreboardStore] = useState<ScoreboardStore>(() => loadScoreboardStore());
+
+  const [copiedCode, setCopiedCode] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+
+  // Essential Match Rules Only (NO Dice Skin or Pool Cue Skin pickers in Lobby)
+  const [selectedToken, setSelectedToken] = useState<MonopolyTokenId>('hat');
+  const [poolGuideEnabled, setPoolGuideEnabled] = useState(true);
+  const [poolShotClockEnabled, setPoolShotClockEnabled] = useState(!isAIMode);
+  const [poolCallPocketEnabled, setPoolCallPocketEnabled] = useState(true);
+
+  const [openRulesGame, setOpenRulesGame] = useState<ScoreboardGameKey | null>(null);
+  const [throwTarget, setThrowTarget] = useState<{
+    seat: RoomSeatIndex;
+    name: string;
+    rect: DOMRect;
+  } | null>(null);
+  const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setScoreboardStore(loadScoreboardStore());
+  }, [scoreboardOpen, roomPlayers.length]);
+
+  useEffect(() => {
+    if (isAIMode) return;
+    const id = window.setInterval(() => setPresenceNowMs(Date.now()), 10_000);
+    return () => window.clearInterval(id);
+  }, [isAIMode]);
+
+  const canControlGame = isHost || isAIMode;
+  const activePlayerCount = Math.max(1, roomPlayers.length);
+  const canLaunchGame = canControlGame && (isAIMode || activePlayerCount >= 2 || guestConnected);
+  const partnerDefaultToken: MonopolyTokenId = selectedToken === 'car' ? 'dog' : 'car';
+
+  const slotBySeat = useMemo(() => {
+    const map = new Map<RoomSeatIndex, RoomPlayerSlot>();
+    for (const p of roomPlayers) {
+      map.set(p.seat, p);
+    }
+    return map;
+  }, [roomPlayers]);
+
+  const scoreboardRoster: ScoreboardRosterPlayer[] = useMemo(() => {
+    const list: ScoreboardRosterPlayer[] = [];
+    for (let s = 0; s < 4; s += 1) {
+      const seat = s as RoomSeatIndex;
+      const slot = slotBySeat.get(seat);
+      if (slot) {
+        list.push({
+          id: `seat-${seat}`,
+          seat,
+          name: slot.name,
+          coins: slot.coins ?? (seat === localSeat ? walletCoins : INITIAL_WALLET_COINS),
+          isBot: slot.isAi,
+        });
+      } else if (isAIMode && s <= aiOpponentCount) {
+        list.push({
+          id: `seat-${seat}`,
+          seat,
+          name: getDefaultAiName(s - 1, lang),
+          coins: INITIAL_WALLET_COINS,
+          isBot: true,
+        });
+      }
+    }
+    return list;
+  }, [slotBySeat, isAIMode, aiOpponentCount, lang, localSeat, walletCoins]);
+
+  const overallRows = useMemo(
+    () => buildLeaderboardRows(scoreboardStore, 'overall', scoreboardRoster),
+    [scoreboardStore, scoreboardRoster],
+  );
+
+  const pointsBySeat = useMemo(() => {
+    const map = new Map<number, number>();
+    for (const row of overallRows) {
+      map.set(row.seat, row.points);
+    }
+    return map;
+  }, [overallRows]);
+
+  const leaderRow = useMemo(
+    () => (overallRows.length > 0 && overallRows[0].points > 0 ? overallRows[0] : null),
+    [overallRows],
+  );
+
+  const handleCopyCode = async () => {
+    if (!roomCode || isAIMode) return;
+    const ok = await copyTextToClipboard(roomCode);
+    if (ok) {
+      soundFx.click();
+      setCopiedCode(true);
+      onNotify?.(t.toastCodeCopied, 'success');
+      window.setTimeout(() => setCopiedCode(false), 1800);
+    }
+  };
+
+  const handleShareInviteLink = async () => {
+    if (!roomCode || isAIMode) return;
+    const inviteUrl = buildRoomShareUrl(roomCode);
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        await navigator.share({
+          title: 'TitritGames',
+          text: `${t.shareInviteText} #${roomCode}`,
+          url: inviteUrl,
+        });
+        onNotify?.(t.toastInviteShared, 'success');
+        return;
+      } catch (err) {
+        if (err instanceof DOMException && err.name === 'AbortError') return;
+      }
+    }
+    const ok = await copyTextToClipboard(inviteUrl);
+    if (ok) {
+      soundFx.click();
+      setCopiedLink(true);
+      onNotify?.(t.toastLinkCopied, 'success');
+      window.setTimeout(() => setCopiedLink(false), 1800);
+    }
+  };
+
+  const handleStartSelectedGame = () => {
+    if (!canLaunchGame) return;
+    soundFx.click();
+    if (selectedGame === 'hez2') {
+      onStartHez2();
+    } else if (selectedGame === 'pool') {
+      onStartPool({
+        guideEnabled: poolGuideEnabled,
+        tableSkin: initialGear.poolCueSkin,
+        shotClockEnabled: poolShotClockEnabled,
+        callPocketEnabled: poolCallPocketEnabled,
+      });
+    } else if (selectedGame === 'parcheesi') {
+      onStartParcheesi();
+    } else if (selectedGame === 'monopoly') {
+      onStartMonopoly(selectedToken, partnerDefaultToken);
+    } else if (selectedGame === 'mirage') {
+      onStartMirage();
+    }
+  };
+
+  const gameBanners: readonly {
+    key: ScoreboardGameKey;
+    title: string;
+    genreTag: string;
+    playersBadge: string;
+    layoutClass: string;
+  }[] = [
+    {
+      key: 'hez2',
+      title: t.lobbyGameShortHez2,
+      genreTag: t.bannerTagHez2,
+      playersBadge: t.lobbyPlayersRange2to4,
+      layoutClass: 'aspect-[16/11] md:col-span-3 md:aspect-[16/9]',
+    },
+    {
+      key: 'pool',
+      title: t.lobbyGameShortPool,
+      genreTag: t.bannerTagPool,
+      playersBadge: t.lobbyPlayersRange1v1,
+      layoutClass: 'aspect-[16/11] md:col-span-3 md:aspect-[16/9]',
+    },
+    {
+      key: 'parcheesi',
+      title: t.lobbyGameShortParcheesi,
+      genreTag: t.bannerTagParcheesi,
+      playersBadge: t.lobbyPlayersRange2to4,
+      layoutClass: 'aspect-[16/11] md:col-span-2 md:aspect-[16/11]',
+    },
+    {
+      key: 'monopoly',
+      title: t.lobbyGameShortMonopoly,
+      genreTag: t.bannerTagMonopoly,
+      playersBadge: t.lobbyPlayersRange2to4,
+      layoutClass: 'aspect-[16/11] md:col-span-2 md:aspect-[16/11]',
+    },
+    {
+      key: 'mirage',
+      title: t.lobbyGameShortMirage,
+      genreTag: t.bannerTagMirage,
+      playersBadge: t.lobbyPlayersRange2to4,
+      layoutClass: 'col-span-2 aspect-[21/9] md:col-span-2 md:aspect-[16/11]',
+    },
+  ];
+
+  const effectivePotPlayers = isAIMode
+    ? Math.max(2, Math.min(4, 1 + aiOpponentCount))
+    : Math.max(2, Math.min(4, activePlayerCount));
+  const projectedPot = selectedStake * effectivePotPlayers;
+  const filledSeatCount = isAIMode ? 1 + aiOpponentCount : activePlayerCount;
+  const showRefillHint = canClaimFreeRefill(walletCoins);
+
+  const renderSeatCard = (seat: RoomSeatIndex, compactMobile: boolean) => {
+    const slot = slotBySeat.get(seat);
+    const isVirtualBot = !slot && isAIMode && seat <= aiOpponentCount;
+    const activeDisplay = slot || isVirtualBot;
+    const displayName = slot
+      ? slot.name
+      : isVirtualBot
+        ? getDefaultAiName(seat - 1, lang)
+        : t.waitingEllipsis;
+
+    const isLocal = seat === localSeat;
+    const isBot = Boolean(slot?.isAi || isVirtualBot);
+    const isSpeakingNow = isLocal
+      ? localSpeaking
+      : !isBot && Boolean(remoteSpeakingBySeat[seat] ?? (seat === 1 ? remoteSpeaking : false));
+    const isBrieflyDisconnected =
+      Boolean(slot) && !isAIMode && isSeatBrieflyReconnecting(slot?.lastSeen, presenceNowMs);
+
+    const seatCoins = slot?.coins ?? (isLocal ? walletCoins : INITIAL_WALLET_COINS);
+    const seatPoints = pointsBySeat.get(seat) ?? 0;
+    const isCrownHolder =
+      (leaderRow && leaderRow.seat === seat) ||
+      (!leaderRow && seat === 0 && Boolean(activeDisplay));
+    const canThrow = Boolean(slot && !isLocal && !isBot);
+
+    if (!activeDisplay) {
+      return (
+        <div
+          key={`${compactMobile ? 'm' : 'd'}-empty-${seat}`}
+          data-testid={`room-seat-empty-${seat}`}
+          className={`rounded-2xl border border-dashed border-[#DFD2BA] bg-[#FAF7F2]/80 flex items-center gap-2.5 ${
+            compactMobile ? 'px-2.5 py-2 min-h-[54px]' : 'px-3 py-2.5 min-h-[58px]'
+          }`}
+        >
+          <span
+            className={`${
+              compactMobile ? 'w-8 h-8' : 'w-9 h-9'
+            } rounded-full bg-white/85 border border-[#E6DAC6] text-[#9CA3AF] flex items-center justify-center shrink-0`}
+          >
+            <UserPlus className="w-3.5 h-3.5" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-xs font-bold text-[#6B7280] truncate">{t.waitingEllipsis}</p>
+          </div>
+        </div>
+      );
+    }
+
+    const inner = (
+      <div className="flex items-center gap-2.5 min-w-0 w-full">
+        <div className="relative shrink-0">
+          <div
+            style={{
+              backgroundColor: ROOM_SEAT_HEX[ROOM_SEAT_COLOR_ORDER[seat]]?.dot ?? '#143D3B',
+            }}
+            className={`${
+              compactMobile ? 'w-8 h-8 text-[11px]' : 'w-9 h-9 text-xs'
+            } rounded-full text-white font-black flex items-center justify-center border-2 border-white shadow-2xs transition-all ${
+              isSpeakingNow ? 'ring-2 ring-[#22C55E] ring-offset-1' : ''
+            }`}
+          >
+            {isBot ? <Bot className="w-4 h-4" /> : <span>{displayName.slice(0, 2).toUpperCase()}</span>}
+          </div>
+          {isCrownHolder && (
+            <span
+              aria-hidden="true"
+              className="absolute -top-1.5 -right-1 w-4 h-4 rounded-full bg-[#FEF3C6] border border-[#E5B53B] text-[#9A6A09] flex items-center justify-center shadow-2xs"
+            >
+              <Crown className="w-2.5 h-2.5" />
+            </span>
+          )}
+        </div>
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-1 min-w-0">
+            <span className="text-xs sm:text-[13px] font-extrabold text-[#1F242D] truncate">
+              {displayName}
+            </span>
+            {isLocal && (
+              <span className="text-[10px] font-bold text-[#143D3B]/70 shrink-0">{t.youTag}</span>
+            )}
+          </div>
+
+          <div className="mt-0.5 flex items-center gap-1 text-[10px] sm:text-[10.5px] font-bold tabular-nums whitespace-nowrap overflow-hidden">
+            <span className="text-[#143D3B] shrink-0">
+              {seatPoints} {t.scoreboardPointsUnit}
+            </span>
+            <span className="text-[#C8B9A2] shrink-0">·</span>
+            <span dir="ltr" className="inline-flex items-center gap-0.5 text-[#8A5C06] shrink-0">
+              <GoldCoinSvg size={11} />
+              {seatCoins.toLocaleString('en-US')}
+            </span>
+          </div>
+
+          {isBrieflyDisconnected && (
+            <span className="mt-0.5 inline-block text-[9.5px] font-bold text-[#B45309]">
+              {t.voiceStatusReconnecting}
+            </span>
+          )}
+        </div>
+      </div>
+    );
+
+    if (canThrow) {
+      return (
+        <button
+          key={`${compactMobile ? 'm' : 'd'}-seat-${seat}`}
+          type="button"
+          data-testid={`room-seat-card-${seat}`}
+          data-reaction-target={`seat-${seat}`}
+          aria-label={`${t.reactionTapToThrowAria} ${displayName}`}
+          onClick={(e) =>
+            setThrowTarget({
+              seat,
+              name: displayName,
+              rect: e.currentTarget.getBoundingClientRect(),
+            })
+          }
+          className={`w-full rounded-2xl border text-start transition-all cursor-pointer ${
+            SEAT_INTERACTIVE_BG[seat]
+          } ${compactMobile ? 'px-2.5 py-2 min-h-[54px]' : 'px-3 py-2.5 min-h-[58px]'} flex items-center`}
+        >
+          {inner}
+        </button>
+      );
+    }
+
+    return (
+      <div
+        key={`${compactMobile ? 'm' : 'd'}-seat-${seat}`}
+        data-testid={`room-seat-card-${seat}`}
+        data-reaction-target={`seat-${seat}`}
+        className={`w-full rounded-2xl bg-[#FFFDF9] border border-[#EAE1D3] ${
+          compactMobile ? 'px-2.5 py-2 min-h-[54px]' : 'px-3 py-2.5 min-h-[58px]'
+        } flex items-center`}
+      >
+        {inner}
+      </div>
+    );
+  };
+
+  const renderStartCta = (mobileCompact: boolean) => {
+    if (canControlGame) {
+      return (
+        <button
+          type="button"
+          data-testid={mobileCompact ? 'lobby-start-game-btn-mobile' : 'lobby-start-game-btn'}
+          disabled={!canLaunchGame}
+          onClick={handleStartSelectedGame}
+          className={`w-full ${
+            mobileCompact ? 'h-[48px] rounded-[16px] text-sm' : 'h-[54px] rounded-[18px] text-[15px]'
+          } px-4 font-black tracking-tight inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+            canLaunchGame
+              ? 'btn-shine tactile-btn-coral cursor-pointer shadow-[0_10px_24px_rgba(255,94,77,0.36)]'
+              : 'bg-white/15 text-[#DCEBE8]/75 border border-white/15 cursor-not-allowed'
+          }`}
+        >
+          {canLaunchGame ? (
+            <>
+              <Play className="w-4 h-4 fill-current shrink-0" />
+              <span>{t.lobbyStartGameBtn}</span>
+            </>
+          ) : (
+            <>
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>{t.roomMenuPlayWaitingBtn}</span>
+            </>
+          )}
+        </button>
+      );
+    }
+
+    return (
+      <div
+        role="status"
+        data-testid={mobileCompact ? 'lobby-guest-waiting-mobile' : 'lobby-guest-waiting'}
+        className={`w-full ${
+          mobileCompact ? 'h-[48px] rounded-[16px] text-xs' : 'h-[54px] rounded-[18px] text-sm'
+        } px-4 bg-white/12 border border-[#E5B53B]/35 text-[#FFE8A3] font-extrabold inline-flex items-center justify-center gap-2 text-center`}
+      >
+        <Clock className="w-4 h-4 shrink-0" />
+        <span className="truncate">{t.roomMenuGuestWaitingBadge}</span>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      data-testid="room-menu-view"
+      className="relative flex-1 min-h-0 flex flex-col bg-[#FAF7F2] text-[#143D3B]"
+    >
+      {/* Subtle Riad Royal Warm Porcelain Ambiance */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-0 overflow-hidden -z-0"
+        style={{
+          backgroundImage:
+            'radial-gradient(680px 360px at 8% 0%, rgba(229, 181, 59, 0.14), transparent 68%), radial-gradient(620px 380px at 92% 4%, rgba(20, 61, 59, 0.08), transparent 68%)',
+        }}
+      />
+
+      {/* 1. PRECISION ORGANIZED STICKY TOP TOOLBAR (ZERO WRAPPING ON 360px PHONES & WIDE PC) */}
+      <header
+        data-testid="room-lobby-header"
+        className="sticky top-0 z-30 shrink-0 w-full bg-[#FAF7F2]/92 backdrop-blur-md border-b border-[#EAE1D3] pwa-safe-top"
+      >
+        <div className="max-w-[1220px] mx-auto px-2 sm:px-6 h-[56px] flex flex-nowrap items-center justify-between gap-1 sm:gap-3">
+          {/* LEFT ZONE: Identity & Room Control */}
+          <div className="flex items-center gap-1 sm:gap-2.5 min-w-0 shrink-0">
+            <div className="shrink-0 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center [&>div]:scale-[0.78] sm:[&>div]:scale-100">
+              <TitritLogo size="sm" animated={false} iconOnlyBelowSm />
+            </div>
+
+            {!isAIMode ? (
+              <div className="h-8 sm:h-9 px-1.5 sm:px-2.5 rounded-full bg-white border border-[#E5DAC8] shadow-2xs inline-flex items-center gap-1 sm:gap-1.5 shrink-0">
+                <span
+                  dir="ltr"
+                  data-testid="room-menu-code"
+                  className="text-[10.5px] sm:text-xs font-black tracking-[0.08em] sm:tracking-[0.1em] text-[#143D3B] font-mono select-all"
+                >
+                  {roomCode}
+                </span>
+
+                <button
+                  type="button"
+                  data-testid="room-menu-copy-code"
+                  onClick={() => void handleCopyCode()}
+                  title={copiedCode ? t.codeCopiedBtn : t.copyCodeTitle}
+                  aria-label={copiedCode ? t.codeCopiedBtn : t.copyCodeTitle}
+                  className="w-6 h-6 sm:w-auto sm:h-7 sm:px-2 rounded-full bg-[#FAF6EE] hover:bg-[#FFF0EC] border border-[#E5DAC8] text-[#143D3B] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                >
+                  {copiedCode ? (
+                    <Check className="w-3 h-3 text-[#16A34A] shrink-0" />
+                  ) : (
+                    <Copy className="w-3 h-3 text-[#FF5E4D] shrink-0" />
+                  )}
+                  <span className="hidden lg:inline text-[11px] font-extrabold whitespace-nowrap">
+                    {copiedCode ? t.codeCopiedBtn : t.copyShort}
+                  </span>
+                </button>
+
+                <button
+                  type="button"
+                  data-testid="room-menu-share-invite"
+                  onClick={() => void handleShareInviteLink()}
+                  title={copiedLink ? t.linkCopiedBtn : t.shareInviteBtn}
+                  aria-label={copiedLink ? t.linkCopiedBtn : t.shareInviteBtn}
+                  className="hidden sm:inline-flex w-7 h-7 rounded-full bg-[#143D3B] hover:bg-[#1C5451] text-[#FFE082] items-center justify-center transition-colors cursor-pointer"
+                >
+                  {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                </button>
+              </div>
+            ) : (
+              <div
+                data-testid="room-lobby-solo-badge"
+                className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-full bg-white border border-[#E5DAC8] shadow-2xs inline-flex items-center gap-1 text-[10.5px] sm:text-xs font-extrabold text-[#143D3B] whitespace-nowrap shrink-0"
+              >
+                <Bot className="w-3.5 h-3.5 text-[#FF5E4D] shrink-0" />
+                <span className="hidden min-[440px]:inline">{t.lobbySoloBadge}</span>
+                <span className="min-[440px]:hidden">{t.toolbarAiShort}</span>
+              </div>
+            )}
+          </div>
+
+          {/* RIGHT ZONE: Economy, Ranking & Audio Tools */}
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+            <div className="shrink-0 max-[400px]:scale-[0.9] max-[400px]:-mx-1">
+              <WalletBadge
+                coins={walletCoins}
+                onClaimRefill={onClaimFreeRefill}
+                compact
+                testIdPrefix="room-menu-wallet"
+              />
+            </div>
+
+            <button
+              type="button"
+              data-testid="room-lobby-ranking-btn"
+              onClick={() => {
+                soundFx.click();
+                setScoreboardOpen(true);
+              }}
+              aria-label={t.rankingBtnLabel}
+              className="h-8 sm:h-9 w-8 md:w-auto md:px-3 rounded-full bg-gradient-to-b from-[#FFFDF4] to-[#FEF2CC] border border-[#DFB545] text-[#5B3B05] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-2xs hover:brightness-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <Trophy className="w-3.5 h-3.5 text-[#B98512] shrink-0" />
+              <span className="hidden md:inline">{t.rankingBtnLabel}</span>
+            </button>
+
+            <LanguageSwitcher compactMobile />
+
+            <MicControlButton testId="room-menu-mic-toggle" size="sm" />
+            <AudioSettingsPopover triggerTestId="room-lobby-audio-btn" size="sm" />
+
+            <span
+              aria-hidden="true"
+              className="hidden sm:block h-5 w-px bg-[#DFD4C2] mx-0.5 shrink-0"
+            />
+
+            <button
+              type="button"
+              data-testid="room-lobby-leave-btn"
+              onClick={onRequestLeaveRoom}
+              title={t.leaveRoom}
+              aria-label={t.leaveRoom}
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 hover:bg-[#FFF0EE] border border-[#E5DAC8] hover:border-[#FCA5A5] text-[#143D3B]/70 hover:text-[#FF5E4D] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+            >
+              <LogOut className="w-3.5 h-3.5 rtl:rotate-180" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* SCROLLABLE ADAPTIVE PORTAL BODY */}
+      <main className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto">
+        {/* Floating Quick Reactions Layer */}
+        {floatingReactions.length > 0 && (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none fixed inset-x-0 bottom-36 lg:bottom-24 z-40 flex justify-center overflow-hidden"
+          >
+            <div className="relative w-72 h-40">
+              {floatingReactions.map((r) => (
+                <div
+                  key={r.id}
+                  style={{ left: `calc(50% + ${r.offsetX}px)` }}
+                  className="absolute bottom-0 -translate-x-1/2 flex flex-col items-center animate-bounce"
+                >
+                  <span className="text-3xl sm:text-4xl drop-shadow-sm">{r.emoji}</span>
+                  <span className="mt-0.5 px-2 py-0.5 rounded-full bg-white/95 border border-[#EAE4DC] text-[10px] font-bold text-[#1F242D] shadow-xs whitespace-nowrap">
+                    {r.senderName}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        <div className="max-w-[1220px] mx-auto px-3 sm:px-6 pt-3.5 lg:py-5 pb-[166px] lg:pb-10">
+          <div className="mb-3">
+            <InstallAppBanner />
+          </div>
+
+          {/* 12-COLUMN DESKTOP DASHBOARD / SINGLE-COLUMN MOBILE APP FLOW */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
+            {/* LEFT / MAIN COLUMN (`lg:col-span-8`) */}
+            <div className="lg:col-span-8 space-y-3.5 lg:space-y-4 min-w-0">
+              {/* MOBILE COMPACT 4-SEAT PLAYERS STRIP (`< 1024px`) */}
+              <section
+                aria-label={t.roomMenuPlayersCountLabel}
+                className="lg:hidden space-y-2"
+              >
+                <div className="flex items-center justify-between gap-2 px-0.5">
+                  <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#143D3B]">
+                    <Users className="w-3.5 h-3.5 text-[#E5B53B]" />
+                    <span>{t.roomMenuPlayersCountLabel}</span>
+                    <span className="text-[#6B7280] font-bold tabular-nums">
+                      · {filledSeatCount}/4
+                    </span>
+                  </div>
+                  {!isAIMode && (
+                    <VoiceStatusBadge status={voiceStatus} onRetry={onRetryVoiceCall} />
+                  )}
+                </div>
+
+                <div
+                  data-testid="room-lobby-players-strip-mobile"
+                  className="grid grid-cols-2 gap-2"
+                >
+                  {([0, 1, 2, 3] as RoomSeatIndex[]).map((seat) => renderSeatCard(seat, true))}
+                </div>
+              </section>
+
+              {/* ADAPTIVE PRO-GAMER 5-GAME BANNER GRID */}
+              <section aria-label={t.lobbyStartGameBtn} className="space-y-3">
+                <div
+                  data-testid="room-lobby-game-deck"
+                  className="grid grid-cols-2 md:grid-cols-6 gap-2.5 lg:gap-3.5"
+                >
+                  {gameBanners.map((banner) => (
+                    <GameBannerCard
+                      key={banner.key}
+                      gameKey={banner.key}
+                      title={banner.title}
+                      genreTag={banner.genreTag}
+                      playersBadge={banner.playersBadge}
+                      selectedLabel={t.selectedBadge}
+                      selected={selectedGame === banner.key}
+                      isRtl={lang === 'ar'}
+                      onSelect={() => {
+                        soundFx.click();
+                        setSelectedGame(banner.key);
+                      }}
+                      className={banner.layoutClass}
+                    />
+                  ))}
+                </div>
+
+                {/* ESSENTIAL MATCH OPTIONS STRIP (NO DICE SKIN OR POOL CUE SKIN PICKERS) */}
+                <div
+                  data-testid="room-lobby-rules-strip"
+                  className="rounded-2xl bg-white/95 border border-[#EAE1D3] px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-[0_4px_14px_rgba(20,61,59,0.04)]"
+                >
+                  <div className="flex flex-wrap items-center gap-2 min-w-0">
+                    {isAIMode && (
+                      <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[#FAF6EE] border border-[#E6DAC6]">
+                        <span className="px-2 text-[11px] font-extrabold text-[#5A6270] whitespace-nowrap">
+                          {t.roomMenuAiOpponentsLabel}
+                        </span>
+                        {([1, 2, 3] as AiOpponentCount[]).map((count) => {
+                          const active = aiOpponentCount === count;
+                          const label =
+                            count === 1 ? t.roomMenuAi1 : count === 2 ? t.roomMenuAi2 : t.roomMenuAi3;
+                          return (
+                            <button
+                              key={count}
+                              type="button"
+                              data-testid={`lobby-ai-count-${count}`}
+                              aria-pressed={active}
+                              onClick={() => {
+                                soundFx.click();
+                                onSetAiOpponentCount(count);
+                              }}
+                              className={`px-2 py-1 rounded-full text-[11px] font-extrabold transition-all cursor-pointer whitespace-nowrap ${
+                                active
+                                  ? 'bg-[#143D3B] text-[#FFFDF9]'
+                                  : 'text-[#5A6270] hover:text-[#143D3B]'
+                              }`}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {selectedGame === 'parcheesi' && (
+                      <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full bg-[#FAF6EE] border border-[#E6DAC6]">
+                        <span className="px-2 text-[11px] font-extrabold text-[#5A6270] inline-flex items-center gap-1 whitespace-nowrap">
+                          <Dices className="w-3.5 h-3.5 text-[#FF5E4D]" />
+                          {t.roomMenuDiceLabel}
+                        </span>
+                        {([1, 2] as ParchisiDiceCount[]).map((cnt) => {
+                          const active = diceCount === cnt;
+                          return (
+                            <button
+                              key={cnt}
+                              type="button"
+                              disabled={!canControlGame}
+                              data-testid={`lobby-parcheesi-dice-${cnt}`}
+                              aria-pressed={active}
+                              onClick={() => {
+                                soundFx.click();
+                                onSetDiceCount(cnt);
+                              }}
+                              className={`px-2.5 py-1 rounded-full text-[11px] font-extrabold transition-all whitespace-nowrap ${
+                                active
+                                  ? 'bg-[#143D3B] text-[#FFFDF9]'
+                                  : 'text-[#5A6270] hover:text-[#143D3B]'
+                              } ${canControlGame ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'}`}
+                            >
+                              {cnt === 1 ? t.roomMenuDice1 : t.roomMenuDice2}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {selectedGame === 'monopoly' && (
+                      <div className="inline-flex items-center gap-1.5 flex-wrap">
+                        <span className="text-[11px] font-extrabold text-[#5A6270]">
+                          {t.roomMenuMonopolyTokenLabel}:
+                        </span>
+                        <div className="inline-flex items-center gap-1">
+                          {MONOPOLY_TOKEN_ORDER.map((tok) => {
+                            const active = selectedToken === tok;
+                            return (
+                              <button
+                                key={tok}
+                                type="button"
+                                data-testid={`lobby-monopoly-token-${tok}`}
+                                aria-label={getLocalizedTokenName(tok, lang)}
+                                aria-pressed={active}
+                                onClick={() => {
+                                  soundFx.click();
+                                  setSelectedToken(tok);
+                                }}
+                                className={`w-8 h-8 rounded-xl border flex items-center justify-center p-1 transition-all cursor-pointer ${
+                                  active
+                                    ? 'bg-[#FFFDF4] border-[#143D3B] ring-2 ring-[#E5B53B]/50'
+                                    : 'bg-[#FAF7F2] border-[#E6DAC6] hover:border-[#143D3B]/45'
+                                }`}
+                              >
+                                <MonopolyTokenSvg token={tok} accentColor="#143D3B" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+
+                    {selectedGame === 'pool' && (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <button
+                          type="button"
+                          data-testid="lobby-pool-guide-toggle"
+                          aria-pressed={poolGuideEnabled}
+                          onClick={() => {
+                            soundFx.click();
+                            setPoolGuideEnabled((v) => !v);
+                          }}
+                          className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                            poolGuideEnabled
+                              ? 'bg-[#143D3B] text-[#FFFDF9] border-[#143D3B]'
+                              : 'bg-[#FAF6EE] text-[#5A6270] border-[#E6DAC6]'
+                          }`}
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>{t.poolGuideLabel}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="lobby-pool-clock-toggle"
+                          aria-pressed={poolShotClockEnabled}
+                          onClick={() => {
+                            soundFx.click();
+                            setPoolShotClockEnabled((v) => !v);
+                          }}
+                          className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                            poolShotClockEnabled
+                              ? 'bg-[#143D3B] text-[#FFFDF9] border-[#143D3B]'
+                              : 'bg-[#FAF6EE] text-[#5A6270] border-[#E6DAC6]'
+                          }`}
+                        >
+                          <Timer className="w-3 h-3" />
+                          <span>{t.poolShotClockLabel}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          data-testid="lobby-pool-call8-toggle"
+                          aria-pressed={poolCallPocketEnabled}
+                          onClick={() => {
+                            soundFx.click();
+                            setPoolCallPocketEnabled((v) => !v);
+                          }}
+                          className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+                            poolCallPocketEnabled
+                              ? 'bg-[#143D3B] text-[#FFFDF9] border-[#143D3B]'
+                              : 'bg-[#FAF6EE] text-[#5A6270] border-[#E6DAC6]'
+                          }`}
+                        >
+                          <span>8● {t.poolCallPocketLabel}</span>
+                        </button>
+                      </div>
+                    )}
+
+                    {!isAIMode && (selectedGame === 'hez2' || selectedGame === 'mirage') && (
+                      <span className="text-xs font-extrabold text-[#143D3B]">
+                        {selectedGame === 'hez2' ? t.lobbyGameShortHez2 : t.lobbyGameShortMirage}
+                        <span className="mx-1.5 text-[#C8B9A2]">·</span>
+                        <span className="text-[#6B7280] font-bold">
+                          {selectedGame === 'hez2' ? t.bannerTagHez2 : t.bannerTagMirage}
+                        </span>
+                      </span>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    data-testid="lobby-selected-game-rules-btn"
+                    onClick={() => {
+                      soundFx.click();
+                      setOpenRulesGame(selectedGame);
+                    }}
+                    className="h-8 px-3 rounded-full bg-[#FAF6EE] hover:bg-[#FFF0EC] border border-[#E6DAC6] text-[11px] font-extrabold text-[#143D3B] inline-flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <BookOpen className="w-3.5 h-3.5 text-[#FF5E4D]" />
+                    <span>{t.roomMenuMonopolyRulesLink}</span>
+                  </button>
+                </div>
+              </section>
+
+              {/* CLEAN RESPONSIVE ADSTERRA BANNER (STRICTLY 1 MOUNTED PER VIEWPORT) */}
+              <div
+                data-testid="lobby-footer-ad-slot"
+                className="pt-1 w-full flex flex-col items-center justify-center"
+              >
+                {isDesktopLg ? (
+                  <AdsterraIframeBanner variant="728x90" testId="lobby-ad-desktop" />
+                ) : (
+                  <AdsterraIframeBanner variant="320x50" testId="lobby-ad-mobile" />
+                )}
+              </div>
+            </div>
+
+            {/* RIGHT CONTROL SIDEBAR (`lg:col-span-4 lg:sticky lg:top-[76px]`, DESKTOP ONLY) */}
+            <aside className="hidden lg:flex lg:col-span-4 lg:sticky lg:top-[76px] flex-col gap-4 min-w-0">
+              {/* 1. ROOM ROSTER CARD */}
+              <section
+                aria-label={t.roomMenuPlayersCountLabel}
+                data-testid="room-lobby-players-strip"
+                className="bg-white/95 rounded-[24px] border border-[#EAE1D3] p-4 shadow-[0_8px_24px_rgba(20,61,59,0.05)] space-y-2.5"
+              >
+                <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#F2EAE0]">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-xl bg-[#FAF5EB] border border-[#EAE1D3] text-[#143D3B] flex items-center justify-center shrink-0">
+                      <Users className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="text-sm font-black tracking-tight text-[#143D3B]">
+                      {t.roomMenuPlayersCountLabel}
+                    </span>
+                    <span className="text-xs font-bold text-[#6B7280] tabular-nums">
+                      · {filledSeatCount}/4
+                    </span>
+                  </div>
+
+                  {!isAIMode && (
+                    <VoiceStatusBadge status={voiceStatus} onRetry={onRetryVoiceCall} />
+                  )}
+                </div>
+
+                <div className="space-y-2">
+                  {([0, 1, 2, 3] as RoomSeatIndex[]).map((seat) => renderSeatCard(seat, false))}
+                </div>
+              </section>
+
+              {/* 2. VIP CASINO STAKES & LAUNCH DOCK */}
+              <section
+                data-testid="room-lobby-launch-dock"
+                aria-label={t.tableStakesLabel}
+                className="rounded-[24px] bg-gradient-to-b from-[#1A524F] to-[#113635] border border-[#E5B53B]/45 p-4 shadow-[0_18px_38px_rgba(20,61,59,0.28)] text-[#FFFDF9] space-y-3.5"
+              >
+                {/* Header: Table Stakes + Glowing Gold Pot */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[#FCE588] to-[#D4A024] text-[#452C03] flex items-center justify-center shadow-xs shrink-0">
+                      <Crown className="w-3.5 h-3.5" />
+                    </span>
+                    <span className="text-sm font-black tracking-tight text-[#FFF8E6] truncate">
+                      {t.tableStakesLabel}
+                    </span>
+                  </div>
+
+                  {selectedStake > 0 ? (
+                    <div
+                      data-testid="stake-projected-pot"
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-[#2D240E]/90 to-[#3E2F10]/90 border border-[#E5B53B]/75 text-xs font-extrabold text-[#FFE699] shadow-[0_0_14px_rgba(229,181,59,0.24)] shrink-0"
+                    >
+                      <GoldCoinSvg size={14} />
+                      <span>{t.lobbyPotShort}:</span>
+                      <span dir="ltr" className="font-black text-white tabular-nums">
+                        {projectedPot.toLocaleString('en-US')}
+                      </span>
+                    </div>
+                  ) : (
+                    <span
+                      data-testid="stake-projected-pot"
+                      className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold text-[#DCEBE8] shrink-0"
+                    >
+                      {t.casinoStakeFreeLabel}
+                    </span>
+                  )}
+                </div>
+
+                {!canControlGame && (
+                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#FFE596]">
+                    <Lock className="w-3 h-3 shrink-0" />
+                    <span>{t.casinoStakeHostOnly}</span>
+                  </div>
+                )}
+
+                {/* 5 High-Res 3D Casino Chip Tiers */}
+                <div
+                  role="radiogroup"
+                  aria-label={t.tableStakesLabel}
+                  className="grid grid-cols-5 gap-1.5"
+                >
+                  {STAKE_TIERS.map((tier) => {
+                    const active = selectedStake === tier;
+                    const affordable = canAffordStake(walletCoins, tier);
+                    const disabled = !canControlGame || !affordable;
+
+                    return (
+                      <button
+                        key={tier}
+                        type="button"
+                        role="radio"
+                        aria-checked={active}
+                        data-testid={`stake-tier-${tier}`}
+                        disabled={disabled}
+                        onClick={() => {
+                          soundFx.click();
+                          onSelectStake(tier);
+                        }}
+                        className={`rounded-2xl border px-1 py-2 flex flex-col items-center justify-center gap-1 transition-all ${
+                          active
+                            ? 'bg-white/20 border-[#E5B53B] ring-2 ring-[#E5B53B]/45 -translate-y-0.5 shadow-[0_8px_16px_rgba(229,181,59,0.22)]'
+                            : affordable
+                              ? 'bg-white/7 border-white/14 hover:bg-white/14 hover:border-[#E5B53B]/55'
+                              : 'bg-white/4 border-white/8 opacity-40'
+                        } ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                      >
+                        <CasinoChipSvg
+                          tier={tier}
+                          size={34}
+                          labelOverride={tier === 0 ? '0' : String(tier)}
+                        />
+                        <span className="text-[10px] font-extrabold text-[#FFFDF9] tabular-nums leading-none">
+                          {tier === 0 ? t.casinoStakeFreeLabel : String(tier)}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {showRefillHint && (
+                  <p className="text-[11px] font-bold text-[#FFE596] text-center">
+                    {t.casinoInsufficientShort}
+                  </p>
+                )}
+
+                {/* Full-Width 54px Coral-Vermilion Start Game CTA */}
+                {renderStartCta(false)}
+              </section>
+            </aside>
+          </div>
+        </div>
+      </main>
+
+      {/* MOBILE FIXED THUMB-ZONE VIP STAKES & LAUNCH DOCK (`< 1024px`) */}
+      <div
+        data-testid="room-lobby-mobile-dock"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-25 bg-[#123837]/96 backdrop-blur-lg border-t border-[#E5B53B]/45 px-3 pt-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(12,38,37,0.36)] text-[#FFFDF9] space-y-2"
+      >
+        {/* Row 1: Compact 5 3D Casino Chips + Live Gold Pot Pill */}
+        <div className="flex items-center justify-between gap-2">
+          <div
+            role="radiogroup"
+            aria-label={t.tableStakesLabel}
+            className="flex-1 grid grid-cols-5 gap-1 min-w-0"
+          >
+            {STAKE_TIERS.map((tier) => {
+              const active = selectedStake === tier;
+              const affordable = canAffordStake(walletCoins, tier);
+              const disabled = !canControlGame || !affordable;
+
+              return (
+                <button
+                  key={`mobile-${tier}`}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  data-testid={`mobile-stake-tier-${tier}`}
+                  disabled={disabled}
+                  onClick={() => {
+                    soundFx.click();
+                    onSelectStake(tier);
+                  }}
+                  className={`rounded-xl border py-1 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-all ${
+                    active
+                      ? 'bg-white/22 border-[#E5B53B] ring-1 ring-[#E5B53B]/60'
+                      : affordable
+                        ? 'bg-white/8 border-white/12'
+                        : 'bg-white/4 border-white/8 opacity-40'
+                  } ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                >
+                  <CasinoChipSvg
+                    tier={tier}
+                    size={26}
+                    labelOverride={tier === 0 ? '0' : String(tier)}
+                  />
+                  <span className="text-[9px] font-extrabold text-[#FFFDF9] tabular-nums leading-none truncate max-w-full">
+                    {tier === 0 ? t.casinoStakeFreeLabel : String(tier)}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div
+            data-testid="mobile-stake-projected-pot"
+            className="shrink-0 inline-flex flex-col items-end justify-center px-2.5 py-1 rounded-xl bg-gradient-to-b from-[#2D240E]/90 to-[#3E2F10]/90 border border-[#E5B53B]/65"
+          >
+            <span className="text-[9px] font-extrabold text-[#FFE699] uppercase tracking-wider leading-none">
+              {t.lobbyPotShort}
+            </span>
+            <span dir="ltr" className="mt-0.5 inline-flex items-center gap-1 text-xs font-black text-white tabular-nums leading-none">
+              <GoldCoinSvg size={12} />
+              {selectedStake > 0 ? projectedPot.toLocaleString('en-US') : '0'}
+            </span>
+          </div>
+        </div>
+
+        {/* Row 2: Full-Width 48px Thumb-Friendly Start Game Button */}
+        {renderStartCta(true)}
+      </div>
+
+      {/* Throwable Reaction Popover */}
+      {throwTarget && (
+        <ThrowablePopover
+          open
+          targetName={throwTarget.name}
+          anchorRect={throwTarget.rect}
+          cooldownActive={reactionCooldownActive}
+          onSelect={(item: ThrowableItemId) => {
+            void onSendRoomReaction('throw', item, throwTarget.seat);
+            setThrowTarget(null);
+          }}
+          onClose={() => setThrowTarget(null)}
+        />
+      )}
+
+      {/* Fluid 60fps Ranking & Scoreboard Modal */}
+      <ScoreboardModal
+        open={scoreboardOpen}
+        onClose={() => setScoreboardOpen(false)}
+        store={scoreboardStore}
+        roster={scoreboardRoster}
+        canReset={canControlGame}
+        onResetScores={() => {
+          const cleared = resetScoreboardStore();
+          setScoreboardStore(cleared);
+        }}
+      />
+
+      {/* Per-Game Rules Modals */}
+      <ParchisiRulesModal open={openRulesGame === 'parcheesi'} onClose={() => setOpenRulesGame(null)} />
+      <MonopolyRulesModal open={openRulesGame === 'monopoly'} onClose={() => setOpenRulesGame(null)} />
+      <MirageRulesModal open={openRulesGame === 'mirage'} onClose={() => setOpenRulesGame(null)} />
+      <PoolRulesModal open={openRulesGame === 'pool'} onClose={() => setOpenRulesGame(null)} />
+      <Hez2RulesModal open={openRulesGame === 'hez2'} onClose={() => setOpenRulesGame(null)} />
+    </div>
+  );
+}

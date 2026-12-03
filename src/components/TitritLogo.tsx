@@ -4,6 +4,7 @@ export interface TitritLogoProps {
   size?: 'sm' | 'md' | 'lg';
   layout?: 'inline' | 'stacked';
   animated?: boolean;
+  iconOnlyBelowSm?: boolean;
   className?: string;
 }
 
@@ -18,6 +19,7 @@ export function TitritLogo({
   size = 'md',
   layout = 'inline',
   animated = true,
+  iconOnlyBelowSm = false,
   className = '',
 }: TitritLogoProps) {
   const uid = useId().replace(/:/g, '');
@@ -263,7 +265,9 @@ export function TitritLogo({
       <div
         role="img"
         aria-label="TITRITGames"
-        className="relative overflow-hidden inline-flex items-baseline leading-none py-0.5"
+        className={`relative overflow-hidden items-baseline leading-none py-0.5 ${
+          iconOnlyBelowSm ? 'hidden sm:inline-flex' : 'inline-flex'
+        }`}
       >
         <span
           className={`${dims.titleSize} font-black tracking-[0.04em] text-[#143D3B]`}
