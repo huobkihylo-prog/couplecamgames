@@ -60,7 +60,7 @@ import { AudioSettingsPopover, MicControlButton } from './AudioSettingsPopover';
 import { VoiceStatusBadge } from './VoiceStatusBadge';
 import { InstallAppBanner } from './InstallAppBanner';
 import { AdsterraIframeBanner } from './AdBanner';
-import { CasinoChipSvg, GoldCoinSvg, WalletBadge } from './CasinoBettingUI';
+import { CasinoChipSvg, GoldCoinSvg, RewardSmartlinkButton, WalletBadge } from './CasinoBettingUI';
 import { ThrowablePopover } from './ThrowableArtwork';
 import { ScoreboardModal } from './ScoreboardModal';
 import { GameBannerCard } from './GameBannerCard';
@@ -69,6 +69,7 @@ import { MonopolyRulesModal } from './monopoly/MonopolyRulesModal';
 import { MirageRulesModal } from './mirage/MirageRulesModal';
 import { PoolRulesModal } from './pool/PoolArtwork';
 import { Hez2RulesModal } from './hez2/Hez2RulesModal';
+import { ImpostorRulesModal } from './impostor/ImpostorRulesModal';
 import { MonopolyTokenSvg } from './monopoly/MonopolyBoardArtwork';
 
 export interface RoomLobbyProps {
@@ -96,6 +97,7 @@ export interface RoomLobbyProps {
   onStartMirage: () => void;
   onStartPool: (options: PoolLaunchOptions) => void;
   onStartHez2: () => void;
+  onStartImpostor: () => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
   onSendRoomReaction: (
@@ -157,6 +159,7 @@ export function RoomLobby({
   onStartMirage,
   onStartPool,
   onStartHez2,
+  onStartImpostor,
   onRetryVoiceCall,
   onRequestLeaveRoom,
   onSendRoomReaction,
@@ -313,6 +316,8 @@ export function RoomLobby({
       onStartMonopoly(selectedToken, partnerDefaultToken);
     } else if (selectedGame === 'mirage') {
       onStartMirage();
+    } else if (selectedGame === 'impostor') {
+      onStartImpostor();
     }
   };
 
@@ -328,35 +333,42 @@ export function RoomLobby({
       title: t.lobbyGameShortHez2,
       genreTag: t.bannerTagHez2,
       playersBadge: t.lobbyPlayersRange2to4,
-      layoutClass: 'aspect-[16/11] md:col-span-3 md:aspect-[16/9]',
+      layoutClass: 'aspect-[16/11]',
     },
     {
       key: 'pool',
       title: t.lobbyGameShortPool,
       genreTag: t.bannerTagPool,
       playersBadge: t.lobbyPlayersRange1v1,
-      layoutClass: 'aspect-[16/11] md:col-span-3 md:aspect-[16/9]',
+      layoutClass: 'aspect-[16/11]',
     },
     {
       key: 'parcheesi',
       title: t.lobbyGameShortParcheesi,
       genreTag: t.bannerTagParcheesi,
       playersBadge: t.lobbyPlayersRange2to4,
-      layoutClass: 'aspect-[16/11] md:col-span-2 md:aspect-[16/11]',
+      layoutClass: 'aspect-[16/11]',
     },
     {
       key: 'monopoly',
       title: t.lobbyGameShortMonopoly,
       genreTag: t.bannerTagMonopoly,
       playersBadge: t.lobbyPlayersRange2to4,
-      layoutClass: 'aspect-[16/11] md:col-span-2 md:aspect-[16/11]',
+      layoutClass: 'aspect-[16/11]',
     },
     {
       key: 'mirage',
       title: t.lobbyGameShortMirage,
       genreTag: t.bannerTagMirage,
       playersBadge: t.lobbyPlayersRange2to4,
-      layoutClass: 'col-span-2 aspect-[21/9] md:col-span-2 md:aspect-[16/11]',
+      layoutClass: 'aspect-[16/11]',
+    },
+    {
+      key: 'impostor',
+      title: t.lobbyGameShortImpostor,
+      genreTag: t.bannerTagImpostor,
+      playersBadge: t.lobbyPlayersRange3to4Voice,
+      layoutClass: 'aspect-[16/11]',
     },
   ];
 
@@ -638,6 +650,7 @@ export function RoomLobby({
                 coins={walletCoins}
                 onClaimRefill={onClaimFreeRefill}
                 compact
+                hideRefillBelowSm
                 testIdPrefix="room-menu-wallet"
               />
             </div>
@@ -727,9 +740,17 @@ export function RoomLobby({
                       · {filledSeatCount}/4
                     </span>
                   </div>
-                  {!isAIMode && (
-                    <VoiceStatusBadge status={voiceStatus} onRetry={onRetryVoiceCall} />
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isAIMode && (
+                      <VoiceStatusBadge status={voiceStatus} onRetry={onRetryVoiceCall} />
+                    )}
+                    <RewardSmartlinkButton
+                      onClaimRefill={onClaimFreeRefill}
+                      compact
+                      visibility="belowSm"
+                      testId="mobile-lobby-wallet-refill-btn"
+                    />
+                  </div>
                 </div>
 
                 <div
@@ -740,11 +761,11 @@ export function RoomLobby({
                 </div>
               </section>
 
-              {/* ADAPTIVE PRO-GAMER 5-GAME BANNER GRID */}
+              {/* ADAPTIVE PRO-GAMER 6-GAME BANNER GRID */}
               <section aria-label={t.lobbyStartGameBtn} className="space-y-3">
                 <div
                   data-testid="room-lobby-game-deck"
-                  className="grid grid-cols-2 md:grid-cols-6 gap-2.5 lg:gap-3.5"
+                  className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 lg:gap-3.5"
                 >
                   {gameBanners.map((banner) => (
                     <GameBannerCard
@@ -1085,9 +1106,16 @@ export function RoomLobby({
                 </div>
 
                 {showRefillHint && (
-                  <p className="text-[11px] font-bold text-[#FFE596] text-center">
-                    {t.casinoInsufficientShort}
-                  </p>
+                  <div className="flex items-center justify-between gap-2 rounded-xl bg-white/8 border border-[#E5B53B]/35 px-2.5 py-1.5">
+                    <p className="text-[11px] font-bold text-[#FFE596]">
+                      {t.casinoInsufficientShort}
+                    </p>
+                    <RewardSmartlinkButton
+                      onClaimRefill={onClaimFreeRefill}
+                      compact
+                      testId="desktop-low-balance-refill-btn"
+                    />
+                  </div>
                 )}
 
                 {/* Full-Width 54px Coral-Vermilion Start Game CTA */}
@@ -1200,6 +1228,7 @@ export function RoomLobby({
       <MirageRulesModal open={openRulesGame === 'mirage'} onClose={() => setOpenRulesGame(null)} />
       <PoolRulesModal open={openRulesGame === 'pool'} onClose={() => setOpenRulesGame(null)} />
       <Hez2RulesModal open={openRulesGame === 'hez2'} onClose={() => setOpenRulesGame(null)} />
+      <ImpostorRulesModal open={openRulesGame === 'impostor'} onClose={() => setOpenRulesGame(null)} />
     </div>
   );
 }

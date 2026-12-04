@@ -4,6 +4,7 @@ import type { MirageState } from './mirageTypes';
 import { getMiragePodiumSeats } from './mirageEngine';
 import type { PoolState } from './poolTypes';
 import type { Hez2State } from './hez2Types';
+import type { ImpostorState } from './impostorTypes';
 
 export const WALLET_STORAGE_KEY = 'titrit_wallet_v1';
 export const INITIAL_WALLET_COINS = 1000;
@@ -14,7 +15,7 @@ export const MAX_LEDGER_HISTORY = 32;
 export const STAKE_TIERS = [0, 50, 100, 250, 500] as const;
 export type StakeTier = (typeof STAKE_TIERS)[number];
 
-export type CasinoGameKey = 'parcheesi' | 'monopoly' | 'mirage' | 'pool' | 'hez2';
+export type CasinoGameKey = 'parcheesi' | 'monopoly' | 'mirage' | 'pool' | 'hez2' | 'impostor';
 
 export interface ActiveMatchStake {
   matchId: string;
@@ -156,6 +157,35 @@ export function claimFreeRefill(wallet: PersistedWalletState): {
   };
 }
 
+/**
+ * Atomically credits `+500` reward coins from the explicit user-clicked Smartlink refill flow.
+ * Safe across all balances while preserving existing `claimFreeRefill` emergency-threshold rules.
+ */
+export function creditSmartlinkReward(
+  wallet: PersistedWalletState,
+  amount = REFILL_AMOUNT,
+): {
+  wallet: PersistedWalletState;
+  credited: boolean;
+  delta: number;
+} {
+  const safeCoins = sanitizeCoinBalance(wallet.coins, 0);
+  const safeAmount = Math.max(0, Math.min(10_000, Math.round(Number.isFinite(amount) ? amount : 0)));
+  if (safeAmount <= 0) {
+    return { wallet: { ...wallet, coins: safeCoins }, credited: false, delta: 0 };
+  }
+  const nextCoins = sanitizeCoinBalance(safeCoins + safeAmount, safeCoins);
+  const actualDelta = Math.max(0, nextCoins - safeCoins);
+  return {
+    wallet: {
+      ...wallet,
+      coins: nextCoins,
+    },
+    credited: actualDelta > 0,
+    delta: actualDelta,
+  };
+}
+
 export function canAffordStake(coins: number, stake: number): boolean {
   if (stake <= 0) return true;
   return sanitizeCoinBalance(coins, 0) >= stake;
@@ -274,6 +304,16 @@ export function computeMatchPayouts(
   const validRanked = rankedWinnerIds.filter((id) => stake.participantIds.includes(id));
   if (validRanked.length === 0) return {};
 
+  if (stake.gameKey === 'impostor' && validRanked.length >= 2) {
+    const share = Math.floor(stake.potTotal / validRanked.length);
+    const remainder = stake.potTotal - share * validRanked.length;
+    const payouts: Record<string, number> = {};
+    validRanked.forEach((id, idx) => {
+      payouts[id] = share + (idx < remainder ? 1 : 0);
+    });
+    return payouts;
+  }
+
   if (stake.participantIds.length >= 3 && validRanked.length >= 2) {
     const secondShare = Math.floor(stake.potTotal * 0.25);
     const firstShare = stake.potTotal - secondShare;
@@ -358,7 +398,8 @@ export function parseActiveMatchStake(raw: unknown): ActiveMatchStake | null {
       gameKey !== 'monopoly' &&
       gameKey !== 'mirage' &&
       gameKey !== 'pool' &&
-      gameKey !== 'hez2')
+      gameKey !== 'hez2' &&
+      gameKey !== 'impostor')
   ) {
     return null;
   }
@@ -406,7 +447,15 @@ const MONOPOLY_ID_TO_SEAT: Record<MonopolyPlayerId, number> = {
  */
 export function extractMatchOutcome(
   gameKey: CasinoGameKey,
-  state: ParchisiState | MonopolyState | MirageState | PoolState | Hez2State | null | undefined,
+  state:
+    | ParchisiState
+    | MonopolyState
+    | MirageState
+    | PoolState
+    | Hez2State
+    | ImpostorState
+    | null
+    | undefined,
 ): MatchOutcomeSnapshot | null {
   if (!state) return null;
 
@@ -478,6 +527,19 @@ export function extractMatchOutcome(
       isOver,
       participantIds,
       rankedWinnerIds: isOver ? [...hz.finishedOrder] : [],
+    };
+  }
+
+  if (gameKey === 'impostor') {
+    const imp = state as ImpostorState;
+    const participantIds = imp.players.map((p) => seatToPlayerId(p.seat));
+    const isOver = imp.phase === 'game_over' && imp.winnerSeats.length > 0;
+    return {
+      matchId: imp.matchId,
+      gameKey,
+      isOver,
+      participantIds,
+      rankedWinnerIds: isOver ? imp.winnerSeats.map((seat) => seatToPlayerId(seat)) : [],
     };
   }
 

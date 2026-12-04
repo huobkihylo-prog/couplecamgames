@@ -454,7 +454,9 @@ export interface TranslationDictionary {
   casinoWalletLabel: string;
   casinoCoinsUnit: string;
   casinoFreeRefillBtn: string;
+  casinoClaimingRefillBtn: string;
   casinoRefillToast: string;
+  casinoRefillAvailableIn: string;
   casinoStakeTitle: string;
   casinoStakeSubtitle: string;
   casinoStakeHostOnly: string;
@@ -532,6 +534,84 @@ export interface TranslationDictionary {
   bannerTagParcheesi: string;
   bannerTagMonopoly: string;
   bannerTagMirage: string;
+  bannerTagImpostor: string;
+  lobbyPlayersRange3to4Voice: string;
+  lobbyGameShortImpostor: string;
+  lobbyShortLabel: string;
+  rulesBtn: string;
+  close: string;
+  gotIt: string;
+  youShort: string;
+  unmuteMic: string;
+  muteMic: string;
+  playAgain: string;
+  impostorTitleShort: string;
+  impostorPreMatchTitle: string;
+  impostorModeLabel: string;
+  impostorModeBarra: string;
+  impostorModeBarraSub: string;
+  impostorModeUndercover: string;
+  impostorModeUndercoverSub: string;
+  impostorCategoryLabel: string;
+  impostorSyncingStage: string;
+  impostorPhaseRoleReveal: string;
+  impostorPhaseClueRound: string;
+  impostorPhaseDebate: string;
+  impostorPhaseVoting: string;
+  impostorPhaseReveal: string;
+  impostorPhaseLastChance: string;
+  impostorGameOverTitle: string;
+  impostorRoleRevealHint: string;
+  impostorHoldToPeek: string;
+  impostorReleaseToHide: string;
+  impostorYouAreImpostor: string;
+  impostorImpostorTip: string;
+  impostorSecretWordLabel: string;
+  impostorIntruderWordLabel: string;
+  impostorCrewTip: string;
+  impostorKeepSecretNote: string;
+  impostorReadyBtn: string;
+  impostorWaitingReady: string;
+  impostorGivesClueBanner: string;
+  impostorDebateBanner: string;
+  impostorVotingBanner: string;
+  impostorTieVoteBanner: string;
+  impostorExposedBanner: string;
+  impostorInnocentBlamedBanner: string;
+  impostorVotedStamp: string;
+  impostorStampExposed: string;
+  impostorStampInnocent: string;
+  impostorTapToVote: string;
+  impostorLastChanceSelfPrompt: string;
+  impostorLastChanceWatchPrompt: string;
+  impostorCrewWinsTitle: string;
+  impostorImpostorWinsTitle: string;
+  impostorWasImpostorLabel: string;
+  impostorWasIntruderLabel: string;
+  impostorReasonGuessedWord: string;
+  impostorReasonFailedGuess: string;
+  impostorReasonCaughtUndercover: string;
+  impostorReasonSurvivedTie: string;
+  impostorReasonSurvivedVote: string;
+  impostorPeekMiniBtn: string;
+  impostorClueInputPlaceholder: string;
+  impostorDoneNextBtn: string;
+  impostorListenCloselyHint: string;
+  impostorVoteNowBtn: string;
+  impostorVoteLockedHint: string;
+  impostorTapCharacterHint: string;
+  impostorDrumrollHint: string;
+  impostorLastChanceFooterHint: string;
+  impostorRulesTitle: string;
+  impostorRulesSubtitle: string;
+  impostorRuleStep1Title: string;
+  impostorRuleStep1Desc: string;
+  impostorRuleStep2Title: string;
+  impostorRuleStep2Desc: string;
+  impostorRuleStep3Title: string;
+  impostorRuleStep3Desc: string;
+  impostorRuleStep4Title: string;
+  impostorRuleStep4Desc: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
@@ -971,8 +1051,10 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     hez2RulePodiumBody: 'Quand un joueur vide sa main, il monte sur le podium (1er, 2e, 3e) et sa dernière carte spéciale s’applique encore pendant que les autres continuent jusqu’au dernier joueur !',
     casinoWalletLabel: 'Portefeuille',
     casinoCoinsUnit: 'pièces',
-    casinoFreeRefillBtn: '+500 Recharge gratuite',
-    casinoRefillToast: '+500 pièces gratuites ajoutées à ton portefeuille !',
+    casinoFreeRefillBtn: '+500 Gratuit',
+    casinoClaimingRefillBtn: 'Validation +500…',
+    casinoRefillToast: '+500 Pièces ajoutées !',
+    casinoRefillAvailableIn: 'Disponible dans',
     casinoStakeTitle: 'Mise VIP de la partie',
     casinoStakeSubtitle: 'Choisis tes jetons avant de lancer. Le gagnant remporte la cagnotte !',
     casinoStakeHostOnly: 'Mise choisie par l’hôte',
@@ -1047,6 +1129,84 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     bannerTagParcheesi: 'Plateau · Dés',
     bannerTagMonopoly: 'Empire · Enchères',
     bannerTagMirage: 'Bluff Vocal · Cartes',
+    bannerTagImpostor: 'Intrus Vocal · 3D',
+    lobbyPlayersRange3to4Voice: '3–4J · Vocal',
+    lobbyGameShortImpostor: 'CHKOUN ?',
+    lobbyShortLabel: 'Salon',
+    rulesBtn: 'Règles',
+    close: 'Fermer',
+    gotIt: 'C’est compris !',
+    youShort: 'Toi',
+    unmuteMic: 'Activer le micro',
+    muteMic: 'Couper le micro',
+    playAgain: 'Rejouer',
+    impostorTitleShort: 'CHKOUN ?',
+    impostorPreMatchTitle: 'CHKOUN ? · Personnage & Mode',
+    impostorModeLabel: 'Mode de jeu',
+    impostorModeBarra: 'Imposteur (Barra Salfa)',
+    impostorModeBarraSub: 'L’imposteur n’a aucun mot et doit bluffer !',
+    impostorModeUndercover: 'L’Intrus (Undercover)',
+    impostorModeUndercoverSub: 'L’intrus reçoit un mot piège très proche !',
+    impostorCategoryLabel: 'Catégorie secrète',
+    impostorSyncingStage: 'Synchronisation de la scène…',
+    impostorPhaseRoleReveal: 'Mot Secret',
+    impostorPhaseClueRound: 'Tour d’Indices',
+    impostorPhaseDebate: 'Débat Vocal',
+    impostorPhaseVoting: 'Vote Secret',
+    impostorPhaseReveal: 'Révélation !',
+    impostorPhaseLastChance: 'Dernière Chance !',
+    impostorGameOverTitle: 'Fin de manche',
+    impostorRoleRevealHint: 'Maintiens la carte pour découvrir ton rôle en secret !',
+    impostorHoldToPeek: 'MAINTIENS POUR VOIR',
+    impostorReleaseToHide: 'Relâche pour cacher',
+    impostorYouAreImpostor: 'TU ES L’IMPOSTEUR !',
+    impostorImpostorTip: 'Écoute les indices et fonds-toi dans le décor !',
+    impostorSecretWordLabel: 'Ton mot secret',
+    impostorIntruderWordLabel: 'Mot de l’Intrus',
+    impostorCrewTip: 'Donne un indice malin sans trop en dire !',
+    impostorKeepSecretNote: 'Ne montre jamais ton écran !',
+    impostorReadyBtn: 'C’est bon, je suis prêt !',
+    impostorWaitingReady: 'Prêt ! En attente…',
+    impostorGivesClueBanner: 'donne son indice…',
+    impostorDebateBanner: 'Débattez au micro ! Qui paraît louche ?',
+    impostorVotingBanner: 'Votez contre le suspect !',
+    impostorTieVoteBanner: 'Égalité ! Personne n’est démasqué…',
+    impostorExposedBanner: 'DÉMASQUÉ ! C’était bien l’Imposteur !',
+    impostorInnocentBlamedBanner: 'Oups ! C’était un innocent…',
+    impostorVotedStamp: 'VOTÉ ✓',
+    impostorStampExposed: 'DÉMASQUÉ !',
+    impostorStampInnocent: 'INNOCENT !',
+    impostorTapToVote: 'Touche pour voter',
+    impostorLastChanceSelfPrompt: 'Devine le mot secret pour voler la victoire !',
+    impostorLastChanceWatchPrompt: 'tente de deviner le mot secret…',
+    impostorCrewWinsTitle: 'VICTOIRE DE L’ÉQUIPE !',
+    impostorImpostorWinsTitle: 'L’IMPOSTEUR GAGNE !',
+    impostorWasImpostorLabel: 'L’Imposteur était',
+    impostorWasIntruderLabel: 'L’Intrus était',
+    impostorReasonGuessedWord: 'Incroyable ! L’Imposteur a deviné le mot secret !',
+    impostorReasonFailedGuess: 'Raté ! L’Imposteur a échoué à la Dernière Chance.',
+    impostorReasonCaughtUndercover: 'Bien joué ! L’Intrus a été démasqué.',
+    impostorReasonSurvivedTie: 'Vote à égalité : l’Imposteur s’en sort !',
+    impostorReasonSurvivedVote: 'Un innocent a été accusé à tort !',
+    impostorPeekMiniBtn: 'Mon mot',
+    impostorClueInputPlaceholder: 'Indice optionnel (ou parle au micro)…',
+    impostorDoneNextBtn: 'Suivant',
+    impostorListenCloselyHint: 'Écoute attentivement chaque indice au micro…',
+    impostorVoteNowBtn: 'Voter',
+    impostorVoteLockedHint: 'Vote enregistré ! Tu peux changer avant la fin.',
+    impostorTapCharacterHint: 'Touche un personnage pour voter en secret.',
+    impostorDrumrollHint: 'Roulement de tambour… qui va tomber le masque ?',
+    impostorLastChanceFooterHint: 'Suspense total ! Un seul essai pour voler le pot…',
+    impostorRulesTitle: 'Règles · CHKOUN ? : L’Intrus',
+    impostorRulesSubtitle: '3 à 4 joueurs · Déduction Vocale',
+    impostorRuleStep1Title: '1. Découvre ton mot secret',
+    impostorRuleStep1Desc: 'Maintiens ta carte pour voir le mot. En mode Barra Salfa, l’Imposteur n’a aucun mot ; en mode L’Intrus, il reçoit un mot piège très proche !',
+    impostorRuleStep2Title: '2. 2 tours d’indices au micro',
+    impostorRuleStep2Desc: 'Chacun son tour sous le projecteur, donne un indice subtil à la voix (ou à l’écrit) sans jamais dévoiler le mot.',
+    impostorRuleStep3Title: '3. Débat & Vote secret',
+    impostorRuleStep3Desc: 'Débattez, lancez des tampons comiques et votez secrètement pour démasquer le joueur le plus suspect.',
+    impostorRuleStep4Title: '4. Dernière Chance & Pot VIP',
+    impostorRuleStep4Desc: 'Si l’Imposteur est démasqué en Barra Salfa, il a 12s pour deviner le mot parmi 6 choix et voler tout le pot ! Sinon l’équipe se partage le pot.',
   },
   en: {
     langName: 'English',
@@ -1484,8 +1644,10 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     hez2RulePodiumBody: 'When a player empties their hand, they claim their podium medal (1st, 2nd, 3rd) and their final special card still resolves while the remaining players finish the round!',
     casinoWalletLabel: 'Wallet',
     casinoCoinsUnit: 'coins',
-    casinoFreeRefillBtn: '+500 Free Refill',
-    casinoRefillToast: '+500 free coins added to your wallet!',
+    casinoFreeRefillBtn: '+500 Free',
+    casinoClaimingRefillBtn: 'Claiming +500…',
+    casinoRefillToast: '+500 Coins Added!',
+    casinoRefillAvailableIn: 'Available in',
     casinoStakeTitle: 'VIP Match Stake',
     casinoStakeSubtitle: 'Pick your chip tier before launching. Winner takes the pot!',
     casinoStakeHostOnly: 'Stake set by host',
@@ -1560,6 +1722,84 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     bannerTagParcheesi: 'Board · Dice',
     bannerTagMonopoly: 'Empire · Deals',
     bannerTagMirage: 'Voice Bluff · Cards',
+    bannerTagImpostor: 'Voice Impostor · 3D',
+    lobbyPlayersRange3to4Voice: '3–4P · Voice',
+    lobbyGameShortImpostor: 'CHKOUN ?',
+    lobbyShortLabel: 'Lobby',
+    rulesBtn: 'Rules',
+    close: 'Close',
+    gotIt: 'Got it!',
+    youShort: 'You',
+    unmuteMic: 'Unmute microphone',
+    muteMic: 'Mute microphone',
+    playAgain: 'Play Again',
+    impostorTitleShort: 'CHKOUN ?',
+    impostorPreMatchTitle: 'CHKOUN ? · Character & Mode',
+    impostorModeLabel: 'Game Mode',
+    impostorModeBarra: 'Impostor (Barra Salfa)',
+    impostorModeBarraSub: 'Impostor gets NO word and must bluff!',
+    impostorModeUndercover: 'Intruder (Undercover)',
+    impostorModeUndercoverSub: 'Intruder gets a sneaky close decoy word!',
+    impostorCategoryLabel: 'Secret Category',
+    impostorSyncingStage: 'Syncing stage…',
+    impostorPhaseRoleReveal: 'Secret Word',
+    impostorPhaseClueRound: 'Clue Round',
+    impostorPhaseDebate: 'Voice Debate',
+    impostorPhaseVoting: 'Secret Vote',
+    impostorPhaseReveal: 'Unmasking!',
+    impostorPhaseLastChance: 'Last Chance!',
+    impostorGameOverTitle: 'Round Over',
+    impostorRoleRevealHint: 'Press & hold the card to peek at your secret role!',
+    impostorHoldToPeek: 'HOLD TO PEEK',
+    impostorReleaseToHide: 'Release to hide',
+    impostorYouAreImpostor: 'YOU ARE THE IMPOSTOR!',
+    impostorImpostorTip: 'Listen closely to everyone’s clues and blend right in!',
+    impostorSecretWordLabel: 'Your Secret Word',
+    impostorIntruderWordLabel: 'Intruder’s Word',
+    impostorCrewTip: 'Drop a clever clue without giving it away!',
+    impostorKeepSecretNote: 'Keep your screen hidden!',
+    impostorReadyBtn: 'Got it, Ready!',
+    impostorWaitingReady: 'Ready! Waiting…',
+    impostorGivesClueBanner: 'is giving a clue…',
+    impostorDebateBanner: 'Voice Debate! Who sounds super suspicious?',
+    impostorVotingBanner: 'Vote for the suspect!',
+    impostorTieVoteBanner: 'It’s a tie! Nobody gets exposed…',
+    impostorExposedBanner: 'EXPOSED! You caught the Impostor!',
+    impostorInnocentBlamedBanner: 'Oops! That was an innocent player…',
+    impostorVotedStamp: 'VOTED ✓',
+    impostorStampExposed: 'EXPOSED!',
+    impostorStampInnocent: 'INNOCENT!',
+    impostorTapToVote: 'Tap to vote',
+    impostorLastChanceSelfPrompt: 'Guess the secret word to steal the victory!',
+    impostorLastChanceWatchPrompt: 'is guessing the secret word…',
+    impostorCrewWinsTitle: 'CREW VICTORY!',
+    impostorImpostorWinsTitle: 'IMPOSTOR WINS!',
+    impostorWasImpostorLabel: 'The Impostor was',
+    impostorWasIntruderLabel: 'The Intruder was',
+    impostorReasonGuessedWord: 'Unbelievable! The Impostor guessed the secret word!',
+    impostorReasonFailedGuess: 'Missed! The Impostor failed the Last Chance guess.',
+    impostorReasonCaughtUndercover: 'Sharp detectives! The Intruder was caught.',
+    impostorReasonSurvivedTie: 'Split vote — the Impostor slips away!',
+    impostorReasonSurvivedVote: 'An innocent teammate got blamed!',
+    impostorPeekMiniBtn: 'My Word',
+    impostorClueInputPlaceholder: 'Optional short clue (or speak live)…',
+    impostorDoneNextBtn: 'Pass Turn',
+    impostorListenCloselyHint: 'Listen carefully to every voice clue…',
+    impostorVoteNowBtn: 'Vote Now',
+    impostorVoteLockedHint: 'Vote locked! You can still switch before time runs out.',
+    impostorTapCharacterHint: 'Tap another character to cast your secret vote.',
+    impostorDrumrollHint: 'Drumroll please… unmasking the top suspect!',
+    impostorLastChanceFooterHint: 'High stakes! One tap to steal the entire pot…',
+    impostorRulesTitle: 'Rules · CHKOUN ? : The Impostor',
+    impostorRulesSubtitle: '3–4 Players · Voice Deduction',
+    impostorRuleStep1Title: '1. Peek at Your Secret Word',
+    impostorRuleStep1Desc: 'Hold your card to check your word. In Barra Salfa mode the Impostor gets NO word; in Undercover mode the Intruder gets a sneaky close word!',
+    impostorRuleStep2Title: '2. Two Fast Voice Clue Rounds',
+    impostorRuleStep2Desc: 'When the spotlight lands on you, give a playful voice (or text) clue without giving away the exact word.',
+    impostorRuleStep3Title: '3. Debate & Secret Vote',
+    impostorRuleStep3Desc: 'Grill each other over voice, drop comic stamps, and tap a character to cast your secret vote.',
+    impostorRuleStep4Title: '4. Last Chance & VIP Pot',
+    impostorRuleStep4Desc: 'If caught in Barra Salfa mode, the Impostor gets 12s to pick the secret word from 6 choices and steal the full pot! Otherwise Crew splits the pot.',
   },
   ar: {
     langName: 'العربية',
@@ -1997,8 +2237,10 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     hez2RulePodiumBody: 'عندما يُنهي لاعب أوراقه يحجز مرتبته (الأول، الثاني، الثالث) ويبقى مفعول ورقته الخاصة الأخيرة سارياً بينما يكمل الباقون الجولة حتى آخر لاعب!',
     casinoWalletLabel: 'المحفظة',
     casinoCoinsUnit: 'عملة',
-    casinoFreeRefillBtn: '+500 شحن مجاني',
-    casinoRefillToast: 'تمت إضافة +500 عملة مجانية إلى محفظتك!',
+    casinoFreeRefillBtn: '+500 مجاناً',
+    casinoClaimingRefillBtn: 'جاري إضافة +500…',
+    casinoRefillToast: 'تمت إضافة +500 عملة!',
+    casinoRefillAvailableIn: 'متاح خلال',
     casinoStakeTitle: 'رهان الجولة الفاخر',
     casinoStakeSubtitle: 'اختر فئة الرقائق قبل بدء اللعبة. الفائز يحصد الجائزة الكبرى!',
     casinoStakeHostOnly: 'الرهان يحدده المضيف',
@@ -2073,6 +2315,84 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     bannerTagParcheesi: 'لوحة · نرد',
     bannerTagMonopoly: 'إمبراطورية · صفقات',
     bannerTagMirage: 'خداع صوتي · بطاقات',
+    bannerTagImpostor: 'المحتال الصوتي · 3D',
+    lobbyPlayersRange3to4Voice: '3–4 لاعبين · صوتي',
+    lobbyGameShortImpostor: 'شكون ؟',
+    lobbyShortLabel: 'الغرفة',
+    rulesBtn: 'القواعد',
+    close: 'إغلاق',
+    gotIt: 'فهمت !',
+    youShort: 'أنت',
+    unmuteMic: 'تشغيل الميكروفون',
+    muteMic: 'كتم الميكروفون',
+    playAgain: 'العب مجدداً',
+    impostorTitleShort: 'شكون ؟',
+    impostorPreMatchTitle: 'شكون ؟ · الشخصية والوضع',
+    impostorModeLabel: 'وضع اللعب',
+    impostorModeBarra: 'برا السالفة (المحتال)',
+    impostorModeBarraSub: 'المحتال لا يعرف الكلمة وعليه التمثيل بذكاء!',
+    impostorModeUndercover: 'الدخيل (كلمة مشابهة)',
+    impostorModeUndercoverSub: 'الدخيل يحصل على كلمة قريبة ومخادعة!',
+    impostorCategoryLabel: 'التصنيف السري',
+    impostorSyncingStage: 'جاري تجهيز المسرح…',
+    impostorPhaseRoleReveal: 'الكلمة السرية',
+    impostorPhaseClueRound: 'جولة التلميحات',
+    impostorPhaseDebate: 'نقاش صوتي',
+    impostorPhaseVoting: 'تصويت سري',
+    impostorPhaseReveal: 'كشف القناع !',
+    impostorPhaseLastChance: 'الفرصة الأخيرة !',
+    impostorGameOverTitle: 'نهاية الجولة',
+    impostorRoleRevealHint: 'اضغط مطولاً على البطاقة لكشف دورك سراً!',
+    impostorHoldToPeek: 'اضغط مطولاً للكشف',
+    impostorReleaseToHide: 'اتركها للإخفاء',
+    impostorYouAreImpostor: 'أنت المحتال !',
+    impostorImpostorTip: 'استمع جيداً للتلميحات وحاول الاندماج بذكاء!',
+    impostorSecretWordLabel: 'كلمتك السرية',
+    impostorIntruderWordLabel: 'كلمة الدخيل',
+    impostorCrewTip: 'أعطِ تلميحاً ذكياً دون كشف الكلمة!',
+    impostorKeepSecretNote: 'لا تُظهر شاشتك لأحد!',
+    impostorReadyBtn: 'حسناً، أنا جاهز!',
+    impostorWaitingReady: 'جاهز! بانتظار البقية…',
+    impostorGivesClueBanner: 'يعطي تلميحاً…',
+    impostorDebateBanner: 'ناقشوا بالصوت! من يبدو مشبوهاً؟',
+    impostorVotingBanner: 'صوّت ضد المشتبه به!',
+    impostorTieVoteBanner: 'تعادل في الأصوات! لم ينكشف أحد…',
+    impostorExposedBanner: 'انكشف! لقد أمسكتم بالمحتال!',
+    impostorInnocentBlamedBanner: 'أوبس! كان لاعباً بريئاً…',
+    impostorVotedStamp: 'تم التصويت ✓',
+    impostorStampExposed: 'مكشوف !',
+    impostorStampInnocent: 'بريء !',
+    impostorTapToVote: 'اضغط للتصويت',
+    impostorLastChanceSelfPrompt: 'خمّن الكلمة السرية لسرقة الفوز!',
+    impostorLastChanceWatchPrompt: 'يحاول تخمين الكلمة السرية…',
+    impostorCrewWinsTitle: 'فوز الفريق !',
+    impostorImpostorWinsTitle: 'فوز المحتال !',
+    impostorWasImpostorLabel: 'المحتال كان',
+    impostorWasIntruderLabel: 'الدخيل كان',
+    impostorReasonGuessedWord: 'مذهل! المحتال خمّن الكلمة السرية الصحيحة!',
+    impostorReasonFailedGuess: 'أخطأ! فشل المحتال في الفرصة الأخيرة.',
+    impostorReasonCaughtUndercover: 'أحسنتـم! تم كشف الدخيل بنجاح.',
+    impostorReasonSurvivedTie: 'تعادل في التصويت — نجا المحتال!',
+    impostorReasonSurvivedVote: 'تم اتهام لاعب بريء بالخطأ!',
+    impostorPeekMiniBtn: 'كلمتي',
+    impostorClueInputPlaceholder: 'تلميح اختياري (أو تحدث بالصوت)…',
+    impostorDoneNextBtn: 'التالي',
+    impostorListenCloselyHint: 'استمع جيداً لكل تلميح بالصوت…',
+    impostorVoteNowBtn: 'صوّت الآن',
+    impostorVoteLockedHint: 'تم تسجيل صوتك! يمكنك تغييره قبل انتهاء الوقت.',
+    impostorTapCharacterHint: 'اضغط على شخصية أخرى للتصويت سراً.',
+    impostorDrumrollHint: 'لحظة الحقيقة… من سينكشف قناعه؟',
+    impostorLastChanceFooterHint: 'لحظة حاسمة! محاولة واحدة لسرقة الرهان…',
+    impostorRulesTitle: 'قواعد · شكون ؟ : برا السالفة',
+    impostorRulesSubtitle: '3 إلى 4 لاعبين · استنتاج صوتي',
+    impostorRuleStep1Title: '1. اكشف كلمتك السرية',
+    impostorRuleStep1Desc: 'اضغط مطولاً على البطاقة. في وضع برا السالفة لا يعرف المحتال الكلمة، وفي وضع الدخيل يحصل على كلمة مشابهة!',
+    impostorRuleStep2Title: '2. جولتان من التلميحات الصوتية',
+    impostorRuleStep2Desc: 'عندما يضيء المسرح عليك، أعطِ تلميحاً ذكياً بالصوت أو الكتابة دون فضح الكلمة.',
+    impostorRuleStep3Title: '3. النقاش والتصويت السري',
+    impostorRuleStep3Desc: 'ناقشوا بالصوت وأرسلوا الملصقات المضحكة ثم صوّتوا سراً ضد أكثر شخص مشبوه.',
+    impostorRuleStep4Title: '4. الفرصة الأخيرة والرهان',
+    impostorRuleStep4Desc: 'إذا انكشف المحتال في برا السالفة يحصل على 12 ثانية لتخمين الكلمة من 6 خيارات وسرقة كل الرهان، وإلا يتقاسم الفريق الجائزة!',
   },
 };
 

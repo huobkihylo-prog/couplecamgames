@@ -51,6 +51,12 @@ const BANNER_THEMES: Record<ScoreboardGameKey, BannerTheme> = {
       'radial-gradient(circle at 80% 26%, rgba(229, 181, 59, 0.38) 0%, rgba(46, 229, 157, 0.16) 46%, transparent 74%)',
     accentDot: '#E5B53B',
   },
+  impostor: {
+    bgStyle: 'linear-gradient(135deg, #0F294A 0%, #163E63 48%, #5A1B54 100%)',
+    glowStyle:
+      'radial-gradient(circle at 80% 24%, rgba(45, 212, 191, 0.42) 0%, rgba(250, 204, 21, 0.24) 44%, rgba(236, 72, 153, 0.14) 72%, transparent 88%)',
+    accentDot: '#2DD4BF',
+  },
 };
 
 function Hez2BannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
@@ -471,6 +477,96 @@ function MirageBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
   );
 }
 
+function ImpostorBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
+  const rtlShift = isRtl ? 'translate(-156 0)' : undefined;
+  return (
+    <svg
+      viewBox="0 0 360 220"
+      preserveAspectRatio="xMidYMid slice"
+      className="w-full h-full"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`impGold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="52%" stopColor="#FACC15" />
+          <stop offset="100%" stopColor="#D97706" />
+        </linearGradient>
+        <radialGradient id={`impSpot-${uid}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#2DD4BF" stopOpacity="0.48" />
+          <stop offset="100%" stopColor="#2DD4BF" stopOpacity="0" />
+        </radialGradient>
+        <linearGradient id={`impPink-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#F9A8D4" />
+          <stop offset="55%" stopColor="#EC4899" />
+          <stop offset="100%" stopColor="#9D174D" />
+        </linearGradient>
+      </defs>
+
+      <g transform={rtlShift}>
+        {/* Party Stage Spotlight Beams */}
+        <polygon points="210,0 326,0 356,220 180,220" fill="#2DD4BF" fillOpacity="0.09" />
+        <circle cx="268" cy="98" r="72" fill={`url(#impSpot-${uid})`} />
+        <circle cx="268" cy="98" r="64" stroke="#FACC15" strokeOpacity="0.22" strokeWidth="1.4" strokeDasharray="5 5" />
+
+        {/* Left Masked Character: Inspecteur Blague (Disguise Glasses + Giant Mustache) */}
+        <g transform="translate(216 102) rotate(-8)">
+          <circle cx="0" cy="4" r="30" fill="#071326" fillOpacity="0.45" />
+          <circle cx="0" cy="0" r="28" fill="#0EA5E9" stroke="#FACC15" strokeWidth="3" />
+          <circle cx="0" cy="2" r="22" fill="#FFD1A3" stroke="#1A132B" strokeWidth="2.4" />
+          {/* Tilted Yellow Detective Cap */}
+          <path d="M-18 -13 C-16 -26 14 -26 18 -13 Z" fill={`url(#impGold-${uid})`} stroke="#1A132B" strokeWidth="2.2" />
+          <path d="M-23 -12 Q0 -18 23 -11" stroke="#1A132B" strokeWidth="2.8" strokeLinecap="round" />
+          {/* Oversized Glasses + Mustache */}
+          <circle cx="-9" cy="-1" r="8" fill="#FFFFFF" stroke="#1A132B" strokeWidth="2.6" />
+          <circle cx="9" cy="-1" r="8" fill="#FFFFFF" stroke="#1A132B" strokeWidth="2.6" />
+          <circle cx="-8" cy="-1" r="3.2" fill="#1A132B" />
+          <circle cx="8" cy="-1" r="3.2" fill="#1A132B" />
+          <path d="M0 9 C-6 5 -15 8 -18 14 C-11 19 -3 16 0 13 C3 16 11 19 18 14 C15 8 6 5 0 9 Z" fill="#2B1F42" stroke="#1A132B" strokeWidth="2" />
+        </g>
+
+        {/* Right Masked Character: Diva Masquée (Magenta Venetian Mask + Turquoise Feather) */}
+        <g transform="translate(316 100) rotate(9)">
+          <circle cx="0" cy="4" r="29" fill="#071326" fillOpacity="0.45" />
+          <circle cx="0" cy="0" r="27" fill="#EC4899" stroke="#2DD4BF" strokeWidth="3" />
+          {/* Turquoise Feather */}
+          <path d="M14 -12 C22 -28 32 -36 38 -38 C35 -24 29 -12 18 -6 Z" fill="#2DD4BF" stroke="#1A132B" strokeWidth="2.2" />
+          <circle cx="0" cy="2" r="21" fill="#FFD1A3" stroke="#1A132B" strokeWidth="2.4" />
+          {/* Venetian Mask */}
+          <path d="M-20 -4 C-14 -11 -4 -10 0 -5 C4 -10 14 -11 20 -4 C19 6 12 9 4 7 L0 4 L-4 7 C-12 9 -19 6 -20 -4 Z" fill={`url(#impPink-${uid})`} stroke="#1A132B" strokeWidth="2.2" />
+          <ellipse cx="-8" cy="-1" rx="5" ry="4" fill="#FFFFFF" stroke="#1A132B" strokeWidth="1.6" />
+          <ellipse cx="8" cy="-1" rx="5" ry="4" fill="#FFFFFF" stroke="#1A132B" strokeWidth="1.6" />
+          <circle cx="-7.5" cy="-1" r="2.2" fill="#1A132B" />
+          <circle cx="7.5" cy="-1" r="2.2" fill="#1A132B" />
+        </g>
+
+        {/* Center Hero Glowing 3D "?" Mystery Badge */}
+        <g transform="translate(267 86) rotate(-4)">
+          <circle cx="3" cy="8" r="34" fill="#061224" fillOpacity="0.58" />
+          <circle cx="0" cy="0" r="33" fill={`url(#impGold-${uid})`} stroke="#1A132B" strokeWidth="3.2" />
+          <circle cx="0" cy="0" r="26" fill="#132B47" stroke="#FEF08A" strokeWidth="1.8" />
+          <text
+            x="0"
+            y="14"
+            textAnchor="middle"
+            fill="#FEF08A"
+            fontSize="40"
+            fontWeight="900"
+            fontFamily="Outfit, sans-serif"
+          >
+            ?
+          </text>
+        </g>
+
+        {/* Comic Sparkles */}
+        <path d="M196 42 L199 35 L202 42 L209 45 L202 48 L199 55 L196 48 L189 45 Z" fill="#FACC15" />
+        <path d="M336 44 L338 39 L340 44 L345 46 L340 48 L338 53 L336 48 L331 46 Z" fill="#2DD4BF" />
+      </g>
+    </svg>
+  );
+}
+
 export function GameBannerCard({
   gameKey,
   title,
@@ -517,6 +613,7 @@ export function GameBannerCard({
         {gameKey === 'parcheesi' && <ParcheesiBannerArt uid={uid} isRtl={isRtl} />}
         {gameKey === 'monopoly' && <MonopolyBannerArt uid={uid} isRtl={isRtl} />}
         {gameKey === 'mirage' && <MirageBannerArt uid={uid} isRtl={isRtl} />}
+        {gameKey === 'impostor' && <ImpostorBannerArt uid={uid} isRtl={isRtl} />}
       </div>
 
       {/* GPU Diagonal Glass Sheen Sweep on Hover */}

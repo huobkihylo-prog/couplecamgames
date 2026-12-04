@@ -25,7 +25,7 @@ service cloud.firestore {
     }
 
     function isValidActiveGame(val) {
-      return val == null || (val is string && val in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2']);
+      return val == null || (val is string && val in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor']);
     }
 
     function isValidGameMode(val) {
@@ -175,12 +175,46 @@ service cloud.firestore {
       );
     }
 
+    // Compact, expression-budgeted 23-key CHKOUN ? ImpostorState validation
+    function isValidImpostorState(imp) {
+      return imp == null || (
+        imp is map &&
+        imp.size() == 23 &&
+        imp.keys().hasOnly([
+          'matchId', 'turnVersion', 'phase', 'mode', 'selectedCategory', 'categoryId',
+          'wordPairId', 'players', 'impostorSeat', 'clueRoundNumber', 'activeClueOrderIndex',
+          'phaseStartedAt', 'phaseDeadline', 'accusedSeat', 'voteTally',
+          'lastChanceOptionIds', 'lastChanceGuessId', 'winnerSide', 'winnerSeats',
+          'endReason', 'mvpSeat', 'rngSeed', 'updatedAt'
+        ]) &&
+        imp.matchId is string && imp.matchId.size() <= 80 &&
+        imp.turnVersion is int && imp.turnVersion >= 0 &&
+        imp.phase in ['pre_match', 'role_reveal', 'clue_round', 'debate', 'voting', 'vote_reveal', 'impostor_last_chance', 'game_over'] &&
+        imp.mode in ['barra', 'undercover'] &&
+        imp.categoryId in ['jobs', 'music', 'living', 'roles', 'food', 'places'] &&
+        imp.players is list && imp.players.size() >= 3 && imp.players.size() <= 4 &&
+        imp.impostorSeat is int && imp.impostorSeat >= 0 && imp.impostorSeat <= 3 &&
+        imp.lastChanceOptionIds is list && imp.lastChanceOptionIds.size() <= 6 &&
+        imp.winnerSeats is list && imp.winnerSeats.size() <= 4 &&
+        imp.rngSeed is int &&
+        imp.updatedAt is int
+      );
+    }
+
     function isMonotonicGameState(prev, next) {
       return next == null || prev == null ||
         !(prev is map) || !(next is map) ||
         !('matchId' in prev) || !('stateVersion' in prev) ||
         next.matchId != prev.matchId ||
         next.stateVersion >= prev.stateVersion;
+    }
+
+    function isMonotonicTurnState(prev, next) {
+      return next == null || prev == null ||
+        !(prev is map) || !(next is map) ||
+        !('matchId' in prev) || !('turnVersion' in prev) ||
+        next.matchId != prev.matchId ||
+        next.turnVersion >= prev.turnVersion;
     }
 
     function isValidSelectedStake(val) {
@@ -196,7 +230,7 @@ service cloud.firestore {
           'participantIds', 'debitedMatchIds', 'settledMatchIds', 'payouts'
         ]) &&
         st.matchId is string && st.matchId.size() <= 80 &&
-        st.gameKey in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
+        st.gameKey in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor'] &&
         st.entryBet in [0, 50, 100, 250, 500] &&
         st.potTotal is int && st.potTotal >= 0 && st.potTotal <= 2000 &&
         st.participantIds is list && st.participantIds.size() >= 1 && st.participantIds.size() <= 4 &&
@@ -221,7 +255,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'hostName', 'guestName', 'players', 'presence', 'status', 'activeGame',
           'matchId', 'startedAt', 'matchEnded', 'scores', 'diceCount', 'gameMode',
-          'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State',
+          'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState',
           'selectedStake', 'activeStake', 'voice', 'voicePairs', 'latestReaction',
           'offer', 'answer', 'webrtcGen', 'hostHasAudio', 'guestHasAudio',
           'hostMicMuted', 'guestMicMuted', 'createdAt', 'updatedAt'
@@ -324,6 +358,7 @@ service cloud.firestore {
         (!('mirageState' in data) || isValidMirageState(data.mirageState)) &&
         (!('poolState' in data) || isValidPoolState(data.poolState)) &&
         (!('hez2State' in data) || isValidHez2State(data.hez2State)) &&
+        (!('impostorState' in data) || isValidImpostorState(data.impostorState)) &&
         (!('activeStake' in data) || isValidActiveStake(data.activeStake)) &&
         (!('voice' in data) || isValidVoiceField(data.voice)) &&
         (!('voicePairs' in data) || isValidVoicePairs(data.voicePairs)) &&
@@ -351,6 +386,7 @@ service cloud.firestore {
         (!changed.hasAny(['mirageState']) || !('mirageState' in next) || isValidMirageState(next.mirageState)) &&
         (!changed.hasAny(['poolState']) || !('poolState' in next) || isValidPoolState(next.poolState)) &&
         (!changed.hasAny(['hez2State']) || !('hez2State' in next) || isValidHez2State(next.hez2State)) &&
+        (!changed.hasAny(['impostorState']) || !('impostorState' in next) || isValidImpostorState(next.impostorState)) &&
         (!changed.hasAny(['activeStake']) || !('activeStake' in next) || isValidActiveStake(next.activeStake)) &&
         (!changed.hasAny(['voice']) || !('voice' in next) || isValidVoiceField(next.voice)) &&
         (!changed.hasAny(['voicePairs']) || !('voicePairs' in next) || isValidVoicePairs(next.voicePairs)) &&
@@ -377,39 +413,40 @@ service cloud.firestore {
           ) ||
           // Action 2C: Active game state / scores / activeStake sync (diceCount & gameMode locked, stateVersion monotonic)
           (
-            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
+            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor'] &&
             next.activeGame == prev.activeGame &&
             next.status == 'playing' &&
             next.guestName == prev.guestName &&
             next.diceCount == prev.diceCount &&
             (!('gameMode' in prev) || !('gameMode' in next) || next.gameMode == prev.gameMode) &&
             changed.hasOnly([
-              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState',
               'matchId', 'startedAt', 'matchEnded', 'scores', 'activeStake', 'updatedAt'
             ]) &&
             (!changed.hasAny(['gameState']) || !('gameState' in prev) || isMonotonicGameState(prev.gameState, next.gameState)) &&
             (!changed.hasAny(['monopolyState']) || !('monopolyState' in prev) || isMonotonicGameState(prev.monopolyState, next.monopolyState)) &&
             (!changed.hasAny(['mirageState']) || !('mirageState' in prev) || isMonotonicGameState(prev.mirageState, next.mirageState)) &&
             (!changed.hasAny(['poolState']) || !('poolState' in prev) || isMonotonicGameState(prev.poolState, next.poolState)) &&
-            (!changed.hasAny(['hez2State']) || !('hez2State' in prev) || isMonotonicGameState(prev.hez2State, next.hez2State))
+            (!changed.hasAny(['hez2State']) || !('hez2State' in prev) || isMonotonicGameState(prev.hez2State, next.hez2State)) &&
+            (!changed.hasAny(['impostorState']) || !('impostorState' in prev) || isMonotonicTurnState(prev.impostorState, next.impostorState))
           ) ||
-          // Action 2B: Host atomically launches any of the 5 games from Room Menu
+          // Action 2B: Host atomically launches any of the 6 games from Room Menu
           (
             prev.activeGame == null &&
-            next.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
+            next.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor'] &&
             next.status == 'playing' &&
             next.guestName == prev.guestName &&
             changed.hasOnly([
               'activeGame', 'status', 'matchId', 'startedAt', 'matchEnded',
               'diceCount', 'gameMode',
-              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState',
               'activeStake', 'updatedAt'
             ]) &&
             (next.activeGame == 'parcheesi' || !changed.hasAny(['diceCount', 'gameMode']))
           ) ||
           // Action 1: Guest joins or rejoins room (seats 1..3) without mutating activeGame
           (
-            next.status == (prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] ? 'playing' : 'connected') &&
+            next.status == (prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor'] ? 'playing' : 'connected') &&
             next.activeGame == prev.activeGame &&
             (next.guestName.size() >= 1 || ('players' in next && next.players.size() >= 2)) &&
             changed.hasOnly([
@@ -427,7 +464,7 @@ service cloud.firestore {
           ) ||
           // Action 2D: Host returns players from active game back to Room Menu
           (
-            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
+            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor'] &&
             next.activeGame == null &&
             next.status in ['waiting', 'connected'] &&
             next.guestName == prev.guestName &&
@@ -436,10 +473,11 @@ service cloud.firestore {
             (!('mirageState' in next) || next.mirageState == null) &&
             (!('poolState' in next) || next.poolState == null) &&
             (!('hez2State' in next) || next.hez2State == null) &&
+            (!('impostorState' in next) || next.impostorState == null) &&
             (!('activeStake' in next) || next.activeStake == null) &&
             changed.hasOnly([
               'activeGame', 'status', 'matchId', 'startedAt', 'matchEnded',
-              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState',
               'activeStake', 'updatedAt'
             ])
           ) ||
@@ -475,10 +513,11 @@ service cloud.firestore {
             (!('mirageState' in next) || next.mirageState == null) &&
             (!('poolState' in next) || next.poolState == null) &&
             (!('hez2State' in next) || next.hez2State == null) &&
+            (!('impostorState' in next) || next.impostorState == null) &&
             (!('activeStake' in next) || next.activeStake == null) &&
             changed.hasOnly([
               'status', 'activeGame', 'matchId', 'startedAt', 'matchEnded',
-              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState',
               'activeStake', 'updatedAt'
             ])
           )
@@ -567,6 +606,7 @@ service cloud.firestore {
         (!('mirageState' in incoming()) || incoming().mirageState == null) &&
         (!('poolState' in incoming()) || incoming().poolState == null) &&
         (!('hez2State' in incoming()) || incoming().hez2State == null) &&
+        (!('impostorState' in incoming()) || incoming().impostorState == null) &&
         (!('activeStake' in incoming()) || incoming().activeStake == null) &&
         (!('voice' in incoming()) || incoming().voice == null) &&
         (!('voicePairs' in incoming()) || incoming().voicePairs == null) &&

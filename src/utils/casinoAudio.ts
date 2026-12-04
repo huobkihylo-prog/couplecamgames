@@ -194,33 +194,46 @@ class CasinoAudioEngine {
   }
 
   /**
-   * Warm burnished-gold chime when claiming the +500 Free Emergency Refill.
+   * Crisp triple-coin metallic clink + warm burnished-gold reward chime when crediting +500 coins.
    */
   public playFreeRefillChime(): void {
     const bus = this.ensureBus();
     if (!bus) return;
     const { ctx, out, noiseBuffer } = bus;
     const now = ctx.currentTime;
-    const notes = [523.25, 659.25, 783.99, 1046.5]; // C5 - E5 - G5 - C6
 
+    // 1. Signature triple gold-coin clink (3 ascending bright metallic coin strikes)
+    const coinPitches = [1.04, 1.16, 1.3];
+    coinPitches.forEach((pitch, idx) => {
+      const t = now + idx * 0.082;
+      this.triggerCeramicClink(ctx, out, noiseBuffer, t, pitch, 0.72);
+    });
+
+    // 2. Warm ascending golden sparkle triad (C5 - E5 - G5 - C6)
+    const notes = [523.25, 659.25, 783.99, 1046.5];
     notes.forEach((freq, idx) => {
-      const t = now + idx * 0.065;
+      const t = now + 0.03 + idx * 0.068;
       const osc = ctx.createOscillator();
       const gain = ctx.createGain();
       osc.type = 'sine';
       osc.frequency.setValueAtTime(freq, t);
 
       gain.gain.setValueAtTime(0.0001, t);
-      gain.gain.linearRampToValueAtTime(0.082, t + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.34);
+      gain.gain.linearRampToValueAtTime(0.088, t + 0.012);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.36);
 
       osc.connect(gain);
       gain.connect(out);
       osc.start(t);
-      osc.stop(t + 0.38);
+      osc.stop(t + 0.4);
     });
-    this.triggerCeramicClink(ctx, out, noiseBuffer, now + 0.14, 1.15, 0.52);
+  }
+
+  /** Alias for reward coin refill audio cue. */
+  public playCoinRefill(): void {
+    this.playFreeRefillChime();
   }
 }
 
 export const casinoAudio = new CasinoAudioEngine();
+

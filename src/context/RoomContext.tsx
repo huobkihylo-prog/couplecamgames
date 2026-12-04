@@ -46,6 +46,8 @@ import { createInitialPoolState } from '../game/poolRules';
 import type { PoolLaunchOptions, PoolState } from '../game/poolTypes';
 import { createInitialHez2State } from '../game/hez2Rules';
 import type { Hez2State } from '../game/hez2Types';
+import { createInitialImpostorState } from '../game/impostorEngine';
+import type { ImpostorState } from '../game/impostorTypes';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
   clearPersistedRoomSession,
@@ -67,10 +69,10 @@ import {
 } from '../utils/reactionsLogic';
 import { loadReactionSfxMuted, saveReactionSfxMuted } from '../utils/sfxEngine';
 import {
-  claimFreeRefill as applyFreeRefill,
   clampStakeToAffordable,
   createActiveMatchStake,
   creditMatchPayoutForPlayer,
+  creditSmartlinkReward,
   debitMatchEntryForPlayer,
   extractMatchOutcome,
   INITIAL_WALLET_COINS,
@@ -88,6 +90,7 @@ import {
 import { casinoAudio } from '../utils/casinoAudio';
 import { soundFx } from '../utils/soundFx';
 import { hez2Audio } from '../utils/hez2Audio';
+import { impostorAudio } from '../utils/impostorAudio';
 import {
   audioManager,
   type AudioPreferences,
@@ -146,16 +149,19 @@ export interface RoomContextValue {
   roomMirageState: MirageState | null;
   roomPoolState: PoolState | null;
   roomHez2State: Hez2State | null;
+  roomImpostorState: ImpostorState | null;
   parcheesiWins: number;
   monopolyWins: number;
   mirageWins: number;
   poolWins: number;
   hez2Wins: number;
+  impostorWins: number;
   recordParchisiVictory: () => void;
   recordMonopolyVictory: () => void;
   recordMirageVictory: () => void;
   recordPoolVictory: () => void;
   recordHez2Victory: () => void;
+  recordImpostorVictory: () => void;
 
   // Audio-only voice state (ZERO video) & unified Riad Royal Audio Mixer
   localStream: MediaStream | null;
@@ -223,6 +229,7 @@ export interface RoomContextValue {
   startMirage: () => Promise<void>;
   startPool: (options?: Partial<PoolLaunchOptions>) => Promise<void>;
   startHez2: (soloBotsOverride?: AiOpponentCount, stakeOverride?: StakeTier) => Promise<void>;
+  startImpostor: () => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
   setGameMode: (mode: ParchisiMode) => void;
@@ -237,6 +244,13 @@ export interface RoomContextValue {
   ) => Promise<MirageState | null>;
   commitPoolState: (state: PoolState, scores?: Record<string, number>) => Promise<void>;
   commitHez2State: (state: Hez2State, scores?: Record<string, number>) => Promise<void>;
+  commitImpostorState: (state: ImpostorState, scores?: Record<string, number>) => Promise<void>;
+  transactImpostorState: (
+    expectedMatchId: string,
+    expectedTurnVersion: number,
+    computeNext: (current: ImpostorState) => ImpostorState | null,
+    scores?: Record<string, number>,
+  ) => Promise<ImpostorState | null>;
   appendSoloBotChatMessage: (seat: RoomSeatIndex, senderName: string, text: string) => void;
   requestLocalAudio: () => Promise<MediaStream | null>;
   toggleMic: () => void;
@@ -375,11 +389,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [roomMirageState, setRoomMirageState] = useState<MirageState | null>(null);
   const [roomPoolState, setRoomPoolState] = useState<PoolState | null>(null);
   const [roomHez2State, setRoomHez2State] = useState<Hez2State | null>(null);
+  const [roomImpostorState, setRoomImpostorState] = useState<ImpostorState | null>(null);
   const [parcheesiWins, setParcheesiWins] = useState<number>(0);
   const [monopolyWins, setMonopolyWins] = useState<number>(0);
   const [mirageWins, setMirageWins] = useState<number>(0);
   const [poolWins, setPoolWins] = useState<number>(0);
   const [hez2Wins, setHez2Wins] = useState<number>(0);
+  const [impostorWins, setImpostorWins] = useState<number>(0);
 
   // Luxury VIP Casino Virtual Coin Betting state (strictly decoupled from WebRTC voice)
   const [walletState, setWalletState] = useState<PersistedWalletState>(() => loadPersistedWallet());
@@ -498,6 +514,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       soundFx.muted = prefs.sfxMuted;
       casinoAudio.muted = prefs.sfxMuted;
       hez2Audio.muted = prefs.sfxMuted;
+      impostorAudio.setMuted(prefs.sfxMuted);
     };
     syncMuteFlags(audioManager.getPrefs());
     return audioManager.subscribe((next) => {
@@ -629,8 +646,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const claimFreeRefill = useCallback((): boolean => {
-    const res = applyFreeRefill(walletStateRef.current);
-    if (!res.refilled) return false;
+    const res = creditSmartlinkReward(walletStateRef.current);
+    if (!res.credited) return false;
     walletStateRef.current = res.wallet;
     setWalletState(res.wallet);
     savePersistedWallet(res.wallet);
@@ -893,6 +910,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setRoomMirageState(summary.mirageState);
           setRoomPoolState(summary.poolState);
           setRoomHez2State(summary.hez2State);
+          setRoomImpostorState(summary.impostorState);
           setSelectedStakeState(summary.selectedStake);
           selectedStakeRef.current = summary.selectedStake;
           setActiveStakeState(summary.activeStake);
@@ -1620,6 +1638,68 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, [buildInitialStakeForMatch, commitMultiplayerLaunch]);
 
   /**
+   * Host-only (or Solo AI) launch of CHKOUN ? : L'Intrus (3–4 seats; auto-fills Comedy AI Bots up to 4 seats).
+   */
+  const startImpostor = useCallback(async (): Promise<void> => {
+    const roster = roomPlayersRef.current;
+    const isSolo = connectionModeRef.current === 'solo';
+    const savedChar = loadGearPrefs().impostorChar;
+    const participants =
+      roster.length >= 1
+        ? roster.slice(0, 4).map((slot, idx) => ({
+            seat: slot.seat,
+            name: slot.name,
+            color: slot.color ?? ROOM_SEAT_COLOR_ORDER[idx],
+            isAi: Boolean(slot.isAi || (isSolo && idx > 0)),
+            character: slot.seat === localSeatRef.current ? savedChar : undefined,
+          }))
+        : [
+            {
+              seat: 0 as RoomSeatIndex,
+              name: resolvePlayerNameForSeat(
+                hostNameRef.current || playerNameRef.current,
+                0,
+                langRef.current,
+              ),
+              color: ROOM_SEAT_COLOR_ORDER[0],
+              isAi: false,
+              character: savedChar,
+            },
+          ];
+
+    const initialState = createInitialImpostorState(participants, Date.now(), {
+      lang: langRef.current,
+    });
+    const outcome = extractMatchOutcome('impostor', initialState);
+    const initialStake = outcome
+      ? buildInitialStakeForMatch('impostor', outcome.matchId, outcome.participantIds)
+      : null;
+
+    if (isSolo) {
+      setRoomImpostorState(initialState);
+      setActiveStakeState(initialStake);
+      activeStakeRef.current = initialStake;
+      setActiveGame('impostor');
+      return;
+    }
+    if (connectionModeRef.current !== 'p2p-host') return;
+    setRoomImpostorState(initialState);
+    setActiveStakeState(initialStake);
+    activeStakeRef.current = initialStake;
+    setActiveGame('impostor');
+    await commitMultiplayerLaunch(
+      'startImpostor',
+      () => serviceRef.current?.startImpostor(initialState, initialStake) ?? Promise.resolve(false),
+      () => {
+        setRoomImpostorState(null);
+        setActiveStakeState(null);
+        activeStakeRef.current = null;
+        setActiveGame(null);
+      },
+    );
+  }, [buildInitialStakeForMatch, commitMultiplayerLaunch]);
+
+  /**
    * Host-only launch of 8-Ball Pool (2 active seats; seats 2 & 3 spectate live & can swap on rematch).
    */
   const startPool = useCallback(async (options?: Partial<PoolLaunchOptions>): Promise<void> => {
@@ -1813,6 +1893,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setRoomMirageState(null);
       setRoomPoolState(null);
       setRoomHez2State(null);
+      setRoomImpostorState(null);
       setActiveStakeState(null);
       activeStakeRef.current = null;
       setActiveGame(null);
@@ -1824,6 +1905,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomMirageState(null);
     setRoomPoolState(null);
     setRoomHez2State(null);
+    setRoomImpostorState(null);
     setActiveStakeState(null);
     activeStakeRef.current = null;
     setActiveGame(null);
@@ -1925,6 +2007,58 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         return committed ?? null;
       } catch (err) {
         console.warn('[TitritGames RoomContext] transactMirageState failed:', err);
+        return null;
+      }
+    },
+    [],
+  );
+
+  const commitImpostorState = useCallback(
+    async (state: ImpostorState, scores?: Record<string, number>): Promise<void> => {
+      setRoomImpostorState(state);
+      if (connectionModeRef.current !== 'p2p-host') return;
+      try {
+        await serviceRef.current?.updateImpostorState(state, scores);
+      } catch (err) {
+        console.warn('[TitritGames RoomContext] commitImpostorState failed:', err);
+      }
+    },
+    [],
+  );
+
+  const transactImpostorState = useCallback(
+    async (
+      expectedMatchId: string,
+      expectedTurnVersion: number,
+      computeNext: (current: ImpostorState) => ImpostorState | null,
+      scores?: Record<string, number>,
+    ): Promise<ImpostorState | null> => {
+      if (connectionModeRef.current !== 'p2p-host') {
+        let applied: ImpostorState | null = null;
+        setRoomImpostorState((prev) => {
+          if (!prev || prev.matchId !== expectedMatchId || prev.turnVersion !== expectedTurnVersion) {
+            return prev;
+          }
+          const next = computeNext(prev);
+          if (!next) return prev;
+          applied = next;
+          return next;
+        });
+        return applied;
+      }
+      try {
+        const committed = await serviceRef.current?.transactImpostorState(
+          expectedMatchId,
+          expectedTurnVersion,
+          computeNext,
+          scores,
+        );
+        if (committed) {
+          setRoomImpostorState(committed);
+        }
+        return committed ?? null;
+      } catch (err) {
+        console.warn('[TitritGames RoomContext] transactImpostorState failed:', err);
         return null;
       }
     },
@@ -2167,6 +2301,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setHez2Wins((w) => w + 1);
   }, []);
 
+  const recordImpostorVictory = useCallback(() => {
+    setImpostorWins((w) => w + 1);
+  }, []);
+
   // Auto-Reconnect from `sessionStorage` on mount
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -2291,7 +2429,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             ? roomMirageState
             : activeGame === 'pool'
               ? roomPoolState
-              : roomHez2State;
+              : activeGame === 'impostor'
+                ? roomImpostorState
+                : roomHez2State;
 
     const outcome = extractMatchOutcome(activeGame, currentState);
     if (!outcome || !outcome.matchId) return;
@@ -2317,6 +2457,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     roomMirageState,
     roomPoolState,
     roomHez2State,
+    roomImpostorState,
     buildInitialStakeForMatch,
   ]);
 
@@ -2368,7 +2509,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
               ? roomMirageState
               : activeGame === 'pool'
                 ? roomPoolState
-                : roomHez2State;
+                : activeGame === 'impostor'
+                  ? roomImpostorState
+                  : roomHez2State;
 
       const outcome = extractMatchOutcome(activeGame, currentState);
       if (
@@ -2426,10 +2569,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     roomMirageState,
     roomPoolState,
     roomHez2State,
+    roomImpostorState,
     triggerCasinoAnim,
   ]);
 
-  // 5. Persistent Multi-Game Scoreboard recording across ALL 5 games (Free & Paid matches, idempotent per matchId)
+  // 5. Persistent Multi-Game Scoreboard recording across ALL 6 games (Free & Paid matches, idempotent per matchId)
   useEffect(() => {
     if (connectionMode === 'idle' || !activeGame) return;
     const currentState =
@@ -2441,7 +2585,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             ? roomMirageState
             : activeGame === 'pool'
               ? roomPoolState
-              : roomHez2State;
+              : activeGame === 'impostor'
+                ? roomImpostorState
+                : roomHez2State;
 
     const outcome = extractMatchOutcome(activeGame, currentState);
     if (!outcome || !outcome.isOver || !outcome.matchId || outcome.rankedWinnerIds.length === 0) {
@@ -2525,16 +2671,19 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomMirageState,
       roomPoolState,
       roomHez2State,
+      roomImpostorState,
       parcheesiWins,
       monopolyWins,
       mirageWins,
       poolWins,
       hez2Wins,
+      impostorWins,
       recordParchisiVictory,
       recordMonopolyVictory,
       recordMirageVictory,
       recordPoolVictory,
       recordHez2Victory,
+      recordImpostorVictory,
       localStream,
       remoteStream,
       micMuted,
@@ -2592,6 +2741,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startMirage,
       startPool,
       startHez2,
+      startImpostor,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
@@ -2601,6 +2751,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       transactMirageState,
       commitPoolState,
       commitHez2State,
+      commitImpostorState,
+      transactImpostorState,
       appendSoloBotChatMessage,
       requestLocalAudio,
       toggleMic,
@@ -2646,16 +2798,19 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomMirageState,
       roomPoolState,
       roomHez2State,
+      roomImpostorState,
       parcheesiWins,
       monopolyWins,
       mirageWins,
       poolWins,
       hez2Wins,
+      impostorWins,
       recordParchisiVictory,
       recordMonopolyVictory,
       recordMirageVictory,
       recordPoolVictory,
       recordHez2Victory,
+      recordImpostorVictory,
       localStream,
       remoteStream,
       micMuted,
@@ -2709,6 +2864,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startMirage,
       startPool,
       startHez2,
+      startImpostor,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
@@ -2718,6 +2874,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       transactMirageState,
       commitPoolState,
       commitHez2State,
+      commitImpostorState,
+      transactImpostorState,
       appendSoloBotChatMessage,
       requestLocalAudio,
       toggleMic,

@@ -38,6 +38,7 @@ export interface RoomMenuViewProps {
   mirageWins: number;
   poolWins: number;
   hez2Wins: number;
+  impostorWins?: number;
   micMuted: boolean;
   micStatus: MicAccessStatus;
   micHint: string | null;
@@ -62,6 +63,7 @@ export interface RoomMenuViewProps {
   onStartMirage: () => void;
   onStartPool: (options: PoolLaunchOptions) => void;
   onStartHez2: () => void;
+  onStartImpostor: () => void;
   onToggleMic: () => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
@@ -109,6 +111,7 @@ export function RoomMenuView(props: RoomMenuViewProps) {
       onStartMirage={props.onStartMirage}
       onStartPool={props.onStartPool}
       onStartHez2={props.onStartHez2}
+      onStartImpostor={props.onStartImpostor}
       onRetryVoiceCall={props.onRetryVoiceCall}
       onRequestLeaveRoom={props.onRequestLeaveRoom}
       onSendRoomReaction={props.onSendRoomReaction}

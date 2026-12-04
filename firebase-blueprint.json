@@ -28,8 +28,8 @@
         },
         "activeGame": {
           "type": ["string", "null"],
-          "enum": [null, "parcheesi", "monopoly", "mirage", "pool", "hez2"],
-          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', 'mirage', 'pool', or 'hez2' only when Host launches that game."
+          "enum": [null, "parcheesi", "monopoly", "mirage", "pool", "hez2", "impostor"],
+          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', or 'impostor' only when Host launches that game."
         },
         "matchId": {
           "type": ["string", "null"],
@@ -80,6 +80,10 @@
         "hez2State": {
           "type": ["object", "null"],
           "description": "Authoritative 2-4 player Moroccan Hez 2 Carta card game snapshot with monotonic stateVersion."
+        },
+        "impostorState": {
+          "type": ["object", "null"],
+          "description": "Authoritative 3-4 player CHKOUN ? : L'Intrus Voice Social Deduction & Impostor game snapshot with monotonic turnVersion, mode (barra/undercover), tri-lingual secret word pair, comic clues, votes, and Last Chance guess."
         },
         "selectedStake": {
           "type": "number",

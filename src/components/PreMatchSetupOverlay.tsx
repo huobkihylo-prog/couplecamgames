@@ -4,6 +4,13 @@ import { Check, Crown, Dices, Sparkles } from 'lucide-react';
 import type { DiceSkin } from '../types/duoplay';
 import type { PoolTableSkin } from '../game/poolTypes';
 import { MIRAGE_MASKS, type MirageMaskId } from '../game/mirageTypes';
+import {
+  IMPOSTOR_CATEGORY_ORDER,
+  IMPOSTOR_CHAR_ORDER,
+  type ImpostorCategoryChoice,
+  type ImpostorCharId,
+  type ImpostorMode,
+} from '../game/impostorTypes';
 import { useI18n } from '../i18n/LanguageContext';
 import { getLocalizedMirageMaskLabel } from '../i18n/i18n';
 import { soundFx } from '../utils/soundFx';
@@ -15,6 +22,14 @@ import {
   MIRAGE_CHARACTER_THEMES,
   resolveMirageCharacterId,
 } from './mirage/mirageCharacterUtils';
+import {
+  IMPOSTOR_CHARACTER_THEMES,
+  ImpostorCharacterAvatar,
+} from './impostor/ImpostorCharacters';
+import {
+  getLocalizedImpostorCategoryLabel,
+  getLocalizedImpostorCharName,
+} from './impostor/ImpostorGame';
 
 type PreMatchSetupOverlayProps =
   | {
@@ -40,6 +55,19 @@ type PreMatchSetupOverlayProps =
       onSelectMask: (mask: MirageMaskId) => void;
       isHostOrAi: boolean;
       onConfirm: () => void;
+    }
+  | {
+      open: boolean;
+      mode: 'impostor';
+      selectedImpostorChar: ImpostorCharId;
+      onSelectImpostorChar: (char: ImpostorCharId) => void;
+      impostorGameMode: ImpostorMode;
+      onSelectImpostorGameMode: (mode: ImpostorMode) => void;
+      impostorCategory: ImpostorCategoryChoice;
+      onSelectImpostorCategory: (cat: ImpostorCategoryChoice) => void;
+      isHostOrAi: boolean;
+      onStartMatch: () => void;
+      onBackToLobby?: () => void;
     };
 
 function PoolCueArtwork({ skin }: { skin: PoolTableSkin }) {
@@ -97,7 +125,9 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
   const { lang, t } = useI18n();
   const isDice = props.mode === 'dice';
   const isMask = props.mode === 'mask';
+  const isImpostor = props.mode === 'impostor';
   const [smugMaskId, setSmugMaskId] = useState<MirageMaskId | null>(null);
+  const [laughCharId, setLaughCharId] = useState<ImpostorCharId | null>(null);
   const smugTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
@@ -130,10 +160,16 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
     { id: 'golden', label: t.cueGoldenLabel, sub: t.cueGoldenSub, feltSwatch: '#1E6B47' },
   ];
 
-  const titleText = isDice ? t.chooseYourDice : isMask ? t.chooseYourMask : t.chooseYourCue;
+  const titleText = isDice
+    ? t.chooseYourDice
+    : isMask
+      ? t.chooseYourMask
+      : isImpostor
+        ? t.impostorPreMatchTitle
+        : t.chooseYourCue;
 
   const ctaLabel =
-    isDice || isMask
+    isDice || isMask || isImpostor
       ? props.isHostOrAi
         ? t.startMatchBtn
         : t.readyBtn
@@ -161,7 +197,7 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 8 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
-            className="w-full max-w-[440px] rounded-[26px] border border-[#E6D9C3] bg-[#FFFDF9]/96 backdrop-blur-xl shadow-[0_24px_56px_rgba(20,61,59,0.32)] p-4 sm:p-5 space-y-4 text-[#1F242D]"
+            className="w-full max-w-[480px] max-h-[90dvh] overflow-y-auto rounded-[26px] border border-[#E6D9C3] bg-[#FFFDF9]/96 backdrop-blur-xl shadow-[0_24px_56px_rgba(20,61,59,0.32)] p-4 sm:p-5 space-y-3.5 text-[#1F242D]"
           >
             {/* Title Header */}
             <div className="flex items-center gap-3">
@@ -297,6 +333,144 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
                   );
                 })}
               </div>
+            ) : props.mode === 'impostor' ? (
+              <div className="space-y-3">
+                {/* 4 Hilarious 3D Comic Masked Characters */}
+                <div className="grid grid-cols-2 gap-2.5">
+                  {IMPOSTOR_CHAR_ORDER.map((charId) => {
+                    const active = props.selectedImpostorChar === charId;
+                    const theme = IMPOSTOR_CHARACTER_THEMES[charId];
+                    const isLaughing = laughCharId === charId;
+                    return (
+                      <motion.button
+                        key={charId}
+                        type="button"
+                        data-testid={`prematch-impostor-char-${charId}`}
+                        aria-pressed={active}
+                        animate={{ scale: active ? 1.02 : 1 }}
+                        whileTap={{ scale: 0.96 }}
+                        transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                        onClick={() => {
+                          soundFx.click();
+                          saveGearPrefs({ impostorChar: charId });
+                          props.onSelectImpostorChar(charId);
+                          setLaughCharId(charId);
+                          if (smugTimerRef.current !== null) {
+                            window.clearTimeout(smugTimerRef.current);
+                          }
+                          smugTimerRef.current = window.setTimeout(() => {
+                            setLaughCharId((prev) => (prev === charId ? null : prev));
+                          }, 1000);
+                        }}
+                        style={{
+                          borderColor: active ? theme.primary : '#E6DAC6',
+                          boxShadow: active ? `0 10px 24px ${theme.auraRgba}` : undefined,
+                        }}
+                        className={`relative rounded-[20px] border-2 px-2 py-2.5 flex flex-col items-center justify-center gap-1 transition-all cursor-pointer ${
+                          active
+                            ? 'bg-gradient-to-b from-[#132B47] to-[#0E1F38] text-white'
+                            : 'bg-[#FAF7F2] text-[#143D3B] hover:bg-white'
+                        }`}
+                      >
+                        {active && (
+                          <span
+                            aria-hidden="true"
+                            style={{ backgroundColor: theme.secondary }}
+                            className="absolute top-2 end-2 w-5 h-5 rounded-full text-[#1A132B] flex items-center justify-center shadow-sm"
+                          >
+                            <Check className="w-3 h-3 stroke-[3.2]" />
+                          </span>
+                        )}
+                        <ImpostorCharacterAvatar
+                          character={charId}
+                          mood={isLaughing ? 'laughing' : active ? 'thinking' : 'idle'}
+                          size={74}
+                        />
+                        <span className="text-xs font-black leading-tight text-center">
+                          {getLocalizedImpostorCharName(charId, lang)}
+                        </span>
+                      </motion.button>
+                    );
+                  })}
+                </div>
+
+                {/* Host Mode Picker: Impostor (Barra Salfa) vs Intruder (Undercover) */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-[#5A6270]">
+                    {t.impostorModeLabel}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {(['barra', 'undercover'] as ImpostorMode[]).map((modeId) => {
+                      const active = props.impostorGameMode === modeId;
+                      return (
+                        <button
+                          key={modeId}
+                          type="button"
+                          disabled={!props.isHostOrAi}
+                          data-testid={`prematch-impostor-mode-${modeId}`}
+                          aria-pressed={active}
+                          onClick={() => {
+                            soundFx.click();
+                            props.onSelectImpostorGameMode(modeId);
+                          }}
+                          className={`rounded-xl border-2 px-2.5 py-2 text-start transition-all ${
+                            active
+                              ? 'bg-[#132B47] border-[#2DD4BF] text-white shadow-sm'
+                              : 'bg-white border-[#E6DAC6] text-[#1F242D]'
+                          } ${props.isHostOrAi ? 'cursor-pointer' : 'opacity-70 cursor-not-allowed'}`}
+                        >
+                          <p className="text-xs font-black leading-tight">
+                            {modeId === 'barra' ? t.impostorModeBarra : t.impostorModeUndercover}
+                          </p>
+                          <p
+                            className={`text-[10px] font-semibold mt-0.5 leading-snug ${
+                              active ? 'text-[#BAE6FD]' : 'text-[#6B7280]'
+                            }`}
+                          >
+                            {modeId === 'barra'
+                              ? t.impostorModeBarraSub
+                              : t.impostorModeUndercoverSub}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Host Category Picker (Random or 6 Localized Categories) */}
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-black uppercase tracking-wider text-[#5A6270]">
+                    {t.impostorCategoryLabel}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {(['random', ...IMPOSTOR_CATEGORY_ORDER] as ImpostorCategoryChoice[]).map(
+                      (catId) => {
+                        const active = props.impostorCategory === catId;
+                        return (
+                          <button
+                            key={catId}
+                            type="button"
+                            disabled={!props.isHostOrAi}
+                            data-testid={`prematch-impostor-cat-${catId}`}
+                            aria-pressed={active}
+                            onClick={() => {
+                              soundFx.click();
+                              props.onSelectImpostorCategory(catId);
+                            }}
+                            className={`px-2.5 py-1.5 rounded-xl border text-[11px] font-extrabold transition-all ${
+                              active
+                                ? 'bg-[#132B47] border-[#FACC15] text-[#FEF08A] shadow-xs'
+                                : 'bg-white border-[#E6DAC6] text-[#374151] hover:border-[#143D3B]/45'
+                            } ${props.isHostOrAi ? 'cursor-pointer' : 'opacity-70 cursor-not-allowed'}`}
+                          >
+                            {getLocalizedImpostorCategoryLabel(catId, lang)}
+                          </button>
+                        );
+                      },
+                    )}
+                  </div>
+                </div>
+              </div>
             ) : (
               <div className="space-y-2.5">
                 {cueOptions.map((opt) => {
@@ -357,17 +531,40 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
             )}
 
             {/* Primary Coral Launch / Ready CTA */}
-            <button
-              type="button"
-              data-testid={`prematch-confirm-${props.mode}`}
-              onClick={() => {
-                soundFx.click();
-                props.onConfirm();
-              }}
-              className="btn-shine tactile-btn-coral w-full min-h-[48px] rounded-2xl text-sm sm:text-base font-black tracking-tight flex items-center justify-center gap-2 cursor-pointer"
-            >
-              <span>{ctaLabel}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              {props.mode === 'impostor' && props.onBackToLobby && props.isHostOrAi && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    soundFx.click();
+                    props.onBackToLobby?.();
+                  }}
+                  className="px-4 min-h-[48px] rounded-2xl bg-[#FAF7F2] border border-[#E6DAC6] text-[#143D3B] text-xs font-black cursor-pointer"
+                >
+                  {t.lobbyShortLabel}
+                </button>
+              )}
+              <button
+                type="button"
+                data-testid={`prematch-confirm-${props.mode}`}
+                disabled={props.mode === 'impostor' && !props.isHostOrAi}
+                onClick={() => {
+                  soundFx.click();
+                  if (props.mode === 'impostor') {
+                    props.onStartMatch();
+                  } else {
+                    props.onConfirm();
+                  }
+                }}
+                className={`btn-shine tactile-btn-coral flex-1 min-h-[48px] rounded-2xl text-sm sm:text-base font-black tracking-tight flex items-center justify-center gap-2 ${
+                  props.mode === 'impostor' && !props.isHostOrAi
+                    ? 'opacity-65 cursor-not-allowed'
+                    : 'cursor-pointer'
+                }`}
+              >
+                <span>{ctaLabel}</span>
+              </button>
+            </div>
           </motion.div>
         </motion.div>
       )}

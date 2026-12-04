@@ -93,3 +93,62 @@ export function buildAdsterraIframeSrcDoc(variant: AdsterraBannerVariant): strin
   SRC_DOC_CACHE[variant] = html;
   return html;
 }
+
+/**
+ * Default fallback HTTPS Smartlink URL when `VITE_ADSTERRA_SMARTLINK_URL` is not configured.
+ * Replace this value (or set `VITE_ADSTERRA_SMARTLINK_URL` in your environment) with your live
+ * Adsterra Direct Link / Smartlink HTTPS URL.
+ */
+export const DEFAULT_REWARD_SMARTLINK_URL = 'https://adsterra.com/';
+
+/**
+ * Strictly validates that a candidate Smartlink URL is a real, non-empty `https://` URL.
+ * Rejects `#`, empty strings, `about:blank`, `javascript:`, `http://`, and malformed strings.
+ */
+export function isValidSmartlinkUrl(url: unknown): url is string {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed || trimmed === '#' || trimmed.toLowerCase().startsWith('about:')) {
+    return false;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'https:') return false;
+    if (!parsed.hostname || !parsed.hostname.includes('.')) return false;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Resolves the active Reward Smartlink URL from an optional override/env candidate,
+ * falling back to `DEFAULT_REWARD_SMARTLINK_URL` only if valid.
+ */
+export function resolveRewardSmartlinkUrl(candidate?: string | null): string {
+  if (isValidSmartlinkUrl(candidate)) {
+    return candidate.trim();
+  }
+  if (isValidSmartlinkUrl(DEFAULT_REWARD_SMARTLINK_URL)) {
+    return DEFAULT_REWARD_SMARTLINK_URL;
+  }
+  return '';
+}
+
+function readEnvSmartlinkUrl(): string | undefined {
+  try {
+    const meta = import.meta as ImportMeta & { env?: Record<string, string | undefined> };
+    return typeof meta?.env?.VITE_ADSTERRA_SMARTLINK_URL === 'string'
+      ? meta.env.VITE_ADSTERRA_SMARTLINK_URL
+      : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Single centralized, validated Adsterra Smartlink URL used exclusively by explicit user-clicked
+ * `+500 Free` native `<a target="_blank" rel="noopener noreferrer">` reward links.
+ */
+export const REWARD_SMARTLINK_URL: string = resolveRewardSmartlinkUrl(readEnvSmartlinkUrl());
+

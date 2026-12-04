@@ -2313,6 +2313,124 @@
   will-change: transform, opacity;
 }
 
+/* --- CHKOUN ? : L'Intrus 3D Comic Masked Character Animations --- */
+@keyframes impostorCharFloat {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(0, -4px, 0) rotate(1.2deg);
+  }
+}
+
+@keyframes impostorCharSpeak {
+  0%,
+  100% {
+    transform: translate3d(0, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -5px, 0) scale(1.045);
+  }
+}
+
+@keyframes impostorCharSweat {
+  0%,
+  100% {
+    transform: translate3d(-1.5px, 0, 0) rotate(-1deg);
+  }
+  50% {
+    transform: translate3d(1.5px, 1px, 0) rotate(1deg);
+  }
+}
+
+@keyframes impostorCharLaugh {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-2deg) scale(1);
+  }
+  50% {
+    transform: translate3d(0, -6px, 0) rotate(2deg) scale(1.04);
+  }
+}
+
+@keyframes impostorSweatDrop {
+  0% {
+    transform: translate3d(0, -6px, 0) scale(0.85);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  85% {
+    transform: translate3d(0, 14px, 0) scale(1.04);
+    opacity: 0.95;
+  }
+  100% {
+    transform: translate3d(0, 20px, 0) scale(0.85);
+    opacity: 0;
+  }
+}
+
+@keyframes impostorStacheWiggle {
+  0%,
+  100% {
+    transform: rotate(-2.5deg);
+    transform-origin: 90px 110px;
+  }
+  50% {
+    transform: rotate(2.5deg);
+    transform-origin: 90px 110px;
+  }
+}
+
+@keyframes impostorDizzyOrbit {
+  0%,
+  100% {
+    transform: translate3d(-3px, 0, 0) rotate(-3deg);
+    transform-origin: 90px 22px;
+  }
+  50% {
+    transform: translate3d(3px, -2px, 0) rotate(3deg);
+    transform-origin: 90px 22px;
+  }
+}
+
+.impostor-char-float {
+  animation: impostorCharFloat 3.4s ease-in-out infinite;
+  will-change: transform;
+}
+
+.impostor-char-speak {
+  animation: impostorCharSpeak 420ms ease-in-out infinite;
+  will-change: transform;
+}
+
+.impostor-char-sweat {
+  animation: impostorCharSweat 360ms ease-in-out infinite;
+  will-change: transform;
+}
+
+.impostor-char-laugh {
+  animation: impostorCharLaugh 520ms ease-in-out infinite;
+  will-change: transform;
+}
+
+.impostor-sweat-drop {
+  animation: impostorSweatDrop 1.35s ease-in infinite;
+  will-change: transform, opacity;
+}
+
+.impostor-stache-wiggle {
+  animation: impostorStacheWiggle 280ms ease-in-out infinite;
+  will-change: transform;
+}
+
+.impostor-dizzy-orbit {
+  animation: impostorDizzyOrbit 1.1s ease-in-out infinite;
+  will-change: transform;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

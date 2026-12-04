@@ -27,6 +27,7 @@ import { createInitialMonopolyStateForPlayers } from './monopolyLogic';
 import { createInitialMirageState } from './mirageEngine';
 import { createInitialPoolState } from './poolRules';
 import { createInitialHez2State } from './hez2Rules';
+import { createInitialImpostorState } from './impostorEngine';
 
 test('default wallet starts at 1,000 virtual coins with 5 exact stake tiers', () => {
   const wallet = createDefaultWalletState();
@@ -256,6 +257,40 @@ test('extractMatchOutcome resolves winners across all 5 games uniformly', () => 
   const hzOut = extractMatchOutcome('hez2', hz);
   assert.equal(hzOut?.isOver, true);
   assert.deepEqual(hzOut?.rankedWinnerIds, ['seat-1', 'seat-0', 'seat-2']);
+
+  // 6. CHKOUN ? : L'Intrus — Crew splits pot evenly with zero coin leakage, Impostor takes 100%
+  const impBase = createInitialImpostorState(
+    [
+      { seat: 0, name: 'A', isAi: false },
+      { seat: 1, name: 'B', isAi: false },
+      { seat: 2, name: 'C', isAi: false },
+      { seat: 3, name: 'D', isAi: false },
+    ],
+    1000,
+  );
+  const impCrewWin = {
+    ...impBase,
+    phase: 'game_over' as const,
+    winnerSide: 'crew' as const,
+    winnerSeats: [0, 1, 2] as (0 | 1 | 2 | 3)[],
+  };
+  const impCrewOut = extractMatchOutcome('impostor', impCrewWin);
+  assert.equal(impCrewOut?.isOver, true);
+  assert.deepEqual(impCrewOut?.rankedWinnerIds, ['seat-0', 'seat-1', 'seat-2']);
+
+  const impStake = createActiveMatchStake({
+    matchId: impBase.matchId,
+    gameKey: 'impostor',
+    entryBet: 100,
+    participantIds: ['seat-0', 'seat-1', 'seat-2', 'seat-3'],
+  });
+  const crewPayouts = computeMatchPayouts(impStake, impCrewOut!.rankedWinnerIds);
+  const crewTotal = Object.values(crewPayouts).reduce((a, b) => a + b, 0);
+  assert.equal(crewTotal, 400);
+  assert.equal(Object.keys(crewPayouts).length, 3);
+
+  const soloPayouts = computeMatchPayouts(impStake, ['seat-3']);
+  assert.deepEqual(soloPayouts, { 'seat-3': 400 });
 });
 
 test('casinoAudio methods are completely safe in Node/headless environment', () => {

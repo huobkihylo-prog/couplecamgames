@@ -2,13 +2,22 @@ import type { MonopolyAction, MonopolyPlayerId, MonopolyTokenId } from '../game/
 import type { MirageAction } from '../game/mirageTypes';
 import type { PoolAction } from '../game/poolTypes';
 import type { Hez2Action } from '../game/hez2Types';
+import type { ImpostorAction } from '../game/impostorTypes';
 
 export type Language = 'fr' | 'en' | 'ar';
 export type DiceSkin = 'simple' | 'girly' | 'golden';
 export type RoomSeatIndex = 0 | 1 | 2 | 3;
 export type AiOpponentCount = 1 | 2 | 3;
-export type ActiveGame = 'parcheesi' | 'monopoly' | 'mirage' | 'pool' | 'hez2' | null;
-export type ScreenView = 'lobby' | 'room-menu' | 'parcheesi' | 'monopoly' | 'mirage' | 'pool' | 'hez2';
+export type ActiveGame = 'parcheesi' | 'monopoly' | 'mirage' | 'pool' | 'hez2' | 'impostor' | null;
+export type ScreenView =
+  | 'lobby'
+  | 'room-menu'
+  | 'parcheesi'
+  | 'monopoly'
+  | 'mirage'
+  | 'pool'
+  | 'hez2'
+  | 'impostor';
 export type ConnectionMode = 'idle' | 'p2p-host' | 'p2p-guest' | 'solo';
 export type ConnectionStatus = 'disconnected' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
 export type RoomRole = 'host' | 'guest';
@@ -145,6 +154,11 @@ export type PeerMessage =
       type: 'HEZ2_ACTION';
       senderSeat?: RoomSeatIndex;
       action: Hez2Action;
+    }
+  | {
+      type: 'IMPOSTOR_ACTION';
+      senderSeat?: RoomSeatIndex;
+      action: ImpostorAction;
     }
   | {
       type: 'ICE_RESTART_REQ';

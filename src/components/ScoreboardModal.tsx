@@ -161,6 +161,7 @@ export function ScoreboardModal({
       { key: 'parcheesi', label: t.lobbyGameShortParcheesi },
       { key: 'monopoly', label: t.lobbyGameShortMonopoly },
       { key: 'mirage', label: t.lobbyGameShortMirage },
+      { key: 'impostor', label: t.lobbyGameShortImpostor },
     ],
     [t],
   );
@@ -172,6 +173,7 @@ export function ScoreboardModal({
       parcheesi: t.lobbyGameShortParcheesi,
       monopoly: t.lobbyGameShortMonopoly,
       mirage: t.lobbyGameShortMirage,
+      impostor: t.lobbyGameShortImpostor,
     }),
     [t],
   );
@@ -445,7 +447,7 @@ export function ScoreboardModal({
                               <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#6B7280]">
                                 {t.scoreboardBreakdownTitle}
                               </p>
-                              <div className="grid grid-cols-5 gap-1.5">
+                              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
                                 {SCOREBOARD_GAMES.map((gk) => {
                                   const stat = row.breakdown[gk];
                                   return (

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Crown, Lock, Sparkles } from 'lucide-react';
+import { Clock, Crown, Loader2, Lock, Sparkles } from 'lucide-react';
 import {
   STAKE_TIERS,
   canAffordStake,
@@ -7,6 +7,7 @@ import {
   type ActiveMatchStake,
   type StakeTier,
 } from '../game/coinsEngine';
+import { useCoinReward } from '../hooks/useCoinReward';
 import { useI18n } from '../i18n/LanguageContext';
 
 interface ChipTheme {
@@ -283,24 +284,130 @@ export function AnimatedCoinCount({
 }
 
 /**
- * Glossy burnished-gold Wallet Pill with conditional `+500 Free Refill` button when balance < 250.
+ * Bulletproof native `<a>` Smartlink reward CTA (`+500 Free` / `+500 Gratuit` / `+500 مجاناً`).
+ *
+ * - Renders a genuine HTML `<a href={REWARD_SMARTLINK_URL} target="_blank" rel="noopener noreferrer">`
+ *   when eligible and not on cooldown (ZERO `e.preventDefault()`, ZERO `window.open()`).
+ * - Renders a disabled `<button disabled>` while claiming (`Claiming +500…`) or during the 60s
+ *   persisted cooldown (`59s`) so clicking never opens an unrewarded tab.
+ */
+export function RewardSmartlinkButton({
+  onClaimRefill,
+  compact = false,
+  eligible = true,
+  visibility = 'always',
+  testId = 'wallet-refill-btn',
+  className = '',
+}: {
+  onClaimRefill: () => void;
+  compact?: boolean;
+  eligible?: boolean;
+  visibility?: 'always' | 'smUp' | 'belowSm';
+  testId?: string;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  const { mode, smartlinkUrl, cooldownSeconds, handleSmartlinkClick } = useCoinReward({
+    onCreditReward: onClaimRefill,
+    eligible,
+  });
+
+  const displayClass =
+    visibility === 'smUp'
+      ? 'hidden sm:inline-flex'
+      : visibility === 'belowSm'
+        ? 'inline-flex sm:hidden'
+        : 'inline-flex';
+
+  const sizeClass = compact
+    ? 'min-h-[32px] px-2.5 py-0.5 text-[11px]'
+    : 'min-h-[38px] px-3 py-1 text-xs';
+
+  if (mode === 'link') {
+    return (
+      <a
+        href={smartlinkUrl}
+        target="_blank"
+        rel="noopener noreferrer"
+        data-testid={testId}
+        data-reward-state="ready"
+        onClick={handleSmartlinkClick}
+        className={`relative overflow-hidden ${displayClass} items-center gap-1 rounded-full font-extrabold text-[#472B02] bg-gradient-to-b from-[#FFE684] via-[#E8B931] to-[#CF9815] border border-[#FFF3B8] border-b-2 border-b-[#9A6C09] shadow-[0_4px_12px_rgba(212,155,24,0.38)] hover:brightness-105 active:translate-y-0.5 transition-all whitespace-nowrap cursor-pointer select-none touch-manipulation no-underline ${sizeClass} ${className}`}
+      >
+        <span
+          aria-hidden="true"
+          className="casino-gold-sheen pointer-events-none absolute inset-y-0 w-10 bg-gradient-to-r from-transparent via-white/75 to-transparent"
+        />
+        <Sparkles className="w-3.5 h-3.5 text-[#5C3903] shrink-0 relative z-10" />
+        <span className="relative z-10">{t.casinoFreeRefillBtn}</span>
+      </a>
+    );
+  }
+
+  if (mode === 'claiming') {
+    return (
+      <button
+        type="button"
+        disabled
+        data-testid={testId}
+        data-reward-state="claiming"
+        aria-busy="true"
+        className={`${displayClass} items-center gap-1.5 rounded-full font-extrabold text-[#5B3B05] bg-[#FEF4CC] border border-[#DFB545] shadow-2xs whitespace-nowrap cursor-wait opacity-90 select-none touch-manipulation ${sizeClass} ${className}`}
+      >
+        <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9A6C09] shrink-0" />
+        <span>{t.casinoClaimingRefillBtn}</span>
+      </button>
+    );
+  }
+
+  const cooldownAria =
+    cooldownSeconds > 0
+      ? `${t.casinoRefillAvailableIn} ${cooldownSeconds}s`
+      : t.casinoFreeRefillBtn;
+
+  return (
+    <button
+      type="button"
+      disabled
+      data-testid={testId}
+      data-reward-state={mode}
+      title={cooldownAria}
+      aria-label={cooldownAria}
+      className={`${displayClass} items-center gap-1 rounded-full font-extrabold text-[#7B6B54] bg-[#F3EDE2] border border-[#DFD4C2] whitespace-nowrap cursor-not-allowed opacity-85 select-none touch-manipulation ${sizeClass} ${className}`}
+    >
+      <Clock className="w-3 h-3 text-[#9B8970] shrink-0" />
+      <span dir="ltr" className="tabular-nums">
+        {cooldownSeconds > 0 ? `${cooldownSeconds}s` : '—'}
+      </span>
+      {!compact && cooldownSeconds > 0 && (
+        <span className="hidden sm:inline text-[10px] font-bold text-[#8A7961]">
+          · {t.casinoRefillAvailableIn}
+        </span>
+      )}
+    </button>
+  );
+}
+
+/**
+ * Glossy burnished-gold Wallet Pill paired with the native `<a>` `+500 Free` Smartlink reward CTA.
  */
 export function WalletBadge({
   coins,
   onClaimRefill,
   compact = false,
+  hideRefillBelowSm = false,
   testIdPrefix = 'wallet',
 }: {
   coins: number;
   onClaimRefill: () => void;
   compact?: boolean;
+  hideRefillBelowSm?: boolean;
   testIdPrefix?: string;
 }) {
   const { t } = useI18n();
-  const showRefill = canClaimFreeRefill(coins);
 
   return (
-    <div className="inline-flex items-center gap-1.5 flex-wrap">
+    <div className="inline-flex items-center gap-1.5 flex-nowrap">
       <div
         data-testid={`${testIdPrefix}-pill`}
         aria-label={`${t.casinoWalletLabel}: ${coins}`}
@@ -317,23 +424,12 @@ export function WalletBadge({
         )}
       </div>
 
-      {showRefill && (
-        <button
-          type="button"
-          data-testid="wallet-refill-btn"
-          onClick={onClaimRefill}
-          className={`relative overflow-hidden inline-flex items-center gap-1 rounded-full font-extrabold text-[#472B02] bg-gradient-to-b from-[#FFE684] via-[#E8B931] to-[#CF9815] border border-[#FFF3B8] border-b-2 border-b-[#9A6C09] shadow-[0_5px_14px_rgba(212,155,24,0.42)] hover:brightness-105 active:translate-y-0.5 transition-all whitespace-nowrap cursor-pointer ${
-            compact ? 'min-h-[32px] px-2.5 py-0.5 text-[11px]' : 'min-h-[38px] px-3 py-1 text-xs'
-          }`}
-        >
-          <span
-            aria-hidden="true"
-            className="casino-gold-sheen pointer-events-none absolute inset-y-0 w-10 bg-gradient-to-r from-transparent via-white/75 to-transparent"
-          />
-          <Sparkles className="w-3.5 h-3.5 text-[#5C3903] shrink-0 relative z-10" />
-          <span className="relative z-10">{t.casinoFreeRefillBtn}</span>
-        </button>
-      )}
+      <RewardSmartlinkButton
+        onClaimRefill={onClaimRefill}
+        compact={compact}
+        visibility={hideRefillBelowSm ? 'smUp' : 'always'}
+        testId="wallet-refill-btn"
+      />
     </div>
   );
 }

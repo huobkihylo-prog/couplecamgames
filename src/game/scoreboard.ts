@@ -1,4 +1,4 @@
-export type ScoreboardGameKey = 'hez2' | 'pool' | 'parcheesi' | 'monopoly' | 'mirage';
+export type ScoreboardGameKey = 'hez2' | 'pool' | 'parcheesi' | 'monopoly' | 'mirage' | 'impostor';
 export type ScoreboardTab = 'overall' | ScoreboardGameKey;
 
 export const SCOREBOARD_GAMES: readonly ScoreboardGameKey[] = [
@@ -7,6 +7,7 @@ export const SCOREBOARD_GAMES: readonly ScoreboardGameKey[] = [
   'parcheesi',
   'monopoly',
   'mirage',
+  'impostor',
 ];
 
 export const SCOREBOARD_STORAGE_KEY = 'titrit_scoreboard_v1';
@@ -68,6 +69,7 @@ export function createEmptyGamesMap(): Record<ScoreboardGameKey, GameStatEntry> 
     parcheesi: { wins: 0, played: 0, points: 0 },
     monopoly: { wins: 0, played: 0, points: 0 },
     mirage: { wins: 0, played: 0, points: 0 },
+    impostor: { wins: 0, played: 0, points: 0 },
   };
 }
 
@@ -204,7 +206,10 @@ export function recordMatchScoreboardResult(
   for (const p of params.participants) {
     const existing = nextPlayers[p.id];
     const games = existing ? existing.games : createEmptyGamesMap();
-    const isWinner = primaryWinnerId === p.id;
+    const isWinner =
+      params.gameKey === 'impostor'
+        ? params.winnerIds.includes(p.id)
+        : primaryWinnerId === p.id;
     const prev = games[params.gameKey];
 
     games[params.gameKey] = {

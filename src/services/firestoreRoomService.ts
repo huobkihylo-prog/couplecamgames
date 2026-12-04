@@ -31,6 +31,7 @@ import type { MonopolyState } from '../game/monopolyTypes';
 import type { MirageState } from '../game/mirageTypes';
 import type { PoolState } from '../game/poolTypes';
 import type { Hez2State } from '../game/hez2Types';
+import type { ImpostorState } from '../game/impostorTypes';
 import {
   INITIAL_WALLET_COINS,
   normalizeStakeTier,
@@ -81,6 +82,7 @@ export interface FirestoreRoomDoc {
   mirageState?: MirageState | null;
   poolState?: PoolState | null;
   hez2State?: Hez2State | null;
+  impostorState?: ImpostorState | null;
   selectedStake?: StakeTier;
   activeStake?: ActiveMatchStake | null;
   latestReaction?: RoomReactionEvent | null;
@@ -141,6 +143,7 @@ export interface RoomStateSummary {
   mirageState: MirageState | null;
   poolState: PoolState | null;
   hez2State: Hez2State | null;
+  impostorState: ImpostorState | null;
   selectedStake: StakeTier;
   activeStake: ActiveMatchStake | null;
   latestReaction: RoomReactionEvent | null;
@@ -591,9 +594,11 @@ export class FirestoreRoomService {
               ? 'mirage'
               : room.activeGame === 'pool'
                 ? 'pool'
-                : room.activeGame === 'hez2'
-                  ? 'hez2'
-                  : null,
+                  : room.activeGame === 'hez2'
+                    ? 'hez2'
+                    : room.activeGame === 'impostor'
+                      ? 'impostor'
+                      : null,
       matchId: typeof room.matchId === 'string' && room.matchId.trim() ? room.matchId : null,
       startedAt: typeof room.startedAt === 'number' && Number.isFinite(room.startedAt) ? room.startedAt : null,
       matchEnded: Boolean(room.matchEnded),
@@ -604,6 +609,7 @@ export class FirestoreRoomService {
       mirageState: room.mirageState ?? null,
       poolState: room.poolState ?? null,
       hez2State: room.hez2State ?? null,
+      impostorState: room.impostorState ?? null,
       selectedStake: normalizeStakeTier(room.selectedStake, 0),
       activeStake: parseActiveMatchStake(room.activeStake),
       latestReaction: parseLatestReaction(room.latestReaction),
@@ -780,6 +786,7 @@ export class FirestoreRoomService {
         mirageState: null,
         poolState: null,
         hez2State: null,
+        impostorState: null,
         selectedStake: safeStake,
         activeStake: null,
         offer: null,
@@ -2011,6 +2018,122 @@ export class FirestoreRoomService {
   }
 
   /**
+   * Host-only: atomically launches CHKOUN ? : L'Intrus for all seated players in a single transaction.
+   */
+  public async startImpostor(
+    initialImpostorState: ImpostorState,
+    initialStake: ActiveMatchStake | null = null,
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    const cleanState = stripUndefinedDeep(initialImpostorState);
+    const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
+    const matchId = cleanState.matchId || `impostor-${Date.now()}`;
+    return this.atomicLaunchMatch('impostor', matchId, {
+      impostorState: cleanState,
+      activeStake: cleanStake,
+    });
+  }
+
+  /**
+   * Host-only: persists authoritative CHKOUN ? `impostorState` (and optional `scores`) onto `rooms/{code}`.
+   */
+  public async updateImpostorState(
+    state: ImpostorState,
+    scores?: Record<string, number>,
+  ): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(state);
+    const patch: Record<string, unknown> = {
+      impostorState: cleanState,
+      matchId: cleanState.matchId,
+      matchEnded: cleanState.phase === 'game_over',
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (scores) {
+      patch.scores = scores;
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, patch);
+  }
+
+  /**
+   * Atomic turnVersion-guarded transaction for CHKOUN ? : L'Intrus state updates.
+   * Prevents concurrent votes, clue submissions, or phase deadlines from colliding.
+   */
+  public async transactImpostorState(
+    expectedMatchId: string,
+    expectedTurnVersion: number,
+    computeNext: (current: ImpostorState) => ImpostorState | null,
+    scores?: Record<string, number>,
+  ): Promise<ImpostorState | null> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return null;
+    if (this.adapter.runRoomTransaction) {
+      return this.adapter.runRoomTransaction<ImpostorState | null>(
+        this.activeRoomCode,
+        (current) => {
+          if (!current || current.status === 'closed' || current.activeGame !== 'impostor') {
+            return { abort: true, result: null };
+          }
+          const existing = current.impostorState;
+          if (!existing) {
+            return { abort: true, result: null };
+          }
+          if (
+            existing.matchId !== expectedMatchId ||
+            existing.turnVersion !== expectedTurnVersion
+          ) {
+            return { abort: true, result: existing };
+          }
+          const next = computeNext(existing);
+          if (!next || next === existing) {
+            return { abort: true, result: existing };
+          }
+          const cleanState = stripUndefinedDeep(next);
+          const patch: Record<string, unknown> = {
+            impostorState: cleanState,
+            matchId: cleanState.matchId,
+            matchEnded: cleanState.phase === 'game_over',
+            updatedAt: this.adapter.serverNow(),
+          };
+          if (scores) {
+            patch.scores = scores;
+          }
+          return {
+            abort: false,
+            patch,
+            result: cleanState,
+          };
+        },
+      );
+    }
+
+    const current = await this.adapter.getRoom(this.activeRoomCode);
+    if (!current || current.status === 'closed' || current.activeGame !== 'impostor') {
+      return null;
+    }
+    const existing = current.impostorState;
+    if (!existing) return null;
+    if (existing.matchId !== expectedMatchId || existing.turnVersion !== expectedTurnVersion) {
+      return existing;
+    }
+    const next = computeNext(existing);
+    if (!next || next === existing) {
+      return existing;
+    }
+    const cleanState = stripUndefinedDeep(next);
+    const patch: Record<string, unknown> = {
+      impostorState: cleanState,
+      matchId: cleanState.matchId,
+      matchEnded: cleanState.phase === 'game_over',
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (scores) {
+      patch.scores = scores;
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, patch);
+    return cleanState;
+  }
+
+  /**
    * Host-only: atomically launches 8-Ball Pool for all seated players in a single transaction.
    */
   public async startPool(
@@ -2105,6 +2228,7 @@ export class FirestoreRoomService {
         mirageState: null,
         poolState: null,
         hez2State: null,
+        impostorState: null,
         activeStake: null,
         status: hasGuest ? 'connected' : 'waiting',
       };
@@ -2119,6 +2243,7 @@ export class FirestoreRoomService {
       mirageState: null,
       poolState: null,
       hez2State: null,
+      impostorState: null,
       activeStake: null,
       status: hasGuest ? 'connected' : 'waiting',
       updatedAt: this.adapter.serverNow(),
@@ -2247,6 +2372,7 @@ export class FirestoreRoomService {
           mirageState: null,
           poolState: null,
           hez2State: null,
+          impostorState: null,
           activeStake: null,
           updatedAt: this.adapter.serverNow(),
         })

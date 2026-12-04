@@ -13,6 +13,7 @@ import { MonopolyGameView } from './components/monopoly/MonopolyGameView';
 import { MirageGame } from './components/mirage/MirageGame';
 import { PoolGameView } from './components/pool/PoolGameView';
 import { Hez2Game } from './components/hez2/Hez2Game';
+import { ImpostorGame } from './components/impostor/ImpostorGame';
 import type { MonopolyTokenId } from './game/monopolyTypes';
 import type { PoolLaunchOptions, PoolTableSkin } from './game/poolTypes';
 import { FloatingChatHead } from './components/FloatingChatHead';
@@ -70,16 +71,19 @@ function TitritGamesApp() {
     roomMirageState,
     roomPoolState,
     roomHez2State,
+    roomImpostorState,
     parcheesiWins,
     monopolyWins,
     mirageWins,
     poolWins,
     hez2Wins,
+    impostorWins,
     recordParchisiVictory,
     recordMonopolyVictory,
     recordMirageVictory,
     recordPoolVictory,
     recordHez2Victory,
+    recordImpostorVictory,
     localStream,
     micMuted,
     micStatus,
@@ -120,6 +124,7 @@ function TitritGamesApp() {
     startMirage,
     startPool,
     startHez2,
+    startImpostor,
     returnToRoomMenu,
     setDiceCount,
     setGameMode,
@@ -129,6 +134,8 @@ function TitritGamesApp() {
     transactMirageState,
     commitPoolState,
     commitHez2State,
+    commitImpostorState,
+    transactImpostorState,
     appendSoloBotChatMessage,
     toggleMic,
     sendData,
@@ -174,7 +181,9 @@ function TitritGamesApp() {
             ? 'pool'
             : activeGame === 'hez2'
               ? 'hez2'
-              : 'room-menu';
+              : activeGame === 'impostor'
+                ? 'impostor'
+                : 'room-menu';
 
   const isBoardGameScreen = screen === 'parcheesi' || screen === 'monopoly';
 
@@ -184,7 +193,8 @@ function TitritGamesApp() {
       (screen === 'monopoly' && !roomMonopolyState) ||
       (screen === 'mirage' && !roomMirageState) ||
       (screen === 'pool' && !roomPoolState) ||
-      (screen === 'hez2' && !roomHez2State));
+      (screen === 'hez2' && !roomHez2State) ||
+      (screen === 'impostor' && !roomImpostorState));
 
   const { isFullscreen: isBoardFullscreen, toggleFullscreen: toggleBoardFullscreen } =
     useGameFullscreen({
@@ -301,6 +311,11 @@ function TitritGamesApp() {
       void startHez2(bots, stakeTier);
       return;
     }
+    if (auto === 'impostor') {
+      startSoloMode(playerName);
+      void startImpostor();
+      return;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -369,6 +384,12 @@ function TitritGamesApp() {
     pendingGameMessagesRef.current = [];
     void startHez2();
   }, [startHez2]);
+
+  const handleStartImpostor = useCallback(() => {
+    soundFx.click();
+    pendingGameMessagesRef.current = [];
+    void startImpostor();
+  }, [startImpostor]);
 
   const handleReturnToRoomMenu = useCallback(() => {
     soundFx.click();
@@ -446,6 +467,7 @@ function TitritGamesApp() {
             screen !== 'pool' &&
             screen !== 'hez2' &&
             screen !== 'mirage' &&
+            screen !== 'impostor' &&
             !isBoardFullscreen && (
             <SessionToolbar
               screen={screen}
@@ -500,6 +522,7 @@ function TitritGamesApp() {
                 mirageWins={mirageWins}
                 poolWins={poolWins}
                 hez2Wins={hez2Wins}
+                impostorWins={impostorWins}
                 micMuted={micMuted}
                 micStatus={micStatus}
                 micHint={micHint}
@@ -524,6 +547,7 @@ function TitritGamesApp() {
                 onStartMirage={handleStartMirage}
                 onStartPool={handleStartPool}
                 onStartHez2={handleStartHez2}
+                onStartImpostor={handleStartImpostor}
                 onToggleMic={toggleMic}
                 onRetryVoiceCall={retryVoiceCall}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
@@ -757,6 +781,54 @@ function TitritGamesApp() {
                   reactionCooldownActive={reactionCooldownActive}
                   onAppendSoloBotChat={appendSoloBotChatMessage}
                   onVictory={recordMirageVictory}
+                  onBackToRoomMenu={handleReturnToRoomMenu}
+                  onRequestLeaveRoom={() => setLeaveModalOpen(true)}
+                  activeStake={activeStake}
+                />
+              </motion.div>
+            </GameErrorBoundary>
+          )}
+
+          {screen === 'impostor' && !isMultiplayerMatchSyncing && (
+            <GameErrorBoundary
+              resetKey={`${roomCode}-${screen}`}
+              canReturnToRoomMenu={isHost || isAIMode}
+              onReturnToRoomMenu={handleReturnToRoomMenu}
+              title={t.errorBoundaryTitle}
+              subtitle={t.errorBoundarySub}
+              returnLabel={t.backToRoomMenu}
+            >
+              <motion.div
+                key="impostor-screen"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+                className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
+              >
+                <ImpostorGame
+                  connectionMode={connectionMode}
+                  isHost={isHost}
+                  isHostOrAi={isHost || isAIMode}
+                  localSeat={localSeat}
+                  roomPlayers={roomPlayers}
+                  roomImpostorState={roomImpostorState}
+                  sfxMuted={sfxMuted}
+                  rulesOpen={rulesOpen}
+                  onOpenRules={() => setRulesOpen(true)}
+                  onCloseRules={() => setRulesOpen(false)}
+                  micMuted={micMuted}
+                  hasLocalMic={hasLocalMic}
+                  localAudioLevel={localAudioLevel}
+                  voiceStatus={voiceStatus}
+                  localSpeaking={localSpeaking}
+                  remoteSpeakingBySeat={remoteSpeakingBySeat}
+                  onToggleMic={toggleMic}
+                  onRetryVoiceCall={retryVoiceCall}
+                  onCommitImpostorState={commitImpostorState}
+                  onTransactImpostorState={transactImpostorState}
+                  onSendPeerMessage={sendData}
+                  registerPeerHandler={registerPeerHandler}
+                  onVictory={recordImpostorVictory}
                   onBackToRoomMenu={handleReturnToRoomMenu}
                   onRequestLeaveRoom={() => setLeaveModalOpen(true)}
                   activeStake={activeStake}
