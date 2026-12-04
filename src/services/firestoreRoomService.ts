@@ -6,6 +6,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  runTransaction,
   serverTimestamp,
   setDoc,
   updateDoc,
@@ -66,8 +67,12 @@ export interface FirestoreRoomDoc {
   hostName: string;
   guestName: string;
   players?: Record<string, RoomPlayerSlot>;
+  presence?: Record<string, number>;
   status: 'waiting' | 'connected' | 'playing' | 'closed';
   activeGame: ActiveGame;
+  matchId?: string | null;
+  startedAt?: number | null;
+  matchEnded?: boolean;
   scores: Record<string, number>;
   diceCount: ParchisiDiceCount;
   gameMode?: ParchisiMode;
@@ -123,8 +128,12 @@ export interface RoomStateSummary {
   hostName: string;
   guestName: string;
   players: RoomPlayerSlot[];
+  presence: Record<string, number>;
   status: FirestoreRoomDoc['status'];
   activeGame: ActiveGame;
+  matchId: string | null;
+  startedAt: number | null;
+  matchEnded: boolean;
   diceCount: ParchisiDiceCount;
   gameMode: ParchisiMode;
   gameState: ParchisiState | null;
@@ -160,10 +169,18 @@ export interface RoomSnapshotMeta {
   fromCache?: boolean;
 }
 
+export type RoomTransactionDecision<T> =
+  | { abort: true; result: T }
+  | { abort?: false; patch: Record<string, unknown>; result: T };
+
 export interface FirestoreTransportAdapter {
   getRoom: (code: string) => Promise<FirestoreRoomDoc | null>;
   createRoom: (code: string, data: FirestoreRoomDoc) => Promise<void>;
   updateRoom: (code: string, patch: Record<string, unknown>) => Promise<void>;
+  runRoomTransaction?: <T>(
+    code: string,
+    updater: (current: FirestoreRoomDoc | null) => RoomTransactionDecision<T>,
+  ) => Promise<T>;
   subscribeRoom: (
     code: string,
     onData: (room: FirestoreRoomDoc | null, meta?: RoomSnapshotMeta) => void,
@@ -233,6 +250,31 @@ const DEFAULT_FIRESTORE_ADAPTER: FirestoreTransportAdapter = {
         }
       }
       await updateDoc(doc(db, 'rooms', code), cleanPatch);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, path);
+    }
+  },
+  async runRoomTransaction(code, updater) {
+    const path = `rooms/${code}`;
+    await ensureAnonymousAuth();
+    try {
+      const ref = doc(db, 'rooms', code);
+      return await runTransaction(db, async (tx) => {
+        const snap = await tx.get(ref);
+        const current = snap.exists() ? (snap.data() as FirestoreRoomDoc) : null;
+        const decision = updater(current);
+        if (decision.abort) {
+          return decision.result;
+        }
+        const cleanPatch: Record<string, unknown> = {};
+        for (const [k, v] of Object.entries(decision.patch)) {
+          if (v !== undefined) {
+            cleanPatch[k] = v;
+          }
+        }
+        tx.update(ref, cleanPatch);
+        return decision.result;
+      });
     } catch (err) {
       handleFirestoreError(err, OperationType.UPDATE, path);
     }
@@ -379,16 +421,23 @@ export class FirestoreRoomService {
   private guestJoinedNotified = false;
   private latestRoom: FirestoreRoomDoc | null = null;
 
-  // Firestore listeners
+  // Firestore listeners & resilient recovery
   private unsubRoom: Unsubscribe | null = null;
   private unsubChat: Unsubscribe | null = null;
   private unsubMessages: Unsubscribe | null = null;
   private unsubCandidates: Unsubscribe | null = null;
+  private roomResubscribeTimer: ReturnType<typeof setTimeout> | null = null;
+  private roomResubscribeAttempt = 0;
   private seenChatIds = new Set<string>();
   private seenMessageIds = new Set<string>();
   private seenCandidateIds = new Set<string>();
   private initialChatHydrated = false;
   private initialMessagesHydrated = false;
+
+  // In-flight Host match launch guard (prevents stale pre-launch server snapshots from kicking back to lobby)
+  private pendingLaunchGame: ActiveGame = null;
+  private pendingLaunchMatchId: string | null = null;
+  private pendingLaunchUntilMs = 0;
 
   // Audio-only Native WebRTC state
   private pc: RTCPeerConnection | null = null;
@@ -429,13 +478,42 @@ export class FirestoreRoomService {
     return this.activeRoomCode;
   }
 
+  private normalizePresenceMap(raw: unknown): Record<string, number> {
+    const out: Record<string, number> = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+        out[k] = v;
+      }
+    }
+    return out;
+  }
+
+  private sanitizePresenceKey(playerId?: string): string {
+    const cleaned = (playerId ?? '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48);
+    return cleaned || `seat_${this.seatIndex}`;
+  }
+
   private normalizePlayersFromDoc(room: FirestoreRoomDoc): RoomPlayerSlot[] {
     const out: RoomPlayerSlot[] = [];
+    const presence = this.normalizePresenceMap(room.presence);
     const rawMap = room.players;
     if (rawMap && typeof rawMap === 'object') {
       for (const seat of [0, 1, 2, 3] as RoomSeatIndex[]) {
         const slot = rawMap[String(seat)];
         if (slot && typeof slot.name === 'string' && slot.name.trim().length > 0) {
+          const cleanPid =
+            typeof slot.playerId === 'string' && slot.playerId.trim().length > 0
+              ? slot.playerId.trim()
+              : undefined;
+          const presenceTs =
+            (cleanPid ? presence[cleanPid] : undefined) ?? presence[`seat_${seat}`];
+          const slotLastSeen =
+            typeof slot.lastSeen === 'number' && Number.isFinite(slot.lastSeen)
+              ? slot.lastSeen
+              : 0;
+          const mergedLastSeen = Math.max(slotLastSeen, presenceTs ?? 0);
+
           out.push({
             seat,
             name: slot.name,
@@ -447,12 +525,8 @@ export class FirestoreRoomService {
             ...(typeof slot.coins === 'number' && Number.isFinite(slot.coins)
               ? { coins: sanitizeCoinBalance(slot.coins) }
               : {}),
-            ...(typeof slot.playerId === 'string' && slot.playerId.trim().length > 0
-              ? { playerId: slot.playerId.trim() }
-              : {}),
-            ...(typeof slot.lastSeen === 'number' && Number.isFinite(slot.lastSeen)
-              ? { lastSeen: slot.lastSeen }
-              : {}),
+            ...(cleanPid ? { playerId: cleanPid } : {}),
+            ...(mergedLastSeen > 0 ? { lastSeen: mergedLastSeen } : {}),
             isHost: seat === 0,
           });
         }
@@ -461,6 +535,7 @@ export class FirestoreRoomService {
 
     if (out.length === 0) {
       if (room.hostName) {
+        const hostPresence = presence['seat_0'];
         out.push({
           seat: 0,
           name: room.hostName,
@@ -468,10 +543,12 @@ export class FirestoreRoomService {
           hasAudio: Boolean(room.hostHasAudio),
           micMuted: Boolean(room.hostMicMuted),
           diceSkin: 'simple',
+          ...(hostPresence ? { lastSeen: hostPresence } : {}),
           isHost: true,
         });
       }
       if (room.guestName) {
+        const guestPresence = presence['seat_1'];
         out.push({
           seat: 1,
           name: room.guestName,
@@ -479,6 +556,7 @@ export class FirestoreRoomService {
           hasAudio: Boolean(room.guestHasAudio),
           micMuted: Boolean(room.guestMicMuted),
           diceSkin: 'simple',
+          ...(guestPresence ? { lastSeen: guestPresence } : {}),
           isHost: false,
         });
       }
@@ -496,11 +574,13 @@ export class FirestoreRoomService {
   private emitRoomSummary(code: string, room: FirestoreRoomDoc): void {
     this.latestRoom = room;
     const players = this.normalizePlayersFromDoc(room);
+    const presence = this.normalizePresenceMap(room.presence);
     this.callbacks.onRoomState?.({
       code,
       hostName: room.hostName || 'Player 1',
       guestName: room.guestName || '',
       players,
+      presence,
       status: room.status,
       activeGame:
         room.activeGame === 'parcheesi'
@@ -514,6 +594,9 @@ export class FirestoreRoomService {
                 : room.activeGame === 'hez2'
                   ? 'hez2'
                   : null,
+      matchId: typeof room.matchId === 'string' && room.matchId.trim() ? room.matchId : null,
+      startedAt: typeof room.startedAt === 'number' && Number.isFinite(room.startedAt) ? room.startedAt : null,
+      matchEnded: Boolean(room.matchEnded),
       diceCount: room.diceCount === 1 ? 1 : 2,
       gameMode: this.normalizeGameMode(room.gameMode),
       gameState: room.gameState ?? null,
@@ -532,11 +615,40 @@ export class FirestoreRoomService {
     });
   }
 
+  private async executeRoomTransaction<T>(
+    code: string,
+    updater: (current: FirestoreRoomDoc | null) => RoomTransactionDecision<T>,
+  ): Promise<T> {
+    if (this.adapter.runRoomTransaction) {
+      return this.adapter.runRoomTransaction(code, updater);
+    }
+    const current = await this.adapter.getRoom(code);
+    const decision = updater(current);
+    if (decision.abort) {
+      return decision.result;
+    }
+    await this.adapter.updateRoom(code, decision.patch);
+    return decision.result;
+  }
+
   private clearIceRestartTimer(): void {
     if (this.iceRestartTimer !== null) {
       clearTimeout(this.iceRestartTimer);
       this.iceRestartTimer = null;
     }
+  }
+
+  private clearRoomResubscribeTimer(): void {
+    if (this.roomResubscribeTimer !== null) {
+      clearTimeout(this.roomResubscribeTimer);
+      this.roomResubscribeTimer = null;
+    }
+  }
+
+  private clearPendingLaunchGuard(): void {
+    this.pendingLaunchGame = null;
+    this.pendingLaunchMatchId = null;
+    this.pendingLaunchUntilMs = 0;
   }
 
   private closePeerConnection(): void {
@@ -558,6 +670,7 @@ export class FirestoreRoomService {
   }
 
   private unsubscribeAll(): void {
+    this.clearRoomResubscribeTimer();
     for (const unsub of [this.unsubRoom, this.unsubChat, this.unsubMessages, this.unsubCandidates]) {
       if (unsub) {
         try {
@@ -587,6 +700,7 @@ export class FirestoreRoomService {
     diceSkin: DiceSkin = 'simple',
     initialCoins = INITIAL_WALLET_COINS,
     selectedStake: StakeTier = 0,
+    playerId?: string,
   ): Promise<string | null> {
     this.destroy({ closeRemoteDoc: false });
     const gen = this.sessionGen;
@@ -626,12 +740,15 @@ export class FirestoreRoomService {
           diceSkin,
           initialCoins,
           selectedStake,
+          playerId,
         );
       }
 
       const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
       const safeCoins = sanitizeCoinBalance(initialCoins, INITIAL_WALLET_COINS);
       const safeStake = normalizeStakeTier(selectedStake, 0);
+      const nowMs = Date.now();
+      const presenceKey = this.sanitizePresenceKey(playerId);
       const hostSlot: RoomPlayerSlot = {
         seat: 0,
         name: cleanHostName,
@@ -641,15 +758,20 @@ export class FirestoreRoomService {
         diceSkin,
         coins: safeCoins,
         isHost: true,
-        lastSeen: Date.now(),
+        ...(playerId && playerId.trim() ? { playerId: presenceKey } : {}),
+        lastSeen: nowMs,
       };
 
       const roomDoc: FirestoreRoomDoc = {
         hostName: cleanHostName,
         guestName: '',
         players: { '0': hostSlot },
+        presence: { [presenceKey]: nowMs },
         status: 'waiting',
         activeGame: null,
+        matchId: null,
+        startedAt: null,
+        matchEnded: false,
         scores: {},
         diceCount: diceCount === 1 ? 1 : 2,
         gameMode: '1v1',
@@ -688,8 +810,8 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Guest verifies `rooms/{code}` and joins into the first available seat (1, 2, or 3)
-   * inside the Room Menu (`activeGame` is NEVER mutated by Guest).
+   * Guest atomically claims the first available seat (1, 2, or 3) via `runTransaction`
+   * so concurrent joins NEVER overwrite each other or mutate `activeGame` / room settings.
    */
   public async joinGuestRoom(
     code: string,
@@ -699,6 +821,7 @@ export class FirestoreRoomService {
     diceSkin: DiceSkin = 'simple',
     seatNameResolver?: (seat: RoomSeatIndex) => string,
     initialCoins = INITIAL_WALLET_COINS,
+    playerId?: string,
   ): Promise<boolean> {
     this.destroy({ closeRemoteDoc: false });
     const gen = this.sessionGen;
@@ -722,86 +845,127 @@ export class FirestoreRoomService {
     this.callbacks.onStatusChange('connecting', `Room ${cleanCode}...`);
 
     try {
-      const room = await this.adapter.getRoom(cleanCode);
-      if (gen !== this.sessionGen) return false;
-
-      if (!room || room.status === 'closed') {
-        this.destroy({ closeRemoteDoc: false });
-        this.callbacks.onStatusChange('error', ERR_ROOM_NOT_FOUND);
-        return false;
-      }
-
-      const existingSlots = this.normalizePlayersFromDoc(room);
-      const occupiedSeats = new Set<RoomSeatIndex>(existingSlots.map((s) => s.seat));
-      const freeSeat = ([1, 2, 3] as RoomSeatIndex[]).find((s) => !occupiedSeats.has(s));
-
-      if (freeSeat === undefined) {
-        this.destroy({ closeRemoteDoc: false });
-        this.callbacks.onStatusChange('error', 'ROOM_FULL');
-        return false;
-      }
-
-      const resolvedName = sanitizePlayerName(
-        guestName.trim() || (seatNameResolver ? seatNameResolver(freeSeat) : `Player ${freeSeat + 1}`),
-        `Player ${freeSeat + 1}`,
-      );
-
-      this.seatIndex = freeSeat;
-      this.localName = resolvedName;
-
-      const nextStatus: FirestoreRoomDoc['status'] =
-        room.activeGame === 'parcheesi' ||
-        room.activeGame === 'monopoly' ||
-        room.activeGame === 'mirage' ||
-        room.activeGame === 'pool' ||
-        room.activeGame === 'hez2'
-          ? 'playing'
-          : 'connected';
       const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
+      const nowMs = Date.now();
+      const safeCoins = sanitizeCoinBalance(initialCoins, INITIAL_WALLET_COINS);
 
-      const newSlot: RoomPlayerSlot = {
-        seat: freeSeat,
-        name: resolvedName,
-        color: ROOM_SEAT_COLOR_ORDER[freeSeat],
-        hasAudio,
-        micMuted,
-        diceSkin,
-        coins: sanitizeCoinBalance(initialCoins, INITIAL_WALLET_COINS),
-        isHost: false,
-        lastSeen: Date.now(),
-      };
+      type JoinOutcome =
+        | { ok: false; reason: 'NOT_FOUND' | 'ROOM_FULL' }
+        | {
+            ok: true;
+            seat: RoomSeatIndex;
+            name: string;
+            updatedRoom: FirestoreRoomDoc;
+          };
 
-      const nextPlayersMap: Record<string, RoomPlayerSlot> = {};
-      for (const slot of existingSlots) {
-        nextPlayersMap[String(slot.seat)] = slot;
-      }
-      nextPlayersMap[String(freeSeat)] = newSlot;
+      const outcome = await this.executeRoomTransaction<JoinOutcome>(cleanCode, (room) => {
+        if (!room || room.status === 'closed') {
+          return { abort: true, result: { ok: false, reason: 'NOT_FOUND' } };
+        }
 
-      const patch: Record<string, unknown> = {
-        players: nextPlayersMap,
-        status: nextStatus,
-        updatedAt: this.adapter.serverNow(),
-      };
-      if (freeSeat === 1 || !room.guestName) {
-        patch.guestName = resolvedName;
-        patch.guestHasAudio = hasAudio;
-        patch.guestMicMuted = micMuted;
-      }
+        const existingSlots = this.normalizePlayersFromDoc(room);
+        const cleanPid =
+          playerId && playerId.trim()
+            ? playerId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
+            : '';
 
-      await this.adapter.updateRoom(cleanCode, patch);
+        // Reclaim existing seat if the same playerId is rejoining
+        const existingOwnSlot = cleanPid
+          ? existingSlots.find((s) => s.seat !== 0 && s.playerId === cleanPid)
+          : undefined;
+        const occupiedSeats = new Set<RoomSeatIndex>(existingSlots.map((s) => s.seat));
+        const freeSeat =
+          existingOwnSlot?.seat ??
+          ([1, 2, 3] as RoomSeatIndex[]).find((s) => !occupiedSeats.has(s));
+
+        if (freeSeat === undefined) {
+          return { abort: true, result: { ok: false, reason: 'ROOM_FULL' } };
+        }
+
+        const resolvedName = sanitizePlayerName(
+          guestName.trim() ||
+            (seatNameResolver ? seatNameResolver(freeSeat) : `Player ${freeSeat + 1}`),
+          `Player ${freeSeat + 1}`,
+        );
+
+        const nextStatus: FirestoreRoomDoc['status'] =
+          room.activeGame === 'parcheesi' ||
+          room.activeGame === 'monopoly' ||
+          room.activeGame === 'mirage' ||
+          room.activeGame === 'pool' ||
+          room.activeGame === 'hez2'
+            ? 'playing'
+            : 'connected';
+
+        const presenceKey = cleanPid || `seat_${freeSeat}`;
+        const newSlot: RoomPlayerSlot = {
+          seat: freeSeat,
+          name: resolvedName,
+          color: ROOM_SEAT_COLOR_ORDER[freeSeat],
+          hasAudio,
+          micMuted,
+          diceSkin,
+          coins: safeCoins,
+          isHost: false,
+          ...(cleanPid ? { playerId: cleanPid } : {}),
+          lastSeen: nowMs,
+        };
+
+        const nextPlayersMap: Record<string, RoomPlayerSlot> = {};
+        for (const slot of existingSlots) {
+          nextPlayersMap[String(slot.seat)] = slot;
+        }
+        nextPlayersMap[String(freeSeat)] = newSlot;
+
+        const nextPresence: Record<string, number> = {
+          ...this.normalizePresenceMap(room.presence),
+          [presenceKey]: nowMs,
+        };
+
+        const patch: Record<string, unknown> = {
+          players: nextPlayersMap,
+          presence: nextPresence,
+          status: nextStatus,
+          updatedAt: this.adapter.serverNow(),
+        };
+        if (freeSeat === 1 || !room.guestName) {
+          patch.guestName = resolvedName;
+          patch.guestHasAudio = hasAudio;
+          patch.guestMicMuted = micMuted;
+        }
+
+        const updatedRoom: FirestoreRoomDoc = {
+          ...room,
+          players: nextPlayersMap,
+          presence: nextPresence,
+          guestName: freeSeat === 1 || !room.guestName ? resolvedName : room.guestName,
+          status: nextStatus,
+          guestHasAudio: freeSeat === 1 ? hasAudio : room.guestHasAudio,
+          guestMicMuted: freeSeat === 1 ? micMuted : room.guestMicMuted,
+        };
+
+        return {
+          patch,
+          result: { ok: true, seat: freeSeat, name: resolvedName, updatedRoom },
+        };
+      });
+
       if (gen !== this.sessionGen) return false;
 
-      const updatedRoom: FirestoreRoomDoc = {
-        ...room,
-        players: nextPlayersMap,
-        guestName: freeSeat === 1 || !room.guestName ? resolvedName : room.guestName,
-        status: nextStatus,
-        guestHasAudio: freeSeat === 1 ? hasAudio : room.guestHasAudio,
-        guestMicMuted: freeSeat === 1 ? micMuted : room.guestMicMuted,
-      };
+      if (!outcome.ok) {
+        this.destroy({ closeRemoteDoc: false });
+        this.callbacks.onStatusChange(
+          'error',
+          outcome.reason === 'ROOM_FULL' ? 'ROOM_FULL' : ERR_ROOM_NOT_FOUND,
+        );
+        return false;
+      }
+
+      this.seatIndex = outcome.seat;
+      this.localName = outcome.name;
 
       this.callbacks.onRoomCodeChange?.(cleanCode);
-      this.emitRoomSummary(cleanCode, updatedRoom);
+      this.emitRoomSummary(cleanCode, outcome.updatedRoom);
       this.enterRoomSession(cleanCode, gen, 'connected');
       this.attachRoomListener(cleanCode, gen);
       return true;
@@ -814,7 +978,8 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Auto-reconnect helper used after page refresh or brief mobile hiccup (`sessionStorage`).
+   * Auto-reconnect helper used after page refresh or brief mobile hiccup (`sessionStorage` / `localStorage`).
+   * Uses `runTransaction` so rejoining never overwrites other players or active match state.
    */
   public async resumeSession(
     code: string,
@@ -825,6 +990,7 @@ export class FirestoreRoomService {
     seatIndex?: RoomSeatIndex,
     diceSkin: DiceSkin = 'simple',
     initialCoins = INITIAL_WALLET_COINS,
+    playerId?: string,
   ): Promise<boolean> {
     this.destroy({ closeRemoteDoc: false });
     const gen = this.sessionGen;
@@ -846,95 +1012,122 @@ export class FirestoreRoomService {
     this.appliedAnswerGen = -1;
 
     try {
-      const room = await this.adapter.getRoom(cleanCode);
+      const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
+      const nowMs = Date.now();
+      const safeCoins = sanitizeCoinBalance(initialCoins, INITIAL_WALLET_COINS);
+      const cleanPid =
+        playerId && playerId.trim()
+          ? playerId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
+          : '';
+      const presenceKey = cleanPid || `seat_${assignedSeat}`;
+
+      type ResumeOutcome =
+        | { ok: false }
+        | { ok: true; restoredRoom: FirestoreRoomDoc; hadMultiplePlayers: boolean };
+
+      const outcome = await this.executeRoomTransaction<ResumeOutcome>(cleanCode, (room) => {
+        if (!room || room.status === 'closed') {
+          return { abort: true, result: { ok: false } };
+        }
+
+        const existingSlots = this.normalizePlayersFromDoc(room);
+        const nextPlayersMap: Record<string, RoomPlayerSlot> = {};
+        for (const slot of existingSlots) {
+          nextPlayersMap[String(slot.seat)] = slot;
+        }
+        nextPlayersMap[String(assignedSeat)] = {
+          seat: assignedSeat,
+          name: cleanName,
+          color: ROOM_SEAT_COLOR_ORDER[assignedSeat],
+          hasAudio,
+          micMuted,
+          diceSkin,
+          coins: safeCoins,
+          isHost: assignedSeat === 0,
+          ...(cleanPid ? { playerId: cleanPid } : {}),
+          lastSeen: nowMs,
+        };
+
+        const nextPresence: Record<string, number> = {
+          ...this.normalizePresenceMap(room.presence),
+          [presenceKey]: nowMs,
+        };
+
+        const nextGuestStatus: FirestoreRoomDoc['status'] =
+          room.activeGame === 'parcheesi' ||
+          room.activeGame === 'monopoly' ||
+          room.activeGame === 'mirage' ||
+          room.activeGame === 'pool' ||
+          room.activeGame === 'hez2'
+            ? 'playing'
+            : 'connected';
+
+        const patch: Record<string, unknown> =
+          role === 'host'
+            ? {
+                players: nextPlayersMap,
+                presence: nextPresence,
+                hostHasAudio: hasAudio,
+                hostMicMuted: micMuted,
+                updatedAt: this.adapter.serverNow(),
+              }
+            : {
+                players: nextPlayersMap,
+                presence: nextPresence,
+                ...(assignedSeat === 1 || !room.guestName
+                  ? {
+                      guestName: cleanName,
+                      guestHasAudio: hasAudio,
+                      guestMicMuted: micMuted,
+                    }
+                  : {}),
+                status: nextGuestStatus,
+                updatedAt: this.adapter.serverNow(),
+              };
+
+        const restoredRoom: FirestoreRoomDoc = {
+          ...room,
+          players: nextPlayersMap,
+          presence: nextPresence,
+          ...(role === 'host'
+            ? { hostHasAudio: hasAudio, hostMicMuted: micMuted }
+            : {
+                guestName: assignedSeat === 1 || !room.guestName ? cleanName : room.guestName,
+                status: nextGuestStatus,
+                guestHasAudio: assignedSeat === 1 ? hasAudio : room.guestHasAudio,
+                guestMicMuted: assignedSeat === 1 ? micMuted : room.guestMicMuted,
+              }),
+        };
+
+        return {
+          patch,
+          result: {
+            ok: true,
+            restoredRoom,
+            hadMultiplePlayers: existingSlots.length >= 2 || Boolean(restoredRoom.guestName),
+          },
+        };
+      });
+
       if (gen !== this.sessionGen) return false;
-      if (!room || room.status === 'closed') {
+      if (!outcome.ok) {
         this.destroy({ closeRemoteDoc: false });
         return false;
       }
 
-      const hasAudio = Boolean(audioStream && audioStream.getAudioTracks().length > 0);
-      this.webrtcGen = typeof room.webrtcGen === 'number' ? room.webrtcGen : 0;
-      const existingSlots = this.normalizePlayersFromDoc(room);
-      this.guestJoinedNotified = existingSlots.length >= 2 || Boolean(room.guestName);
-      this.lastKnownGuestHasAudio = Boolean(room.guestHasAudio);
-
-      const nextPlayersMap: Record<string, RoomPlayerSlot> = {};
-      for (const slot of existingSlots) {
-        nextPlayersMap[String(slot.seat)] = slot;
-      }
-      nextPlayersMap[String(assignedSeat)] = {
-        seat: assignedSeat,
-        name: cleanName,
-        color: ROOM_SEAT_COLOR_ORDER[assignedSeat],
-        hasAudio,
-        micMuted,
-        diceSkin,
-        coins: sanitizeCoinBalance(initialCoins, INITIAL_WALLET_COINS),
-        isHost: assignedSeat === 0,
-        lastSeen: Date.now(),
-      };
-
-      const audioPatch: Record<string, unknown> =
-        role === 'host'
-          ? {
-              players: nextPlayersMap,
-              hostHasAudio: hasAudio,
-              hostMicMuted: micMuted,
-              updatedAt: this.adapter.serverNow(),
-            }
-          : {
-              players: nextPlayersMap,
-              ...(assignedSeat === 1 || !room.guestName
-                ? {
-                    guestName: cleanName,
-                    guestHasAudio: hasAudio,
-                    guestMicMuted: micMuted,
-                  }
-                : {}),
-              status:
-                room.activeGame === 'parcheesi' ||
-                room.activeGame === 'monopoly' ||
-                room.activeGame === 'mirage' ||
-                room.activeGame === 'pool' ||
-                room.activeGame === 'hez2'
-                  ? 'playing'
-                  : 'connected',
-              updatedAt: this.adapter.serverNow(),
-            };
-
-      const restoredRoom: FirestoreRoomDoc = {
-        ...room,
-        players: nextPlayersMap,
-        ...(role === 'host'
-          ? { hostHasAudio: hasAudio, hostMicMuted: micMuted }
-          : {
-              guestName: assignedSeat === 1 || !room.guestName ? cleanName : room.guestName,
-              status:
-                room.activeGame === 'parcheesi' ||
-                room.activeGame === 'monopoly' ||
-                room.activeGame === 'mirage' ||
-                room.activeGame === 'pool' ||
-                room.activeGame === 'hez2'
-                  ? 'playing'
-                  : 'connected',
-              guestHasAudio: assignedSeat === 1 ? hasAudio : room.guestHasAudio,
-              guestMicMuted: assignedSeat === 1 ? micMuted : room.guestMicMuted,
-            }),
-      };
+      const { restoredRoom, hadMultiplePlayers } = outcome;
+      this.webrtcGen = typeof restoredRoom.webrtcGen === 'number' ? restoredRoom.webrtcGen : 0;
+      this.guestJoinedNotified = hadMultiplePlayers;
+      this.lastKnownGuestHasAudio = Boolean(restoredRoom.guestHasAudio);
 
       this.callbacks.onRoomCodeChange?.(cleanCode);
       this.emitRoomSummary(cleanCode, restoredRoom);
       this.enterRoomSession(
         cleanCode,
         gen,
-        role === 'host' && existingSlots.length < 2 && !restoredRoom.guestName
-          ? 'waiting'
-          : 'connected',
+        role === 'host' && !hadMultiplePlayers ? 'waiting' : 'connected',
       );
       this.attachRoomListener(cleanCode, gen);
-
-      void this.adapter.updateRoom(cleanCode, audioPatch).catch(() => {});
       return true;
     } catch {
       if (gen !== this.sessionGen) return false;
@@ -950,6 +1143,7 @@ export class FirestoreRoomService {
   ): void {
     if (gen !== this.sessionGen || this.hasEnteredRoom) return;
     this.hasEnteredRoom = true;
+    this.roomResubscribeAttempt = 0;
     this.seenChatIds.clear();
     this.seenMessageIds.clear();
     this.seenCandidateIds.clear();
@@ -962,11 +1156,59 @@ export class FirestoreRoomService {
     this.callbacks.onStatusChange(initialStatus);
   }
 
+  /**
+   * Pulls the latest room snapshot immediately on `online` or `visibilitychange` -> `visible`
+   * so mobile/PC clients never stay out of sync after brief offline blips or tab switches.
+   */
+  public async syncLatestRoomSnapshot(): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return false;
+    const code = this.activeRoomCode;
+    const gen = this.sessionGen;
+    try {
+      const latest = await this.adapter.getRoom(code);
+      if (gen !== this.sessionGen || !latest) return false;
+      if (latest.status === 'closed') {
+        if (this.hasEnteredRoom) {
+          this.hasEnteredRoom = false;
+          this.closePeerConnection();
+          this.remoteStream = null;
+          this.callbacks.onRemoteStream(null);
+          this.callbacks.onStatusChange('disconnected', 'Ton/ta partenaire a quitté le salon.');
+        }
+        return true;
+      }
+      // Respect in-flight Host launch guard on manual pull as well
+      if (
+        this.pendingLaunchGame &&
+        Date.now() < this.pendingLaunchUntilMs &&
+        latest.activeGame === null
+      ) {
+        return true;
+      }
+      this.emitRoomSummary(code, latest);
+      return true;
+    } catch {
+      // Never eject player on transient fetch failure
+      return false;
+    }
+  }
+
   private attachRoomListener(code: string, gen: number): void {
+    this.clearRoomResubscribeTimer();
+    if (this.unsubRoom) {
+      try {
+        this.unsubRoom();
+      } catch {
+        // Ignore
+      }
+      this.unsubRoom = null;
+    }
+
     this.unsubRoom = this.adapter.subscribeRoom(
       code,
       (room, meta) => {
         if (gen !== this.sessionGen) return;
+        this.roomResubscribeAttempt = 0;
         // Ignore latency-compensated local writes and transient null snapshots -> zero accidental disconnects
         if (meta?.hasPendingWrites) return;
         if (!room) return;
@@ -975,6 +1217,7 @@ export class FirestoreRoomService {
         if (room.status === 'closed') {
           if (this.hasEnteredRoom) {
             this.hasEnteredRoom = false;
+            this.clearPendingLaunchGuard();
             this.closePeerConnection();
             this.remoteStream = null;
             this.callbacks.onRemoteStream(null);
@@ -983,10 +1226,22 @@ export class FirestoreRoomService {
           return;
         }
 
+        // Guard against stale pre-launch snapshots arriving while Host's atomic Start Game transaction is settling!
+        // Note: `returnToRoomMenu()` explicitly clears `pendingLaunchGame`, so intentional returns are always immediate.
+        if (this.pendingLaunchGame) {
+          if (Date.now() < this.pendingLaunchUntilMs && room.activeGame === null) {
+            return;
+          }
+          if (Date.now() >= this.pendingLaunchUntilMs) {
+            this.clearPendingLaunchGuard();
+          }
+        }
+
         this.emitRoomSummary(code, room);
 
         if (this.role === 'host') {
-          const hasGuest = Boolean(room.guestName) && (room.status === 'connected' || room.status === 'playing');
+          const hasGuest =
+            Boolean(room.guestName) && (room.status === 'connected' || room.status === 'playing');
           if (hasGuest && !this.guestJoinedNotified) {
             this.guestJoinedNotified = true;
             this.lastKnownGuestHasAudio = Boolean(room.guestHasAudio);
@@ -1001,9 +1256,21 @@ export class FirestoreRoomService {
       },
       (err) => {
         if (gen !== this.sessionGen) return;
-        // Once inside an active room, NEVER eject players back to Home on transient listener errors
+        // Once inside an active room, NEVER eject players back to Home on transient listener errors;
+        // instead re-attach the listener gracefully with exponential backoff.
         if (this.hasEnteredRoom) {
-          console.warn('[Parcheesi Firestore] Transient room listener error (session kept alive):', err);
+          console.warn('[TitritGames Firestore] Transient room listener error (auto-recovering):', err);
+          if (this.roomResubscribeTimer === null) {
+            const backoffMs = Math.min(8000, 1500 * Math.pow(2, this.roomResubscribeAttempt));
+            this.roomResubscribeAttempt = Math.min(4, this.roomResubscribeAttempt + 1);
+            this.roomResubscribeTimer = setTimeout(() => {
+              this.roomResubscribeTimer = null;
+              if (gen === this.sessionGen && this.hasEnteredRoom && this.activeRoomCode === code) {
+                this.attachRoomListener(code, gen);
+                void this.syncLatestRoomSnapshot();
+              }
+            }, backoffMs);
+          }
           return;
         }
         this.callbacks.onStatusChange('error', formatUserFriendlyFirestoreError(err));
@@ -1438,19 +1705,18 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Lightweight 15s forgiving presence heartbeat (`players[seat].lastSeen`).
-   * Never kicks players on temporary disconnects; powers non-destructive "Reconnecting…" badges.
+   * Isolated 15s forgiving presence heartbeat stored strictly under `presence.{playerId}`.
+   * NEVER writes to `players` or `gameState`, so heartbeats can never race with match launches or joins.
    */
   public sendPresenceHeartbeat(playerId?: string, nowMs = Date.now()): void {
     if (!this.hasEnteredRoom || !this.activeRoomCode) return;
-    const patch: Record<string, unknown> = {
-      [`players.${this.seatIndex}.lastSeen`]: nowMs,
-      updatedAt: this.adapter.serverNow(),
-    };
-    if (playerId && playerId.trim().length > 0) {
-      patch[`players.${this.seatIndex}.playerId`] = playerId.trim().slice(0, 64);
-    }
-    void this.adapter.updateRoom(this.activeRoomCode, patch).catch(() => {});
+    const key = this.sanitizePresenceKey(playerId);
+    void this.adapter
+      .updateRoom(this.activeRoomCode, {
+        [`presence.${key}`]: nowMs,
+        updatedAt: this.adapter.serverNow(),
+      })
+      .catch(() => {});
   }
 
   /**
@@ -1487,38 +1753,84 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Host-only: launches Parcheesi simultaneously for all seated players via non-destructive `updateDoc`.
+   * Internal helper: executes ONE atomic Firestore transaction to transition a room from
+   * Lobby -> Playing with `{ status: 'playing', activeGame, matchId, startedAt, matchEnded: false, <game>State, activeStake, updatedAt }`.
+   * Protects against concurrent heartbeat/join writes and stale pre-launch server snapshots.
+   */
+  private async atomicLaunchMatch(
+    game: Exclude<ActiveGame, null>,
+    matchId: string,
+    patchFields: Record<string, unknown>,
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    const code = this.activeRoomCode;
+    const startedAt = Date.now();
+    this.pendingLaunchGame = game;
+    this.pendingLaunchMatchId = matchId;
+    this.pendingLaunchUntilMs = startedAt + 6000;
+
+    const fullPatch: Record<string, unknown> = {
+      status: 'playing',
+      activeGame: game,
+      matchId,
+      startedAt,
+      matchEnded: false,
+      ...patchFields,
+      updatedAt: this.adapter.serverNow(),
+    };
+
+    try {
+      const committed = await this.executeRoomTransaction<boolean>(code, (current) => {
+        if (!current || current.status === 'closed') {
+          return { abort: true, result: false };
+        }
+        return {
+          patch: fullPatch,
+          result: true,
+        };
+      });
+      if (!committed) {
+        this.clearPendingLaunchGuard();
+        return false;
+      }
+      if (this.latestRoom) {
+        this.latestRoom = {
+          ...this.latestRoom,
+          status: 'playing',
+          activeGame: game,
+          matchId,
+          startedAt,
+          matchEnded: false,
+          ...(patchFields as Partial<FirestoreRoomDoc>),
+        };
+      }
+      return true;
+    } catch (err) {
+      this.clearPendingLaunchGuard();
+      throw err;
+    }
+  }
+
+  /**
+   * Host-only: atomically launches Parcheesi for all seated players in a single transaction.
    */
   public async startParcheesi(
     diceCount: ParchisiDiceCount,
     gameMode: ParchisiMode = '1v1',
     initialGameState: ParchisiState | null = null,
     initialStake: ActiveMatchStake | null = null,
-  ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
     const safeDice: ParchisiDiceCount = diceCount === 1 ? 1 : 2;
     const safeMode: ParchisiMode = this.normalizeGameMode(gameMode);
     const cleanState = initialGameState ? stripUndefinedDeep(initialGameState) : null;
     const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
-    if (this.latestRoom) {
-      this.latestRoom = {
-        ...this.latestRoom,
-        activeGame: 'parcheesi',
-        status: 'playing',
-        diceCount: safeDice,
-        gameMode: safeMode,
-        gameState: cleanState,
-        activeStake: cleanStake,
-      };
-    }
-    await this.adapter.updateRoom(this.activeRoomCode, {
-      activeGame: 'parcheesi',
-      status: 'playing',
+    const matchId = cleanState?.matchId || `parcheesi-${Date.now()}`;
+    return this.atomicLaunchMatch('parcheesi', matchId, {
       diceCount: safeDice,
       gameMode: safeMode,
       gameState: cleanState,
       activeStake: cleanStake,
-      updatedAt: this.adapter.serverNow(),
     });
   }
 
@@ -1534,6 +1846,8 @@ export class FirestoreRoomService {
     const cleanState = stripUndefinedDeep(state);
     const patch: Record<string, unknown> = {
       gameState: cleanState,
+      matchId: cleanState.matchId,
+      matchEnded: cleanState.phase === 'GAME_OVER',
       updatedAt: this.adapter.serverNow(),
     };
     if (scores) {
@@ -1543,30 +1857,19 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Host-only: launches Monopoly simultaneously on both Host & Guest via non-destructive `updateDoc`.
+   * Host-only: atomically launches Monopoly for all seated players in a single transaction.
    */
   public async startMonopoly(
     initialMonopolyState: MonopolyState,
     initialStake: ActiveMatchStake | null = null,
-  ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
     const cleanState = stripUndefinedDeep(initialMonopolyState);
     const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
-    if (this.latestRoom) {
-      this.latestRoom = {
-        ...this.latestRoom,
-        activeGame: 'monopoly',
-        status: 'playing',
-        monopolyState: cleanState,
-        activeStake: cleanStake,
-      };
-    }
-    await this.adapter.updateRoom(this.activeRoomCode, {
-      activeGame: 'monopoly',
-      status: 'playing',
+    const matchId = cleanState.matchId || `monopoly-${Date.now()}`;
+    return this.atomicLaunchMatch('monopoly', matchId, {
       monopolyState: cleanState,
       activeStake: cleanStake,
-      updatedAt: this.adapter.serverNow(),
     });
   }
 
@@ -1581,6 +1884,8 @@ export class FirestoreRoomService {
     const cleanState = stripUndefinedDeep(state);
     const patch: Record<string, unknown> = {
       monopolyState: cleanState,
+      matchId: cleanState.matchId,
+      matchEnded: cleanState.phase === 'GAME_OVER',
       updatedAt: this.adapter.serverNow(),
     };
     if (scores) {
@@ -1590,30 +1895,19 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Host-only: launches MIRAGE simultaneously on all seated players via non-destructive `updateDoc`.
+   * Host-only: atomically launches MIRAGE for all seated players in a single transaction.
    */
   public async startMirage(
     initialMirageState: MirageState,
     initialStake: ActiveMatchStake | null = null,
-  ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
     const cleanState = stripUndefinedDeep(initialMirageState);
     const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
-    if (this.latestRoom) {
-      this.latestRoom = {
-        ...this.latestRoom,
-        activeGame: 'mirage',
-        status: 'playing',
-        mirageState: cleanState,
-        activeStake: cleanStake,
-      };
-    }
-    await this.adapter.updateRoom(this.activeRoomCode, {
-      activeGame: 'mirage',
-      status: 'playing',
+    const matchId = cleanState.matchId || `mirage-${Date.now()}`;
+    return this.atomicLaunchMatch('mirage', matchId, {
       mirageState: cleanState,
       activeStake: cleanStake,
-      updatedAt: this.adapter.serverNow(),
     });
   }
 
@@ -1628,6 +1922,8 @@ export class FirestoreRoomService {
     const cleanState = stripUndefinedDeep(state);
     const patch: Record<string, unknown> = {
       mirageState: cleanState,
+      matchId: cleanState.matchId,
+      matchEnded: cleanState.phase === 'GAME_OVER',
       updatedAt: this.adapter.serverNow(),
     };
     if (scores) {
@@ -1637,30 +1933,19 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Host-only: launches 8-Ball Pool simultaneously on all seated players via non-destructive `updateDoc`.
+   * Host-only: atomically launches 8-Ball Pool for all seated players in a single transaction.
    */
   public async startPool(
     initialPoolState: PoolState,
     initialStake: ActiveMatchStake | null = null,
-  ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
     const cleanState = stripUndefinedDeep(initialPoolState);
     const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
-    if (this.latestRoom) {
-      this.latestRoom = {
-        ...this.latestRoom,
-        activeGame: 'pool',
-        status: 'playing',
-        poolState: cleanState,
-        activeStake: cleanStake,
-      };
-    }
-    await this.adapter.updateRoom(this.activeRoomCode, {
-      activeGame: 'pool',
-      status: 'playing',
+    const matchId = cleanState.matchId || `pool-${Date.now()}`;
+    return this.atomicLaunchMatch('pool', matchId, {
       poolState: cleanState,
       activeStake: cleanStake,
-      updatedAt: this.adapter.serverNow(),
     });
   }
 
@@ -1675,6 +1960,8 @@ export class FirestoreRoomService {
     const cleanState = stripUndefinedDeep(state);
     const patch: Record<string, unknown> = {
       poolState: cleanState,
+      matchId: cleanState.matchId,
+      matchEnded: cleanState.phase === 'GAME_OVER',
       updatedAt: this.adapter.serverNow(),
     };
     if (scores) {
@@ -1684,30 +1971,19 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Host-only: launches Hez 2 (Moroccan Carta) simultaneously on all seated players via non-destructive `updateDoc`.
+   * Host-only: atomically launches Hez 2 (Moroccan Carta) for all seated players in a single transaction.
    */
   public async startHez2(
     initialHez2State: Hez2State,
     initialStake: ActiveMatchStake | null = null,
-  ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
     const cleanState = stripUndefinedDeep(initialHez2State);
     const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
-    if (this.latestRoom) {
-      this.latestRoom = {
-        ...this.latestRoom,
-        activeGame: 'hez2',
-        status: 'playing',
-        hez2State: cleanState,
-        activeStake: cleanStake,
-      };
-    }
-    await this.adapter.updateRoom(this.activeRoomCode, {
-      activeGame: 'hez2',
-      status: 'playing',
+    const matchId = cleanState.matchId || `hez2-${Date.now()}`;
+    return this.atomicLaunchMatch('hez2', matchId, {
       hez2State: cleanState,
       activeStake: cleanStake,
-      updatedAt: this.adapter.serverNow(),
     });
   }
 
@@ -1722,6 +1998,8 @@ export class FirestoreRoomService {
     const cleanState = stripUndefinedDeep(state);
     const patch: Record<string, unknown> = {
       hez2State: cleanState,
+      matchId: cleanState.matchId,
+      matchEnded: Boolean(cleanState.isRoundOver),
       updatedAt: this.adapter.serverNow(),
     };
     if (scores) {
@@ -1735,11 +2013,15 @@ export class FirestoreRoomService {
    */
   public async returnToRoomMenu(): Promise<void> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    this.clearPendingLaunchGuard();
     const hasGuest = Boolean(this.latestRoom?.guestName) || this.guestJoinedNotified;
     if (this.latestRoom) {
       this.latestRoom = {
         ...this.latestRoom,
         activeGame: null,
+        matchId: null,
+        startedAt: null,
+        matchEnded: false,
         gameState: null,
         monopolyState: null,
         mirageState: null,
@@ -1751,6 +2033,9 @@ export class FirestoreRoomService {
     }
     await this.adapter.updateRoom(this.activeRoomCode, {
       activeGame: null,
+      matchId: null,
+      startedAt: null,
+      matchEnded: false,
       gameState: null,
       monopolyState: null,
       mirageState: null,
@@ -1863,6 +2148,7 @@ export class FirestoreRoomService {
     this.guestJoinedNotified = false;
     this.activeRoomCode = '';
     this.latestRoom = null;
+    this.clearPendingLaunchGuard();
     this.seenChatIds.clear();
     this.seenMessageIds.clear();
     this.seenCandidateIds.clear();
@@ -1875,6 +2161,9 @@ export class FirestoreRoomService {
         .updateRoom(prevCode, {
           status: 'closed',
           activeGame: null,
+          matchId: null,
+          startedAt: null,
+          matchEnded: false,
           gameState: null,
           monopolyState: null,
           mirageState: null,

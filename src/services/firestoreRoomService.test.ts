@@ -18,6 +18,8 @@ import {
 } from '../utils/roomSessionStorage';
 import type { PeerMessage, RoomChatMessage } from '../types/duoplay';
 import { rollParchisiDice, startParchisiMatch } from '../game/parchisiLogic';
+import { createInitialPoolState } from '../game/poolRules';
+import { createInitialMirageState } from '../game/mirageLogic';
 
 /**
  * Deterministic in-memory Firestore adapter for testing the complete Host/Guest lifecycle:
@@ -55,9 +57,39 @@ class InMemoryFirestoreHub {
       updateRoom: async (code, patch) => {
         const existing = this.rooms.get(code);
         if (!existing) throw new Error(`Room ${code} missing`);
-        const next = { ...existing, ...structuredClone(patch) } as FirestoreRoomDoc;
+        const next = structuredClone(existing) as unknown as Record<string, unknown>;
+        for (const [k, v] of Object.entries(structuredClone(patch))) {
+          if (k.includes('.')) {
+            const parts = k.split('.');
+            let cursor = next;
+            for (let i = 0; i < parts.length - 1; i += 1) {
+              const part = parts[i];
+              if (!cursor[part] || typeof cursor[part] !== 'object') {
+                cursor[part] = {};
+              }
+              cursor = cursor[part] as Record<string, unknown>;
+            }
+            cursor[parts[parts.length - 1]] = v;
+          } else {
+            next[k] = v;
+          }
+        }
+        const typedNext = next as unknown as FirestoreRoomDoc;
+        this.rooms.set(code, typedNext);
+        this.emitRoom(code, typedNext);
+      },
+      runRoomTransaction: async (code, updater) => {
+        const current = this.rooms.get(code);
+        const decision = updater(current ? structuredClone(current) : null);
+        if (decision.abort) {
+          return decision.result;
+        }
+        const existing = this.rooms.get(code);
+        if (!existing) throw new Error(`Room ${code} missing`);
+        const next = { ...structuredClone(existing), ...structuredClone(decision.patch) } as FirestoreRoomDoc;
         this.rooms.set(code, next);
         this.emitRoom(code, next);
+        return decision.result;
       },
       subscribeRoom: (code, onData) => {
         const set = this.roomSubs.get(code) ?? new Set();
@@ -335,3 +367,102 @@ test('Auto-Reconnect restores exact active Parcheesi game & chat history from se
   clearPersistedRoomSession(storage);
   assert.equal(loadPersistedRoomSession(storage), null);
 });
+
+test('Anti-1s-auto-quit: atomic Pool/Mirage launch sets matchId/startedAt/matchEnded, ignores stale activeGame:null snapshots, isolates presence heartbeats, and supports syncLatestRoomSnapshot', async () => {
+  const hub = new InMemoryFirestoreHub();
+  const state = {
+    hostSummary: null as RoomStateSummary | null,
+    guestSummary: null as RoomStateSummary | null,
+  };
+
+  const host = new FirestoreRoomService(
+    {
+      onStatusChange: () => {},
+      onRoomState: (s) => {
+        state.hostSummary = s;
+      },
+      onRemoteStream: () => {},
+      onMessage: () => {},
+    },
+    { adapter: hub.createAdapter() },
+  );
+  const guest = new FirestoreRoomService(
+    {
+      onStatusChange: () => {},
+      onRoomState: (s) => {
+        state.guestSummary = s;
+      },
+      onRemoteStream: () => {},
+      onMessage: () => {},
+    },
+    { adapter: hub.createAdapter() },
+  );
+
+  await host.createHostRoom('P8K9', 'Host1', null, false, 2, 0, 'simple', 1000, 0, 'pid-host-1');
+  await guest.joinGuestRoom('P8K9', 'Guest2', null, false, 'golden', undefined, 1000, 'pid-guest-2');
+
+  // Verify isolated presence heartbeats write ONLY under presence.<playerId> without clobbering players
+  host.sendPresenceHeartbeat('pid-host-1', 1_700_000_001_000);
+  guest.sendPresenceHeartbeat('pid-guest-2', 1_700_000_002_000);
+  await new Promise((r) => setTimeout(r, 10));
+  const rawRoom = hub.rooms.get('P8K9');
+  assert.equal(rawRoom?.presence?.['pid-host-1'], 1_700_000_001_000);
+  assert.equal(rawRoom?.presence?.['pid-guest-2'], 1_700_000_002_000);
+  assert.equal(state.hostSummary?.players.length, 2);
+
+  // Atomic 8-Ball Pool launch (with all 31 PoolState keys)
+  const poolState = createInitialPoolState(
+    [
+      { seat: 0, name: 'Host1' },
+      { seat: 1, name: 'Guest2' },
+    ],
+    {
+      guideEnabled: true,
+      tableSkin: 'classic',
+      shotClockEnabled: true,
+      callPocketEnabled: false,
+      playerSeats: [0, 1],
+      queue: [],
+    },
+    1_700_000_005_000,
+  );
+  const poolLaunched = await host.startPool(poolState, null);
+  assert.equal(poolLaunched, true);
+  assert.equal(state.hostSummary?.activeGame, 'pool');
+  assert.equal(state.guestSummary?.activeGame, 'pool');
+  assert.equal(state.guestSummary?.status, 'playing');
+  assert.equal(state.guestSummary?.matchEnded, false);
+  assert.ok(state.guestSummary?.matchId);
+  assert.ok(state.guestSummary?.startedAt);
+
+  // Simulate a stale pre-launch server snapshot arriving 200ms after launch with activeGame: null
+  // Host MUST NOT be kicked back to lobby!
+  const staleLobbySnapshot: FirestoreRoomDoc = {
+    ...structuredClone(hub.rooms.get('P8K9')!),
+    status: 'connected',
+    activeGame: null,
+    poolState: null,
+  };
+  hub.emitRoom('P8K9', staleLobbySnapshot, { hasPendingWrites: false });
+  assert.equal(state.hostSummary?.activeGame, 'pool');
+
+  // Atomic MIRAGE launch (with bonusMovesQueued 19th key)
+  await host.returnToRoomMenu();
+  const mirageState = createInitialMirageState(
+    [
+      { seat: 0, name: 'Host1', color: 'coral', isAi: false },
+      { seat: 1, name: 'Guest2', color: 'sky', isAi: false },
+    ],
+    1_700_000_010_000,
+  );
+  const mirageLaunched = await host.startMirage(mirageState, null);
+  assert.equal(mirageLaunched, true);
+  assert.equal(state.guestSummary?.activeGame, 'mirage');
+  assert.equal(state.guestSummary?.mirageState?.matchId, mirageState.matchId);
+
+  // syncLatestRoomSnapshot() pulls authoritative state cleanly after reconnect
+  const synced = await guest.syncLatestRoomSnapshot();
+  assert.equal(synced, true);
+  assert.equal(state.guestSummary?.activeGame, 'mirage');
+});
+

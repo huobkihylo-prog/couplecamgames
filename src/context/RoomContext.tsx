@@ -31,7 +31,7 @@ import {
   type VoiceConnectionStatus,
 } from '../types/duoplay';
 import { FirestoreRoomService } from '../services/firestoreRoomService';
-import { useVoiceCall } from '../hooks/useVoiceCall';
+import { useVoiceCall, type VoiceRemotePeer } from '../hooks/useVoiceCall';
 import { getParchisiModeForPlayerCount, startParchisiMatch } from '../game/parchisiLogic';
 import { createInitialMonopolyStateForPlayers } from '../game/monopolyLogic';
 import {
@@ -164,7 +164,10 @@ export interface RoomContextValue {
   micStatus: MicAccessStatus;
   micHint: string | null;
   voiceStatus: VoiceConnectionStatus;
+  connectedPeerCount: number;
+  totalPeerCount: number;
   retryVoiceCall: () => void;
+  reconnectVoice: () => Promise<void>;
   refreshAudio: () => Promise<void>;
   audioAutoplayBlocked: boolean;
   unlockRemoteAudio: () => Promise<void>;
@@ -428,6 +431,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   });
   const hostRenegotiateRef = useRef<(pairKey?: string) => void>(() => {});
   const notifyMicGrantedRef = useRef<() => void>(() => {});
+  const replaceLocalAudioTrackRef = useRef<
+    (newTrack: MediaStreamTrack, stream: MediaStream) => Promise<void>
+  >(async () => {});
+  const isRecoveringEndedTrackRef = useRef<boolean>(false);
 
   const connectionModeRef = useRef<ConnectionMode>(connectionMode);
   connectionModeRef.current = connectionMode;
@@ -634,37 +641,49 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       matchId: string,
       participantIds: readonly string[],
     ): ActiveMatchStake => {
-      const requested = selectedStakeRef.current;
-      const isSolo = connectionModeRef.current === 'solo';
-      let effectiveBet: StakeTier = 0;
+      try {
+        const requested = selectedStakeRef.current;
+        const isSolo = connectionModeRef.current === 'solo';
+        let effectiveBet: StakeTier = 0;
 
-      if (requested > 0) {
-        if (isSolo) {
-          effectiveBet = clampStakeToAffordable(requested, walletStateRef.current.coins);
-        } else {
-          const roster = roomPlayersRef.current;
-          const balances: number[] = [];
-          for (const pid of participantIds) {
-            const seatNum = Number(pid.replace('seat-', ''));
-            if (seatNum === localSeatRef.current) {
-              balances.push(walletStateRef.current.coins);
-            } else {
-              const slot = roster.find((p) => p.seat === seatNum);
-              balances.push(slot?.coins ?? INITIAL_WALLET_COINS);
+        if (requested > 0) {
+          if (isSolo) {
+            effectiveBet = clampStakeToAffordable(requested, walletStateRef.current.coins);
+          } else {
+            const roster = roomPlayersRef.current;
+            const balances: number[] = [];
+            for (const pid of participantIds) {
+              const seatNum = Number(pid.replace('seat-', ''));
+              if (seatNum === localSeatRef.current) {
+                balances.push(walletStateRef.current.coins);
+              } else {
+                const slot = roster.find((p) => p.seat === seatNum);
+                balances.push(slot?.coins ?? INITIAL_WALLET_COINS);
+              }
             }
+            effectiveBet = resolveRoomAffordableStake(requested, balances);
           }
-          effectiveBet = resolveRoomAffordableStake(requested, balances);
         }
-      }
 
-      return createActiveMatchStake({
-        matchId,
-        gameKey,
-        entryBet: effectiveBet,
-        participantIds,
-        prevDebitedMatchIds: activeStakeRef.current?.debitedMatchIds,
-        prevSettledMatchIds: activeStakeRef.current?.settledMatchIds,
-      });
+        return createActiveMatchStake({
+          matchId,
+          gameKey,
+          entryBet: effectiveBet,
+          participantIds,
+          prevDebitedMatchIds: activeStakeRef.current?.debitedMatchIds,
+          prevSettledMatchIds: activeStakeRef.current?.settledMatchIds,
+        });
+      } catch (err) {
+        console.warn('[TitritGames RoomContext] Stake calculation fallback to Free:', err);
+        return createActiveMatchStake({
+          matchId,
+          gameKey,
+          entryBet: 0,
+          participantIds,
+          prevDebitedMatchIds: activeStakeRef.current?.debitedMatchIds,
+          prevSettledMatchIds: activeStakeRef.current?.settledMatchIds,
+        });
+      }
     },
     [],
   );
@@ -776,6 +795,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       .map((p) => p.seat)
       .filter((seat): seat is RoomSeatIndex => seat !== localSeat)
       .sort((a, b) => a - b);
+  }, [inDuoRoom, roomPlayers, localSeat]);
+
+  const remotePeers = useMemo<VoiceRemotePeer[]>(() => {
+    if (!inDuoRoom) return [];
+    return roomPlayers
+      .filter((p) => p.seat !== localSeat)
+      .map((p) => ({
+        id: p.playerId && p.playerId.trim().length > 0 ? p.playerId.trim() : `seat_${p.seat}`,
+        seat: p.seat,
+      }))
+      .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : a.seat - b.seat));
   }, [inDuoRoom, roomPlayers, localSeat]);
 
   const guestConnected = isAIMode || roomPlayers.length >= 2 || Boolean(guestName.trim());
@@ -908,6 +938,56 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, [spawnFloatingReaction]);
 
   /**
+   * Attaches `track.onended` auto-recovery onto live captured audio tracks so Bluetooth switches
+   * or mobile OS interruptions automatically re-acquire the mic and hot-swap via `replaceTrack`.
+   */
+  const attachMicTrackEndedRecovery = useCallback(
+    (stream: MediaStream): void => {
+      const tracks = stream.getAudioTracks();
+      for (const track of tracks) {
+        track.onended = () => {
+          if (localStreamRef.current !== stream) return;
+          if (!inDuoRoomRef.current || isRecoveringEndedTrackRef.current) return;
+          if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) return;
+          isRecoveringEndedTrackRef.current = true;
+          void (async () => {
+            try {
+              let freshStream: MediaStream;
+              try {
+                freshStream = await navigator.mediaDevices.getUserMedia({
+                  audio: getMicAudioConstraints(audioPrefsRef.current.selectedMicId),
+                  video: false,
+                });
+              } catch {
+                freshStream = await navigator.mediaDevices.getUserMedia({
+                  audio: getMicAudioConstraints(),
+                  video: false,
+                });
+              }
+              const newTrack = freshStream.getAudioTracks().find((t) => t.readyState === 'live');
+              if (!newTrack) return;
+              newTrack.enabled = !micMutedRef.current;
+              localStreamRef.current = freshStream;
+              setLocalStream(freshStream);
+              setMicStatus('granted');
+              setMicHint(null);
+              attachMicTrackEndedRecovery(freshStream);
+              await replaceLocalAudioTrackRef.current(newTrack, freshStream);
+              serviceRef.current?.setLocalAudioStream(freshStream, micMutedRef.current);
+              void refreshMicDevices();
+            } catch {
+              // Keep graceful state if OS/user revoked mic permission
+            } finally {
+              isRecoveringEndedTrackRef.current = false;
+            }
+          })();
+        };
+      }
+    },
+    [refreshMicDevices],
+  );
+
+  /**
    * Audio-ONLY microphone capture (`video: false`) honoring persisted `selectedMicId`
    * and high-quality echoCancellation / noiseSuppression / autoGainControl constraints.
    */
@@ -918,6 +998,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       existingLiveTracks.forEach((track) => {
         track.enabled = !micMutedRef.current;
       });
+      attachMicTrackEndedRecovery(localStreamRef.current);
       setMicStatus('granted');
       setMicHint(null);
       serviceRef.current?.setLocalAudioStream(localStreamRef.current, micMutedRef.current);
@@ -953,6 +1034,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           track.enabled = !micMutedRef.current;
         });
         localStreamRef.current = stream;
+        attachMicTrackEndedRecovery(stream);
         setLocalStream(stream);
         setMicStatus('granted');
         setMicHint(null);
@@ -971,17 +1053,20 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
     audioRequestPromiseRef.current = req;
     return req;
-  }, [refreshMicDevices]);
+  }, [attachMicTrackEndedRecovery, refreshMicDevices]);
 
   // Single root isolated 2–4 player WebRTC audio mesh hook — NEVER unmounts between views!
   const {
     voiceStatus,
+    connectedPeerCount,
+    totalPeerCount,
     remoteStream,
     remoteSpeaking,
     remoteSpeakingBySeat,
     audioAutoplayBlocked,
     unlockRemoteAudio,
     retryVoiceCall,
+    reconnectVoice,
     refreshVoiceAudio,
     replaceLocalAudioTrack,
     handleHostRenegotiationRequest,
@@ -989,9 +1074,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   } = useVoiceCall({
     roomCode,
     role,
+    localPlayerId: stablePlayerIdRef.current,
     localSeat,
+    remotePeers,
     remoteSeats,
     inDuoRoom,
+    voiceEnabled: inDuoRoom,
     bothPlayersPresent: bothDuoPlayersPresent,
     remoteAudioRef,
     remoteAudioRefs,
@@ -1006,6 +1094,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   });
   hostRenegotiateRef.current = handleHostRenegotiationRequest;
   notifyMicGrantedRef.current = notifyLocalMicGranted;
+  replaceLocalAudioTrackRef.current = replaceLocalAudioTrack;
 
   /**
    * Hot-swaps the active microphone device via `RTCRtpSender.replaceTrack(newTrack)` without
@@ -1033,6 +1122,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
         const prevStream = localStreamRef.current;
         localStreamRef.current = freshStream;
+        attachMicTrackEndedRecovery(freshStream);
         setLocalStream(freshStream);
         setMicStatus('granted');
         setMicHint(null);
@@ -1045,6 +1135,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           prevStream.getTracks().forEach((track) => {
             if (track !== newTrack) {
               try {
+                track.onended = null;
                 track.stop();
               } catch {
                 // Ignore
@@ -1058,7 +1149,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         setMicHint(tRef.current.micPermissionDenied);
       }
     },
-    [replaceLocalAudioTrack, refreshMicDevices],
+    [attachMicTrackEndedRecovery, replaceLocalAudioTrack, refreshMicDevices],
   );
 
   /**
@@ -1125,6 +1216,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         diceSkinRef.current,
         walletStateRef.current.coins,
         safeInitialStake,
+        stablePlayerIdRef.current,
       );
       if (createdCode) {
         savePersistedRoomSession({
@@ -1164,6 +1256,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         diceSkinRef.current,
         (seat) => resolvePlayerNameForSeat('', seat, langRef.current),
         walletStateRef.current.coins,
+        stablePlayerIdRef.current,
       );
       if (joined) {
         const assignedSeat = svc.getSeatIndex();
@@ -1290,6 +1383,37 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, []);
 
   /**
+   * Executes a single atomic multiplayer launch transaction with one automatic retry on
+   * transient Firestore contention. NEVER silently kicks the host after 1 second.
+   */
+  const commitMultiplayerLaunch = useCallback(
+    async (
+      gameLabel: string,
+      launchFn: () => Promise<boolean | undefined>,
+      rollbackFn: () => void,
+    ): Promise<void> => {
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          const ok = await launchFn();
+          if (ok !== false) return;
+        } catch (err) {
+          console.warn(
+            `[TitritGames RoomContext] ${gameLabel} launch attempt ${attempt + 1} failed:`,
+            err,
+          );
+        }
+        if (attempt === 0) {
+          await new Promise<void>((resolve) => {
+            window.setTimeout(resolve, 350);
+          });
+        }
+      }
+      rollbackFn();
+    },
+    [],
+  );
+
+  /**
    * Host-only launch of Parcheesi (2, 3, or 4 players automatically based on room roster / AI count).
    */
   const startParcheesi = useCallback(async (): Promise<void> => {
@@ -1321,12 +1445,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setActiveStakeState(initialStake);
     activeStakeRef.current = initialStake;
     setActiveGame('parcheesi');
-    try {
-      await serviceRef.current?.startParcheesi(lockedDice, lockedMode, initialState, initialStake);
-    } catch (err) {
-      console.warn('[TitritGames RoomContext] startParcheesi failed:', err);
-    }
-  }, [buildInitialStakeForMatch]);
+    await commitMultiplayerLaunch(
+      'startParcheesi',
+      () => serviceRef.current?.startParcheesi(lockedDice, lockedMode, initialState, initialStake) ?? Promise.resolve(false),
+      () => {
+        setRoomGameState(null);
+        setActiveStakeState(null);
+        activeStakeRef.current = null;
+        setActiveGame(null);
+      },
+    );
+  }, [buildInitialStakeForMatch, commitMultiplayerLaunch]);
 
   /**
    * Host-only launch of Monopoly (2, 3, or 4 players with distinct tokens).
@@ -1394,13 +1523,18 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveStakeState(initialStake);
       activeStakeRef.current = initialStake;
       setActiveGame('monopoly');
-      try {
-        await serviceRef.current?.startMonopoly(initialState, initialStake);
-      } catch (err) {
-        console.warn('[TitritGames RoomContext] startMonopoly failed:', err);
-      }
+      await commitMultiplayerLaunch(
+        'startMonopoly',
+        () => serviceRef.current?.startMonopoly(initialState, initialStake) ?? Promise.resolve(false),
+        () => {
+          setRoomMonopolyState(null);
+          setActiveStakeState(null);
+          activeStakeRef.current = null;
+          setActiveGame(null);
+        },
+      );
     },
-    [buildInitialStakeForMatch],
+    [buildInitialStakeForMatch, commitMultiplayerLaunch],
   );
 
   /**
@@ -1456,12 +1590,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setActiveStakeState(initialStake);
     activeStakeRef.current = initialStake;
     setActiveGame('mirage');
-    try {
-      await serviceRef.current?.startMirage(initialState, initialStake);
-    } catch (err) {
-      console.warn('[TitritGames RoomContext] startMirage failed:', err);
-    }
-  }, [buildInitialStakeForMatch]);
+    await commitMultiplayerLaunch(
+      'startMirage',
+      () => serviceRef.current?.startMirage(initialState, initialStake) ?? Promise.resolve(false),
+      () => {
+        setRoomMirageState(null);
+        setActiveStakeState(null);
+        activeStakeRef.current = null;
+        setActiveGame(null);
+      },
+    );
+  }, [buildInitialStakeForMatch, commitMultiplayerLaunch]);
 
   /**
    * Host-only launch of 8-Ball Pool (2 active seats; seats 2 & 3 spectate live & can swap on rematch).
@@ -1536,12 +1675,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setActiveStakeState(initialStake);
     activeStakeRef.current = initialStake;
     setActiveGame('pool');
-    try {
-      await serviceRef.current?.startPool(initialState, initialStake);
-    } catch (err) {
-      console.warn('[TitritGames RoomContext] startPool failed:', err);
-    }
-  }, [buildInitialStakeForMatch]);
+    await commitMultiplayerLaunch(
+      'startPool',
+      () => serviceRef.current?.startPool(initialState, initialStake) ?? Promise.resolve(false),
+      () => {
+        setRoomPoolState(null);
+        setActiveStakeState(null);
+        activeStakeRef.current = null;
+        setActiveGame(null);
+      },
+    );
+  }, [buildInitialStakeForMatch, commitMultiplayerLaunch]);
 
   /**
    * Host-only (or Solo AI) launch of Moroccan "Hez 2" (2, 3, or 4 players).
@@ -1628,12 +1772,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setActiveStakeState(initialStake);
     activeStakeRef.current = initialStake;
     setActiveGame('hez2');
-    try {
-      await serviceRef.current?.startHez2(initialState, initialStake);
-    } catch (err) {
-      console.warn('[TitritGames RoomContext] startHez2 failed:', err);
-    }
-  }, [buildInitialStakeForMatch]);
+    await commitMultiplayerLaunch(
+      'startHez2',
+      () => serviceRef.current?.startHez2(initialState, initialStake) ?? Promise.resolve(false),
+      () => {
+        setRoomHez2State(null);
+        setActiveStakeState(null);
+        activeStakeRef.current = null;
+        setActiveGame(null);
+      },
+    );
+  }, [buildInitialStakeForMatch, commitMultiplayerLaunch]);
 
   const returnToRoomMenu = useCallback(async (): Promise<void> => {
     if (connectionModeRef.current === 'solo') {
@@ -1991,6 +2140,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         savedSeat,
         diceSkinRef.current,
         walletStateRef.current.coins,
+        stablePlayerIdRef.current,
       )
       .then((restored) => {
         if (cancelled) return;
@@ -2030,10 +2180,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     const handleVisibility = () => {
       if (document.visibilityState === 'visible') {
         sendBeat();
+        void serviceRef.current?.syncLatestRoomSnapshot();
       }
     };
     const handleOnline = () => {
       sendBeat();
+      void serviceRef.current?.syncLatestRoomSnapshot();
     };
 
     document.addEventListener('visibilitychange', handleVisibility);
@@ -2119,7 +2271,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setWalletState(res.wallet);
       savePersistedWallet(res.wallet);
       if (connectionMode === 'p2p-host' || connectionMode === 'p2p-guest') {
-        serviceRef.current?.syncLocalCoins(res.wallet.coins);
+        const nextCoins = res.wallet.coins;
+        window.setTimeout(() => {
+          serviceRef.current?.syncLocalCoins(nextCoins);
+        }, 450);
       }
     }
     if (res.debited) {
@@ -2325,7 +2480,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       micStatus,
       micHint,
       voiceStatus,
+      connectedPeerCount,
+      totalPeerCount,
       retryVoiceCall,
+      reconnectVoice,
       refreshAudio,
       audioAutoplayBlocked,
       unlockRemoteAudio,
@@ -2442,7 +2600,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       micStatus,
       micHint,
       voiceStatus,
+      connectedPeerCount,
+      totalPeerCount,
       retryVoiceCall,
+      reconnectVoice,
       refreshAudio,
       audioAutoplayBlocked,
       unlockRemoteAudio,

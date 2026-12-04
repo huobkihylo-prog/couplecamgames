@@ -101,6 +101,8 @@ export function AudioSettingsPopover({
     inRoom,
     isAIMode,
     voiceStatus,
+    connectedPeerCount,
+    totalPeerCount,
     micMuted,
     micStatus,
     localAudioLevel,
@@ -117,6 +119,7 @@ export function AudioSettingsPopover({
     selectMicDevice,
     refreshMicDevices,
     refreshAudio,
+    reconnectVoice,
   } = useRoom();
 
   const [open, setOpen] = useState(false);
@@ -179,10 +182,41 @@ export function AudioSettingsPopover({
     };
   })();
 
+  const isMultiplayerVoice = inRoom && !isAIMode;
+
+  const micDiagnosticBadge = (() => {
+    if (micStatus === 'denied' || micStatus === 'unavailable') {
+      return {
+        label: t.micStatusDenied,
+        dot: 'bg-[#DC2626]',
+        cls: 'bg-[#FEF2F2] text-[#B91C1C] border-[#FECACA]',
+      };
+    }
+    if (micMuted) {
+      return {
+        label: t.micStatusMuted,
+        dot: 'bg-[#D97706]',
+        cls: 'bg-[#FEF6DC] text-[#92400E] border-[#F5DF98]',
+      };
+    }
+    return {
+      label: t.micStatusActive,
+      dot: 'bg-[#16A34A]',
+      cls: 'bg-[#ECFDF5] text-[#15803D] border-[#A7F3D0]',
+    };
+  })();
+
+  const voicePeersLabel = t.voicePeersConnected
+    .replace('{connected}', String(connectedPeerCount))
+    .replace('{total}', String(totalPeerCount));
+
   const handleRefresh = async () => {
     if (refreshing) return;
     setRefreshing(true);
     try {
+      if (isMultiplayerVoice) {
+        await reconnectVoice();
+      }
       await refreshAudio();
       audioManager.playTestTick();
     } finally {
@@ -255,6 +289,35 @@ export function AudioSettingsPopover({
               <span className={`w-1.5 h-1.5 rounded-full ${statusPill.dot}`} />
               <span>{statusPill.label}</span>
             </span>
+          </div>
+
+          {/* Live Mic & Peer Diagnostics */}
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span
+              data-testid="audio-diag-mic"
+              className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border text-[10px] font-extrabold whitespace-nowrap ${micDiagnosticBadge.cls}`}
+            >
+              <span className={`w-1.5 h-1.5 rounded-full ${micDiagnosticBadge.dot}`} />
+              <span>{micDiagnosticBadge.label}</span>
+            </span>
+
+            {isMultiplayerVoice && (
+              <span
+                data-testid="audio-diag-peers"
+                className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg border text-[10px] font-extrabold whitespace-nowrap ${
+                  connectedPeerCount > 0
+                    ? 'bg-[#ECFDF5] text-[#15803D] border-[#A7F3D0]'
+                    : 'bg-[#FAF7F2] text-[#5C6B68] border-[#E4DDD0]'
+                }`}
+              >
+                <span
+                  className={`w-1.5 h-1.5 rounded-full ${
+                    connectedPeerCount > 0 ? 'bg-[#16A34A]' : 'bg-[#D97706]'
+                  }`}
+                />
+                <span>{voicePeersLabel}</span>
+              </span>
+            )}
           </div>
 
           {/* 1. Game Sounds (SFX) Slider + Mute Toggle */}
@@ -406,7 +469,7 @@ export function AudioSettingsPopover({
             </div>
           </div>
 
-          {/* 4. Compact "Refresh Audio" Action Button */}
+          {/* 4. Compact "Reconnect Voice" / "Refresh Audio" Action Button */}
           <button
             type="button"
             data-testid="audio-refresh-btn"
@@ -416,7 +479,7 @@ export function AudioSettingsPopover({
             className="w-full min-h-[38px] inline-flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-gradient-to-r from-[#143D3B] to-[#1D5451] hover:from-[#1A4D4A] hover:to-[#22625E] text-[#FFE082] border border-[#E5B53B]/55 text-xs font-extrabold shadow-xs transition-all cursor-pointer touch-manipulation"
           >
             <RefreshCw className={`w-3.5 h-3.5 shrink-0 ${refreshing ? 'animate-spin' : ''}`} />
-            <span>{t.audioRefreshBtn}</span>
+            <span>{isMultiplayerVoice ? t.reconnectVoiceBtn : t.audioRefreshBtn}</span>
           </button>
         </div>
       )}

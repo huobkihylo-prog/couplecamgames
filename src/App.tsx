@@ -178,6 +178,14 @@ function TitritGamesApp() {
   const isBoardGameScreen =
     screen === 'parcheesi' || screen === 'monopoly' || screen === 'mirage';
 
+  const isMultiplayerMatchSyncing =
+    !isAIMode &&
+    ((screen === 'parcheesi' && !roomGameState) ||
+      (screen === 'monopoly' && !roomMonopolyState) ||
+      (screen === 'mirage' && !roomMirageState) ||
+      (screen === 'pool' && !roomPoolState) ||
+      (screen === 'hez2' && !roomHez2State));
+
   const { isFullscreen: isBoardFullscreen, toggleFullscreen: toggleBoardFullscreen } =
     useGameFullscreen({
       lockLandscape: false,
@@ -525,7 +533,19 @@ function TitritGamesApp() {
             </motion.div>
           )}
 
-          {screen === 'parcheesi' && (
+          {isMultiplayerMatchSyncing && (
+            <div
+              data-testid="match-syncing-guard"
+              className="flex-1 min-h-0 flex items-center justify-center bg-[#FAF7F2] px-4"
+            >
+              <div className="rounded-2xl bg-white/95 border border-[#E5B53B]/55 shadow-[0_14px_36px_rgba(20,61,59,0.12)] px-6 py-4 flex items-center gap-3">
+                <Loader2 className="w-5 h-5 animate-spin text-[#FF5E4D] shrink-0" />
+                <span className="text-sm font-extrabold text-[#143D3B]">{t.syncingMatch}</span>
+              </div>
+            </div>
+          )}
+
+          {screen === 'parcheesi' && !isMultiplayerMatchSyncing && (
             <GameErrorBoundary
               resetKey={`${roomCode}-${screen}`}
               canReturnToRoomMenu={isHost || isAIMode}
@@ -605,7 +625,7 @@ function TitritGamesApp() {
             </GameErrorBoundary>
           )}
 
-          {screen === 'monopoly' && (
+          {screen === 'monopoly' && !isMultiplayerMatchSyncing && (
             <GameErrorBoundary
               resetKey={`${roomCode}-${screen}`}
               canReturnToRoomMenu={isHost || isAIMode}
@@ -685,7 +705,7 @@ function TitritGamesApp() {
             </GameErrorBoundary>
           )}
 
-          {screen === 'mirage' && (
+          {screen === 'mirage' && !isMultiplayerMatchSyncing && (
             <GameErrorBoundary
               resetKey={`${roomCode}-${screen}`}
               canReturnToRoomMenu={isHost || isAIMode}
@@ -736,7 +756,7 @@ function TitritGamesApp() {
             </GameErrorBoundary>
           )}
 
-          {screen === 'pool' && (
+          {screen === 'pool' && !isMultiplayerMatchSyncing && (
             <GameErrorBoundary
               resetKey={`${roomCode}-${screen}`}
               canReturnToRoomMenu={isHost || isAIMode}
@@ -783,7 +803,7 @@ function TitritGamesApp() {
             </GameErrorBoundary>
           )}
 
-          {screen === 'hez2' && (
+          {screen === 'hez2' && !isMultiplayerMatchSyncing && (
             <GameErrorBoundary
               resetKey={`${roomCode}-${screen}`}
               canReturnToRoomMenu={isHost || isAIMode}

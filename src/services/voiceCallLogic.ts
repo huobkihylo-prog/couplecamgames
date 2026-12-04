@@ -13,6 +13,7 @@ import type {
 export const ICE_SERVERS: readonly RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
+  { urls: 'stun:stun2.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:global.stun.twilio.com:3478' },
 ];
@@ -822,4 +823,122 @@ export function aggregateMeshVoiceStatus(
   if (statuses.every((s) => s === 'blocked-failed')) return 'blocked-failed';
   return statuses[0];
 }
+
+// ============================================================================
+// Perfect Negotiation Signaling Helpers (`/rooms/{code}/voiceSignals/{pairKey}`)
+// ============================================================================
+
+export interface VoiceSignalDesc {
+  type: 'offer' | 'answer';
+  sdp: string;
+  ts: number;
+  from: string;
+  iceRestart?: boolean;
+}
+
+export interface VoiceSignalPairDoc {
+  pairKey: string;
+  sessionTs: number;
+  descA: VoiceSignalDesc | null;
+  descB: VoiceSignalDesc | null;
+  candsA: string[];
+  candsB: string[];
+}
+
+/**
+ * Sanitizes a peer ID into a Firestore document-ID-safe token (`^[a-zA-Z0-9_-]{1,56}$`).
+ */
+export function sanitizeVoicePeerId(id: string): string {
+  const clean = typeof id === 'string' ? id.trim().replace(/[^a-zA-Z0-9_-]/g, '') : '';
+  return (clean || 'peer').slice(0, 56);
+}
+
+/**
+ * Computes the canonical, order-independent `/rooms/{code}/voiceSignals/{pairKey}` document ID
+ * for any two peers: lexicographically sorted `${low}__${high}` (always `<= 128` chars).
+ */
+export function getVoiceSignalPairKey(peerIdA: string, peerIdB: string): string {
+  const a = sanitizeVoicePeerId(peerIdA);
+  const b = sanitizeVoicePeerId(peerIdB);
+  return a <= b ? `${a}__${b}` : `${b}__${a}`;
+}
+
+/**
+ * Official WebRTC Perfect Negotiation tie-breaker:
+ * The lexicographically lower peerId is the polite peer (rolls back on glare);
+ * the higher peerId is the impolite peer (ignores colliding offers and initiates offers/restarts).
+ */
+export function isPolitePeer(localId: string, remoteId: string): boolean {
+  return sanitizeVoicePeerId(localId) < sanitizeVoicePeerId(remoteId);
+}
+
+/**
+ * Returns which slot (`'A'` or `'B'`) the local peer owns inside `/voiceSignals/{pairKey}`:
+ * - Slot `'A'` (lower ID) writes ONLY `descA` and `candsA`
+ * - Slot `'B'` (higher ID) writes ONLY `descB` and `candsB`
+ * Zero write contention between peers!
+ */
+export function getLocalSignalSlot(localId: string, remoteId: string): 'A' | 'B' {
+  return sanitizeVoicePeerId(localId) < sanitizeVoicePeerId(remoteId) ? 'A' : 'B';
+}
+
+/**
+ * Safely parses a `descA` or `descB` SDP payload from `/rooms/{code}/voiceSignals/{pairKey}`.
+ */
+export function parseVoiceSignalDesc(raw: unknown): VoiceSignalDesc | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  if (rec.type !== 'offer' && rec.type !== 'answer') return null;
+  if (typeof rec.sdp !== 'string' || rec.sdp.length === 0 || rec.sdp.length > 20000) return null;
+  if (typeof rec.ts !== 'number' || !Number.isFinite(rec.ts) || rec.ts < 0) return null;
+  if (typeof rec.from !== 'string' || rec.from.trim().length === 0) return null;
+  return {
+    type: rec.type,
+    sdp: rec.sdp,
+    ts: rec.ts,
+    from: rec.from.trim(),
+    ...(typeof rec.iceRestart === 'boolean' ? { iceRestart: rec.iceRestart } : {}),
+  };
+}
+
+/**
+ * Safely parses a `/rooms/{code}/voiceSignals/{pairKey}` Firestore document.
+ */
+export function parseVoiceSignalPairDoc(raw: unknown): VoiceSignalPairDoc | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const rec = raw as Record<string, unknown>;
+  if (typeof rec.pairKey !== 'string' || rec.pairKey.trim().length === 0) return null;
+  const sessionTs =
+    typeof rec.sessionTs === 'number' && Number.isFinite(rec.sessionTs) && rec.sessionTs >= 0
+      ? rec.sessionTs
+      : 0;
+  const candsA = Array.isArray(rec.candsA)
+    ? rec.candsA.filter((c): c is string => typeof c === 'string' && c.length > 0)
+    : [];
+  const candsB = Array.isArray(rec.candsB)
+    ? rec.candsB.filter((c): c is string => typeof c === 'string' && c.length > 0)
+    : [];
+  return {
+    pairKey: rec.pairKey.trim(),
+    sessionTs,
+    descA: parseVoiceSignalDesc(rec.descA),
+    descB: parseVoiceSignalDesc(rec.descB),
+    candsA,
+    candsB,
+  };
+}
+
+/**
+ * Guards against replaying stale signaling descriptions left over from a previous session
+ * while allowing reasonable client clock skew (`5000ms` default).
+ */
+export function isFreshVoiceSignal(
+  ts: number,
+  minSessionTs: number,
+  skewToleranceMs = 5000,
+): boolean {
+  if (!Number.isFinite(ts) || !Number.isFinite(minSessionTs)) return false;
+  return ts >= minSessionTs - Math.max(0, skewToleranceMs);
+}
+
 

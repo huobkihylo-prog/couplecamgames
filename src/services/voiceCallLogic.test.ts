@@ -11,8 +11,10 @@ import {
   extractInboundAudioStats,
   fetchMeteredTurnServers,
   generateVoiceSessionId,
+  getLocalSignalSlot,
   getMicAudioConstraints,
   getVoicePairKey,
+  getVoiceSignalPairKey,
   ICE_CANDIDATE_POOL_SIZE,
   ICE_RESTART_BACKOFF_MS,
   ICE_RESTART_COOLDOWN_MS,
@@ -20,13 +22,17 @@ import {
   ICE_SERVERS,
   IceCandidateQueue,
   IceRestartLimiter,
+  isFreshVoiceSignal,
   isPairOfferer,
+  isPolitePeer,
   NO_AUDIO_PACKETS_GRACE_MS,
   parseMeteredTurnServers,
   parseRoomVoiceField,
   parseRoomVoicePairs,
   parseVoiceCandidate,
+  parseVoiceSignalPairDoc,
   resolveVoiceIceServers,
+  sanitizeVoicePeerId,
   serializeVoiceCandidate,
   tuneOpusSdp,
   VALID_VOICE_PAIR_KEYS,
@@ -38,20 +44,21 @@ test('ICE_SERVERS includes Google, Cloudflare & Twilio STUN defaults, pool size 
   assert.deepEqual(urls, [
     'stun:stun.l.google.com:19302',
     'stun:stun1.l.google.com:19302',
+    'stun:stun2.l.google.com:19302',
     'stun:stun.cloudflare.com:3478',
     'stun:global.stun.twilio.com:3478',
   ]);
 
   const withoutTurn = buildVoiceIceServers({});
-  assert.equal(withoutTurn.length, 4);
+  assert.equal(withoutTurn.length, 5);
 
   const withTurn = buildVoiceIceServers({
     VITE_TURN_URL: 'turn:relay.example.com:3478',
     VITE_TURN_USERNAME: 'duo-user',
     VITE_TURN_CREDENTIAL: 'duo-secret',
   });
-  assert.equal(withTurn.length, 5);
-  assert.deepEqual(withTurn[4], {
+  assert.equal(withTurn.length, 6);
+  assert.deepEqual(withTurn[5], {
     urls: 'turn:relay.example.com:3478',
     username: 'duo-user',
     credential: 'duo-secret',
@@ -107,8 +114,8 @@ test('parseMeteredTurnServers & resolveVoiceIceServers append Metered TURN/TURNS
     { VITE_METERED_API_URL: 'https://demo.metered.live/api/v1/turn/credentials?apiKey=test' },
     okFetch,
   );
-  // 4 default STUN + 3 Metered TURN/TURNS entries
-  assert.equal(resolved.length, 7);
+  // 5 default STUN + 3 Metered TURN/TURNS entries
+  assert.equal(resolved.length, 8);
   assert.ok(
     resolved.some(
       (s) => s.urls === 'turns:global.relay.metered.ca:443?transport=tcp' && s.username === 'u1',
@@ -123,7 +130,7 @@ test('parseMeteredTurnServers & resolveVoiceIceServers append Metered TURN/TURNS
     { VITE_METERED_API_URL: 'https://demo.metered.live/api/v1/turn/credentials?apiKey=test' },
     failingFetch,
   );
-  assert.equal(fallback.length, 4);
+  assert.equal(fallback.length, 5);
 
   // Timeout aborts cleanly and returns []
   const slowFetch = (async (_url: string, init?: RequestInit) => {
@@ -578,4 +585,43 @@ test('4-player audio mesh helpers normalize pair keys, deterministic offerer rol
   assert.equal(aggregateMeshVoiceStatus(['voice-live-relay', 'connecting-ice'], true, true), 'voice-live-relay');
   assert.equal(aggregateMeshVoiceStatus(['blocked-failed', 'blocked-failed'], true, true), 'blocked-failed');
 });
+
+test('Perfect Negotiation voiceSignals helpers produce order-independent pairKeys, polite/impolite symmetry, isolated A/B slots, and stale signal filtering', () => {
+  assert.equal(sanitizeVoicePeerId(' player-A!@# '), 'player-A');
+  assert.equal(getVoiceSignalPairKey('p-beta', 'p-alpha'), 'p-alpha__p-beta');
+  assert.equal(getVoiceSignalPairKey('p-alpha', 'p-beta'), 'p-alpha__p-beta');
+
+  // Strict symmetry: exactly one peer is polite (slot A) and one is impolite (slot B)
+  assert.equal(isPolitePeer('p-alpha', 'p-beta'), true);
+  assert.equal(isPolitePeer('p-beta', 'p-alpha'), false);
+  assert.equal(getLocalSignalSlot('p-alpha', 'p-beta'), 'A');
+  assert.equal(getLocalSignalSlot('p-beta', 'p-alpha'), 'B');
+
+  // Valid pair doc parsing
+  const parsed = parseVoiceSignalPairDoc({
+    pairKey: 'p-alpha__p-beta',
+    sessionTs: 1_700_000_010_000,
+    descA: { type: 'answer', sdp: 'v=0\r\nm=audio 9\r\n', ts: 1_700_000_012_000, from: 'p-alpha' },
+    descB: {
+      type: 'offer',
+      sdp: 'v=0\r\nm=audio 9\r\n',
+      ts: 1_700_000_011_000,
+      from: 'p-beta',
+      iceRestart: true,
+    },
+    candsA: ['{"candidate":"c1"}', 123],
+    candsB: ['{"candidate":"c2"}'],
+  });
+  assert.ok(parsed);
+  assert.equal(parsed?.pairKey, 'p-alpha__p-beta');
+  assert.equal(parsed?.descA?.type, 'answer');
+  assert.equal(parsed?.descB?.iceRestart, true);
+  assert.deepEqual(parsed?.candsA, ['{"candidate":"c1"}']);
+  assert.deepEqual(parsed?.candsB, ['{"candidate":"c2"}']);
+
+  // Stale signal guard (5s skew tolerance)
+  assert.equal(isFreshVoiceSignal(10_000, 14_000, 5000), true);
+  assert.equal(isFreshVoiceSignal(8_000, 14_000, 5000), false);
+});
+
 

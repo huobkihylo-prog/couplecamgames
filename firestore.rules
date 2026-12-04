@@ -37,7 +37,6 @@ service cloud.firestore {
         sdpObj is map &&
         sdpObj.size() == 2 &&
         sdpObj.keys().hasOnly(['type', 'sdp']) &&
-        sdpObj.type is string &&
         sdpObj.type == expectedType &&
         sdpObj.sdp is string &&
         sdpObj.sdp.size() >= 1 &&
@@ -45,379 +44,141 @@ service cloud.firestore {
       );
     }
 
-    // Exact 23-key ParchisiState validation
+    // Compact, expression-budgeted 23-key ParchisiState validation
     function isValidGameState(gs, roomDiceCount) {
       return gs == null || (
         gs is map &&
         gs.size() == 23 &&
         gs.keys().hasOnly([
-          'matchId',
-          'stateVersion',
-          'phase',
-          'mode',
-          'diceCount',
-          'activeColors',
-          'turn',
-          'dice',
-          'usedDice',
-          'pendingBonuses',
-          'rollSeq',
-          'consecutiveDoubles',
-          'extraRollPending',
-          'mustBreakBlockade',
-          'lastMovedTokenId',
-          'tokens',
-          'lastMoveAnim',
-          'lastEventText',
-          'lastEventTone',
-          'winner',
-          'stats',
-          'turnStartedAt',
-          'stateSeq'
+          'matchId', 'stateVersion', 'phase', 'mode', 'diceCount', 'activeColors',
+          'turn', 'dice', 'usedDice', 'pendingBonuses', 'rollSeq', 'consecutiveDoubles',
+          'extraRollPending', 'mustBreakBlockade', 'lastMovedTokenId', 'tokens',
+          'lastMoveAnim', 'lastEventText', 'lastEventTone', 'winner', 'stats',
+          'turnStartedAt', 'stateSeq'
         ]) &&
-        gs.matchId is string &&
-        gs.matchId.size() >= 1 &&
-        gs.matchId.size() <= 64 &&
-        gs.stateVersion is int &&
-        gs.stateVersion >= 0 &&
-        gs.stateVersion <= 100000 &&
-        gs.phase is string &&
+        gs.matchId is string && gs.matchId.size() <= 80 &&
+        gs.stateVersion is int && gs.stateVersion >= 0 &&
         gs.phase in ['READY', 'WAIT_ROLL', 'WAIT_MOVE', 'GAME_OVER'] &&
-        gs.mode is string &&
         gs.mode in ['1v1', '2p', '3p', '4p'] &&
-        gs.diceCount is int &&
-        gs.diceCount in [1, 2] &&
-        gs.diceCount == roomDiceCount &&
-        gs.activeColors is list &&
-        gs.activeColors.size() >= 2 &&
-        gs.activeColors.size() <= 4 &&
-        gs.turn is string &&
+        gs.diceCount in [1, 2] && gs.diceCount == roomDiceCount &&
+        gs.activeColors is list && gs.activeColors.size() >= 2 && gs.activeColors.size() <= 4 &&
         gs.turn in ['red', 'green', 'yellow', 'blue'] &&
-        (gs.dice == null || (gs.dice is list && gs.dice.size() >= 1 && gs.dice.size() <= 2)) &&
-        gs.usedDice is list &&
-        gs.usedDice.size() >= 1 &&
-        gs.usedDice.size() <= 2 &&
-        gs.pendingBonuses is list &&
-        gs.pendingBonuses.size() <= 8 &&
-        gs.rollSeq is int &&
-        gs.rollSeq >= 0 &&
-        gs.rollSeq <= 100000 &&
-        gs.consecutiveDoubles is int &&
-        gs.consecutiveDoubles >= 0 &&
-        gs.consecutiveDoubles <= 10 &&
-        gs.extraRollPending is bool &&
-        gs.mustBreakBlockade is bool &&
-        gs.lastMovedTokenId is map &&
-        gs.lastMovedTokenId.size() == 4 &&
-        gs.tokens is map &&
-        gs.tokens.size() == 4 &&
-        (gs.lastMoveAnim == null || (gs.lastMoveAnim is map && gs.lastMoveAnim.size() <= 10)) &&
-        gs.lastEventText is string &&
-        gs.lastEventText.size() <= 160 &&
-        gs.lastEventTone is string &&
-        gs.lastEventTone in ['neutral', 'capture', 'bonus', 'safe', 'warning', 'win'] &&
-        (gs.winner == null || (gs.winner is string && gs.winner in ['red', 'green', 'yellow', 'blue'])) &&
-        gs.stats is map &&
-        gs.stats.size() == 4 &&
-        gs.turnStartedAt is int &&
-        gs.stateSeq is int &&
-        gs.stateSeq >= 0 &&
-        gs.stateSeq <= 100000
+        (gs.dice == null || (gs.dice is list && gs.dice.size() <= 2)) &&
+        gs.usedDice is list && gs.usedDice.size() <= 2 &&
+        gs.pendingBonuses is list && gs.pendingBonuses.size() <= 8 &&
+        gs.tokens is map && gs.tokens.size() == 4 &&
+        gs.stats is map && gs.stats.size() == 4 &&
+        gs.lastEventText is string && gs.lastEventText.size() <= 160 &&
+        (gs.winner == null || gs.winner in ['red', 'green', 'yellow', 'blue']) &&
+        gs.stateSeq is int
       );
     }
 
-    // 27-28 key 2-4 player MonopolyState validation
+    // Compact, expression-budgeted 27-28 key MonopolyState validation
     function isValidMonopolyState(ms) {
       return ms == null || (
         ms is map &&
-        ms.size() >= 27 &&
-        ms.size() <= 28 &&
+        ms.size() >= 27 && ms.size() <= 28 &&
         ms.keys().hasOnly([
-          'matchId',
-          'stateVersion',
-          'playerOrder',
-          'turn',
-          'phase',
-          'dice',
-          'diceRollSeq',
-          'doublesCount',
-          'hasRolledThisTurn',
-          'extraRollPending',
-          'players',
-          'ownership',
-          'houses',
-          'mortgaged',
-          'chanceDeck',
-          'chestDeck',
-          'pendingSpaceIndex',
-          'auction',
-          'trade',
-          'debt',
-          'lastCard',
-          'lastMoveAnim',
-          'lastEventText',
-          'eventLog',
-          'winner',
-          'winReason',
-          'turnCount',
-          'updatedAt'
+          'matchId', 'stateVersion', 'playerOrder', 'turn', 'phase', 'dice',
+          'diceRollSeq', 'doublesCount', 'hasRolledThisTurn', 'extraRollPending',
+          'players', 'ownership', 'houses', 'mortgaged', 'chanceDeck', 'chestDeck',
+          'pendingSpaceIndex', 'auction', 'trade', 'debt', 'lastCard', 'lastMoveAnim',
+          'lastEventText', 'eventLog', 'winner', 'winReason', 'turnCount', 'updatedAt'
         ]) &&
-        ms.matchId is string &&
-        ms.matchId.size() >= 1 &&
-        ms.matchId.size() <= 64 &&
-        ms.stateVersion is int &&
-        ms.stateVersion >= 0 &&
-        ms.stateVersion <= 100000 &&
-        (!('playerOrder' in ms) || (ms.playerOrder is list && ms.playerOrder.size() >= 2 && ms.playerOrder.size() <= 4)) &&
-        ms.turn is string &&
+        ms.matchId is string && ms.matchId.size() <= 80 &&
+        ms.stateVersion is int && ms.stateVersion >= 0 &&
         ms.turn in ['host', 'guest', 'p2', 'p3'] &&
-        ms.phase is string &&
         ms.phase in ['WAIT_ROLL', 'BUY_OR_AUCTION', 'AUCTION', 'MANAGE_TURN', 'RAISE_FUNDS', 'TRADE_PENDING', 'GAME_OVER'] &&
-        (ms.dice == null || (ms.dice is list && ms.dice.size() == 2)) &&
-        ms.diceRollSeq is int &&
-        ms.diceRollSeq >= 0 &&
-        ms.diceRollSeq <= 100000 &&
-        ms.doublesCount is int &&
-        ms.doublesCount >= 0 &&
-        ms.doublesCount <= 10 &&
-        ms.hasRolledThisTurn is bool &&
-        ms.extraRollPending is bool &&
-        ms.players is map &&
-        ms.players.size() >= 2 &&
-        ms.players.size() <= 4 &&
-        ms.ownership is map &&
-        ms.ownership.size() <= 40 &&
-        ms.houses is map &&
-        ms.houses.size() <= 40 &&
-        ms.mortgaged is map &&
-        ms.mortgaged.size() <= 40 &&
-        ms.chanceDeck is list &&
-        ms.chanceDeck.size() <= 20 &&
-        ms.chestDeck is list &&
-        ms.chestDeck.size() <= 20 &&
-        (ms.pendingSpaceIndex == null || (ms.pendingSpaceIndex is int && ms.pendingSpaceIndex >= 0 && ms.pendingSpaceIndex < 40)) &&
-        (ms.auction == null || (ms.auction is map && ms.auction.size() <= 8)) &&
-        (ms.trade == null || (ms.trade is map && ms.trade.size() <= 12)) &&
-        (ms.debt == null || (ms.debt is map && ms.debt.size() <= 8)) &&
-        (ms.lastCard == null || (ms.lastCard is map && ms.lastCard.size() <= 9)) &&
-        (ms.lastMoveAnim == null || (ms.lastMoveAnim is map && ms.lastMoveAnim.size() <= 6)) &&
-        ms.lastEventText is string &&
-        ms.lastEventText.size() <= 200 &&
-        ms.eventLog is list &&
-        ms.eventLog.size() <= 24 &&
-        (ms.winner == null || (ms.winner is string && ms.winner in ['host', 'guest', 'p2', 'p3'])) &&
-        (ms.winReason == null || (ms.winReason is string && ms.winReason.size() <= 200)) &&
-        ms.turnCount is int &&
-        ms.turnCount >= 0 &&
-        ms.turnCount <= 100000 &&
+        ms.players is map && ms.players.size() >= 2 && ms.players.size() <= 4 &&
+        ms.ownership is map && ms.ownership.size() <= 40 &&
+        ms.houses is map && ms.houses.size() <= 40 &&
+        ms.mortgaged is map && ms.mortgaged.size() <= 40 &&
+        ms.eventLog is list && ms.eventLog.size() <= 24 &&
+        (ms.winner == null || ms.winner in ['host', 'guest', 'p2', 'p3']) &&
         ms.updatedAt is int
       );
     }
 
-    // Exact 18-key 2-4 player MirageState validation
+    // Compact, expression-budgeted 18-19 key MirageState validation (including bonusMovesQueued)
     function isValidMirageState(mr) {
       return mr == null || (
         mr is map &&
-        mr.size() == 18 &&
+        mr.size() >= 18 && mr.size() <= 19 &&
         mr.keys().hasOnly([
-          'matchId',
-          'stateVersion',
-          'phase',
-          'round',
-          'visionOffset',
-          'mirageFlipSeq',
-          'tiles',
-          'crownTile',
-          'players',
-          'currentTurnIndex',
-          'extraMovePending',
-          'xrayUsedThisTurn',
-          'pins',
-          'lastReveal',
-          'lastXRay',
-          'lastEvent',
-          'winnerSeat',
-          'rngSeed'
+          'matchId', 'stateVersion', 'phase', 'round', 'visionOffset', 'mirageFlipSeq',
+          'tiles', 'crownTile', 'players', 'currentTurnIndex', 'extraMovePending',
+          'bonusMovesQueued', 'xrayUsedThisTurn', 'pins', 'lastReveal', 'lastXRay',
+          'lastEvent', 'winnerSeat', 'rngSeed'
         ]) &&
-        mr.matchId is string &&
-        mr.matchId.size() >= 1 &&
-        mr.matchId.size() <= 64 &&
-        mr.stateVersion is int &&
-        mr.stateVersion >= 0 &&
-        mr.stateVersion <= 100000 &&
-        mr.phase is string &&
+        mr.matchId is string && mr.matchId.size() <= 80 &&
+        mr.stateVersion is int && mr.stateVersion >= 0 &&
         mr.phase in ['PLAYING', 'GAME_OVER'] &&
-        mr.round is int &&
-        mr.round >= 1 &&
-        mr.round <= 10000 &&
-        mr.visionOffset is int &&
-        mr.visionOffset >= 0 &&
-        mr.visionOffset <= 3 &&
-        mr.mirageFlipSeq is int &&
-        mr.mirageFlipSeq >= 0 &&
-        mr.mirageFlipSeq <= 10000 &&
-        mr.tiles is list &&
-        mr.tiles.size() == 25 &&
-        mr.crownTile is int &&
-        mr.crownTile >= 0 &&
-        mr.crownTile < 25 &&
-        mr.players is list &&
-        mr.players.size() >= 2 &&
-        mr.players.size() <= 4 &&
-        mr.currentTurnIndex is int &&
-        mr.currentTurnIndex >= 0 &&
-        mr.currentTurnIndex < 4 &&
-        mr.extraMovePending is bool &&
-        mr.xrayUsedThisTurn is bool &&
-        mr.pins is list &&
-        mr.pins.size() <= 4 &&
-        (mr.lastReveal == null || (mr.lastReveal is map && mr.lastReveal.size() <= 6)) &&
-        (mr.lastXRay == null || (mr.lastXRay is map && mr.lastXRay.size() <= 8)) &&
-        mr.lastEvent is map &&
-        mr.lastEvent.size() <= 7 &&
+        mr.tiles is list && mr.tiles.size() == 25 &&
+        mr.crownTile is int && mr.crownTile >= 0 && mr.crownTile < 25 &&
+        mr.players is list && mr.players.size() >= 2 && mr.players.size() <= 4 &&
+        mr.pins is list && mr.pins.size() <= 4 &&
+        (!('bonusMovesQueued' in mr) || (mr.bonusMovesQueued is int && mr.bonusMovesQueued >= 0 && mr.bonusMovesQueued <= 10)) &&
         (mr.winnerSeat == null || (mr.winnerSeat is int && mr.winnerSeat >= 0 && mr.winnerSeat <= 3)) &&
         mr.rngSeed is int
       );
     }
 
-    // Exact 22-key 8-Ball Pool PoolState validation (lightweight resting snapshots + single shot event)
+    // Compact, expression-budgeted 22-31 key 8-Ball Pool PoolState validation
     function isValidPoolState(ps) {
       return ps == null || (
         ps is map &&
-        ps.size() == 22 &&
+        ps.size() >= 22 && ps.size() <= 31 &&
         ps.keys().hasOnly([
-          'matchId',
-          'stateVersion',
-          'phase',
-          'guideEnabled',
-          'tableSkin',
-          'playerSeats',
-          'playerNames',
-          'playerIsAi',
-          'turnSeat',
-          'groups',
-          'isBreakShot',
-          'ballInHand',
-          'ballInHandBehindHeadString',
-          'balls',
-          'pocketedOrder',
-          'aim',
-          'lastShot',
-          'lastEvent',
-          'winnerSeat',
-          'winReason',
-          'shotCount',
-          'updatedAt'
+          'matchId', 'stateVersion', 'phase', 'guideEnabled', 'tableSkin',
+          'shotClockEnabled', 'shotClockDurationSec', 'turnStartedAt',
+          'callPocketEnabled', 'calledPocketId', 'playerSeats', 'playerNames',
+          'playerIsAi', 'queue', 'turnSeat', 'groups', 'stats', 'visitPots',
+          'lastBadge', 'isBreakShot', 'ballInHand', 'ballInHandBehindHeadString',
+          'balls', 'pocketedOrder', 'aim', 'lastShot', 'lastEvent',
+          'winnerSeat', 'winReason', 'shotCount', 'updatedAt'
         ]) &&
-        ps.matchId is string &&
-        ps.matchId.size() >= 1 &&
-        ps.matchId.size() <= 64 &&
-        ps.stateVersion is int &&
-        ps.stateVersion >= 0 &&
-        ps.stateVersion <= 100000 &&
-        ps.phase is string &&
+        ps.matchId is string && ps.matchId.size() <= 80 &&
+        ps.stateVersion is int && ps.stateVersion >= 0 &&
         ps.phase in ['AIMING', 'BALL_IN_HAND', 'SHOOTING', 'GAME_OVER'] &&
-        ps.guideEnabled is bool &&
-        ps.tableSkin is string &&
         ps.tableSkin in ['classic', 'girly', 'golden'] &&
-        ps.playerSeats is list &&
-        ps.playerSeats.size() == 2 &&
-        ps.playerNames is list &&
-        ps.playerNames.size() == 2 &&
-        ps.playerIsAi is list &&
-        ps.playerIsAi.size() == 2 &&
-        ps.turnSeat is int &&
-        ps.turnSeat >= 0 &&
-        ps.turnSeat <= 3 &&
-        ps.groups is map &&
-        ps.groups.size() <= 4 &&
-        ps.isBreakShot is bool &&
-        ps.ballInHand is bool &&
-        ps.ballInHandBehindHeadString is bool &&
-        ps.balls is list &&
-        ps.balls.size() == 16 &&
-        ps.pocketedOrder is list &&
-        ps.pocketedOrder.size() <= 16 &&
-        (ps.aim == null || (ps.aim is map && ps.aim.size() <= 6)) &&
-        (ps.lastShot == null || (ps.lastShot is map && ps.lastShot.size() <= 9)) &&
-        (ps.lastEvent == null || (ps.lastEvent is map && ps.lastEvent.size() <= 6)) &&
-        (ps.winnerSeat == null || (ps.winnerSeat is int && ps.winnerSeat >= 0 && ps.winnerSeat <= 3)) &&
-        (ps.winReason == null || (ps.winReason is string && ps.winReason in ['eight_pocketed', 'opponent_early_eight', 'opponent_scratch_on_eight'])) &&
-        ps.shotCount is int &&
-        ps.shotCount >= 0 &&
-        ps.shotCount <= 10000 &&
+        ps.playerSeats is list && ps.playerSeats.size() == 2 &&
+        ps.balls is list && ps.balls.size() == 16 &&
+        ps.pocketedOrder is list && ps.pocketedOrder.size() <= 16 &&
+        (ps.lastShot == null || (ps.lastShot is map && ps.lastShot.size() <= 12)) &&
+        (ps.winReason == null || ps.winReason in ['eight_pocketed', 'opponent_early_eight', 'opponent_scratch_on_eight', 'opponent_wrong_pocket_eight']) &&
         ps.updatedAt is int
       );
     }
 
-    // Exact 17-key 2-4 player Moroccan Hez 2 Hez2State validation
+    // Compact, expression-budgeted 17-key Moroccan Hez 2 Hez2State validation
     function isValidHez2State(hz) {
       return hz == null || (
         hz is map &&
         hz.size() == 17 &&
         hz.keys().hasOnly([
-          'matchId',
-          'stateVersion',
-          'players',
-          'deck',
-          'discardPile',
-          'hands',
-          'activeSuit',
-          'pendingDrawCount',
-          'pendingAttackRank',
-          'currentPlayerIndex',
-          'awaitingSuitPlayerId',
-          'finishedOrder',
-          'lastMove',
-          'lastActionToast',
-          'isRoundOver',
-          'rngSeed',
-          'updatedAt'
+          'matchId', 'stateVersion', 'players', 'deck', 'discardPile', 'hands',
+          'activeSuit', 'pendingDrawCount', 'pendingAttackRank', 'currentPlayerIndex',
+          'awaitingSuitPlayerId', 'finishedOrder', 'lastMove', 'lastActionToast',
+          'isRoundOver', 'rngSeed', 'updatedAt'
         ]) &&
-        hz.matchId is string &&
-        hz.matchId.size() >= 1 &&
-        hz.matchId.size() <= 64 &&
-        hz.stateVersion is int &&
-        hz.stateVersion >= 0 &&
-        hz.stateVersion <= 100000 &&
-        hz.players is list &&
-        hz.players.size() >= 2 &&
-        hz.players.size() <= 4 &&
-        hz.deck is list &&
-        hz.deck.size() <= 40 &&
-        hz.discardPile is list &&
-        hz.discardPile.size() >= 1 &&
-        hz.discardPile.size() <= 40 &&
-        hz.hands is map &&
-        hz.hands.size() >= 2 &&
-        hz.hands.size() <= 4 &&
-        hz.activeSuit is string &&
+        hz.matchId is string && hz.matchId.size() <= 80 &&
+        hz.stateVersion is int && hz.stateVersion >= 0 &&
+        hz.players is list && hz.players.size() >= 2 && hz.players.size() <= 4 &&
+        hz.deck is list && hz.deck.size() <= 40 &&
+        hz.discardPile is list && hz.discardPile.size() >= 1 && hz.discardPile.size() <= 40 &&
+        hz.hands is map && hz.hands.size() >= 2 && hz.hands.size() <= 4 &&
         hz.activeSuit in ['dheb', 'kbas', 'sif', 'zrawet'] &&
-        hz.pendingDrawCount is int &&
-        hz.pendingDrawCount >= 0 &&
-        hz.pendingDrawCount <= 16 &&
-        (hz.pendingAttackRank == null || (hz.pendingAttackRank is int && hz.pendingAttackRank in [6, 7])) &&
-        hz.currentPlayerIndex is int &&
-        hz.currentPlayerIndex >= 0 &&
-        hz.currentPlayerIndex < 4 &&
-        (hz.awaitingSuitPlayerId == null || (hz.awaitingSuitPlayerId is string && hz.awaitingSuitPlayerId.size() <= 24)) &&
-        hz.finishedOrder is list &&
-        hz.finishedOrder.size() <= 4 &&
-        (hz.lastMove == null || (hz.lastMove is map && hz.lastMove.size() <= 8)) &&
-        (hz.lastActionToast == null || (hz.lastActionToast is map && hz.lastActionToast.size() <= 10)) &&
+        hz.finishedOrder is list && hz.finishedOrder.size() <= 4 &&
         hz.isRoundOver is bool &&
-        hz.rngSeed is int &&
         hz.updatedAt is int
       );
     }
 
     function isMonotonicGameState(prev, next) {
-      return next == null ||
-        prev == null ||
-        !(prev is map) ||
-        !(next is map) ||
-        !('matchId' in prev) ||
-        !('stateVersion' in prev) ||
+      return next == null || prev == null ||
+        !(prev is map) || !(next is map) ||
+        !('matchId' in prev) || !('stateVersion' in prev) ||
         next.matchId != prev.matchId ||
         next.stateVersion >= prev.stateVersion;
     }
@@ -429,158 +190,77 @@ service cloud.firestore {
     function isValidActiveStake(st) {
       return st == null || (
         st is map &&
-        st.size() >= 7 &&
-        st.size() <= 8 &&
-        st.keys().hasAll([
-          'matchId',
-          'gameKey',
-          'entryBet',
-          'potTotal',
-          'participantIds',
-          'debitedMatchIds',
-          'settledMatchIds'
-        ]) &&
+        st.size() >= 7 && st.size() <= 8 &&
         st.keys().hasOnly([
-          'matchId',
-          'gameKey',
-          'entryBet',
-          'potTotal',
-          'participantIds',
-          'debitedMatchIds',
-          'settledMatchIds',
-          'payouts'
+          'matchId', 'gameKey', 'entryBet', 'potTotal',
+          'participantIds', 'debitedMatchIds', 'settledMatchIds', 'payouts'
         ]) &&
-        st.matchId is string &&
-        st.matchId.size() >= 1 &&
-        st.matchId.size() <= 80 &&
-        st.gameKey is string &&
+        st.matchId is string && st.matchId.size() <= 80 &&
         st.gameKey in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
-        st.entryBet is int &&
         st.entryBet in [0, 50, 100, 250, 500] &&
-        st.potTotal is int &&
-        st.potTotal >= 0 &&
-        st.potTotal <= 2000 &&
-        st.participantIds is list &&
-        st.participantIds.size() >= 1 &&
-        st.participantIds.size() <= 4 &&
-        st.debitedMatchIds is list &&
-        st.debitedMatchIds.size() <= 32 &&
-        st.settledMatchIds is list &&
-        st.settledMatchIds.size() <= 32 &&
+        st.potTotal is int && st.potTotal >= 0 && st.potTotal <= 2000 &&
+        st.participantIds is list && st.participantIds.size() >= 1 && st.participantIds.size() <= 4 &&
+        st.debitedMatchIds is list && st.debitedMatchIds.size() <= 32 &&
+        st.settledMatchIds is list && st.settledMatchIds.size() <= 32 &&
         (!('payouts' in st) || (st.payouts is map && st.payouts.size() <= 4))
       );
     }
 
     function isValidPlayersMap(p) {
       return p is map &&
-        p.size() >= 1 &&
-        p.size() <= 4 &&
+        p.size() >= 1 && p.size() <= 4 &&
         p.keys().hasOnly(['0', '1', '2', '3']);
     }
 
-    function isValidRoomCore(data) {
+    function isValidPresenceMap(pr) {
+      return pr == null || (pr is map && pr.size() <= 8);
+    }
+
+    function hasValidRoomKeys(data) {
       return data is map &&
-        data.keys().hasAll([
-          'hostName',
-          'guestName',
-          'status',
-          'activeGame',
-          'scores',
-          'diceCount',
-          'webrtcGen',
-          'hostHasAudio',
-          'guestHasAudio',
-          'hostMicMuted',
-          'guestMicMuted',
-          'createdAt',
-          'updatedAt'
-        ]) &&
         data.keys().hasOnly([
-          'hostName',
-          'guestName',
-          'players',
-          'status',
-          'activeGame',
-          'scores',
-          'diceCount',
-          'gameMode',
-          'gameState',
-          'monopolyState',
-          'mirageState',
-          'poolState',
-          'hez2State',
-          'selectedStake',
-          'activeStake',
-          'voice',
-          'voicePairs',
-          'latestReaction',
-          'offer',
-          'answer',
-          'webrtcGen',
-          'hostHasAudio',
-          'guestHasAudio',
-          'hostMicMuted',
-          'guestMicMuted',
-          'createdAt',
-          'updatedAt'
-        ]) &&
-        data.hostName is string &&
-        data.hostName.size() >= 1 &&
-        data.hostName.size() <= 32 &&
-        data.guestName is string &&
-        data.guestName.size() <= 32 &&
+          'hostName', 'guestName', 'players', 'presence', 'status', 'activeGame',
+          'matchId', 'startedAt', 'matchEnded', 'scores', 'diceCount', 'gameMode',
+          'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State',
+          'selectedStake', 'activeStake', 'voice', 'voicePairs', 'latestReaction',
+          'offer', 'answer', 'webrtcGen', 'hostHasAudio', 'guestHasAudio',
+          'hostMicMuted', 'guestMicMuted', 'createdAt', 'updatedAt'
+        ]);
+    }
+
+    function isValidRoomCore(data) {
+      return hasValidRoomKeys(data) &&
+        data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 32 &&
+        data.guestName is string && data.guestName.size() <= 32 &&
         (!('players' in data) || isValidPlayersMap(data.players)) &&
-        data.status is string &&
+        (!('presence' in data) || isValidPresenceMap(data.presence)) &&
         data.status in ['waiting', 'connected', 'playing', 'closed'] &&
         isValidActiveGame(data.activeGame) &&
-        data.scores is map &&
-        data.scores.size() <= 16 &&
-        data.diceCount is int &&
+        (!('matchId' in data) || data.matchId == null || (data.matchId is string && data.matchId.size() <= 80)) &&
+        (!('startedAt' in data) || data.startedAt == null || data.startedAt is int) &&
+        (!('matchEnded' in data) || data.matchEnded is bool) &&
+        data.scores is map && data.scores.size() <= 16 &&
         data.diceCount in [1, 2] &&
         (!('gameMode' in data) || isValidGameMode(data.gameMode)) &&
         (!('selectedStake' in data) || isValidSelectedStake(data.selectedStake)) &&
-        data.webrtcGen is int &&
-        data.webrtcGen >= 0 &&
-        data.webrtcGen <= 1000 &&
-        data.hostHasAudio is bool &&
-        data.guestHasAudio is bool &&
-        data.hostMicMuted is bool &&
-        data.guestMicMuted is bool &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        data.webrtcGen is int && data.webrtcGen >= 0 && data.webrtcGen <= 1000 &&
+        data.hostHasAudio is bool && data.guestHasAudio is bool &&
+        data.hostMicMuted is bool && data.guestMicMuted is bool &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
     }
 
     function isValidVoiceField(v) {
       return v == null || (
         v is map &&
-        v.keys().hasAll([
-          'sessionId',
-          'offer',
-          'answer',
-          'hostCandidates',
-          'guestCandidates'
-        ]) &&
         v.keys().hasOnly([
-          'sessionId',
-          'restartNonce',
-          'offer',
-          'answer',
-          'hostCandidates',
-          'guestCandidates'
+          'sessionId', 'restartNonce', 'offer', 'answer',
+          'hostCandidates', 'guestCandidates'
         ]) &&
-        v.sessionId is string &&
-        v.sessionId.size() >= 1 &&
-        v.sessionId.size() <= 64 &&
-        v.sessionId.matches('^[a-zA-Z0-9_\\-]+$') &&
-        (!('restartNonce' in v) || (v.restartNonce is int && v.restartNonce >= 0 && v.restartNonce <= 1000)) &&
+        v.sessionId is string && v.sessionId.size() >= 1 && v.sessionId.size() <= 64 &&
         isValidSdp(v.offer, 'offer') &&
         isValidSdp(v.answer, 'answer') &&
-        v.hostCandidates is list &&
-        v.hostCandidates.size() <= 80 &&
-        (v.hostCandidates.size() == 0 || (v.hostCandidates[0] is string && v.hostCandidates[0].size() <= 2048)) &&
-        v.guestCandidates is list &&
-        v.guestCandidates.size() <= 80 &&
-        (v.guestCandidates.size() == 0 || (v.guestCandidates[0] is string && v.guestCandidates[0].size() <= 2048))
+        v.hostCandidates is list && v.hostCandidates.size() <= 80 &&
+        v.guestCandidates is list && v.guestCandidates.size() <= 80
       );
     }
 
@@ -588,35 +268,52 @@ service cloud.firestore {
       return vp == null || (
         vp is map &&
         vp.size() <= 6 &&
-        vp.keys().hasOnly(['0_1', '0_2', '0_3', '1_2', '1_3', '2_3']) &&
-        (!('0_1' in vp) || isValidVoiceField(vp['0_1'])) &&
-        (!('0_2' in vp) || isValidVoiceField(vp['0_2'])) &&
-        (!('0_3' in vp) || isValidVoiceField(vp['0_3'])) &&
-        (!('1_2' in vp) || isValidVoiceField(vp['1_2'])) &&
-        (!('1_3' in vp) || isValidVoiceField(vp['1_3'])) &&
-        (!('2_3' in vp) || isValidVoiceField(vp['2_3']))
+        vp.keys().hasOnly(['0_1', '0_2', '0_3', '1_2', '1_3', '2_3'])
       );
+    }
+
+    function isValidVoiceSignalDesc(desc) {
+      return desc == null || (
+        desc is map &&
+        desc.keys().hasOnly(['type', 'sdp', 'ts', 'from', 'iceRestart']) &&
+        desc.type in ['offer', 'answer'] &&
+        desc.sdp is string && desc.sdp.size() >= 1 && desc.sdp.size() <= 20000 &&
+        desc.ts is int && desc.ts > 0 &&
+        desc.from is string && desc.from.size() >= 1 && desc.from.size() <= 64 &&
+        (!('iceRestart' in desc) || desc.iceRestart is bool)
+      );
+    }
+
+    function isValidVoiceSignalCandList(cands) {
+      return cands is list &&
+        cands.size() <= 100 &&
+        (cands.size() == 0 || (cands[0] is string && cands[0].size() <= 2048));
+    }
+
+    function isValidVoiceSignalPairDoc(data) {
+      return data is map &&
+        data.keys().hasOnly([
+          'pairKey', 'sessionTs', 'descA', 'descB', 'candsA', 'candsB', 'updatedAt'
+        ]) &&
+        data.pairKey is string && data.pairKey.size() >= 1 && data.pairKey.size() <= 128 &&
+        (!('sessionTs' in data) || (data.sessionTs is int && data.sessionTs >= 0)) &&
+        (!('descA' in data) || isValidVoiceSignalDesc(data.descA)) &&
+        (!('descB' in data) || isValidVoiceSignalDesc(data.descB)) &&
+        (!('candsA' in data) || isValidVoiceSignalCandList(data.candsA)) &&
+        (!('candsB' in data) || isValidVoiceSignalCandList(data.candsB)) &&
+        data.updatedAt is timestamp;
     }
 
     function isValidLatestReaction(r) {
       return r == null || (
         r is map &&
-        r.keys().hasAll(['id', 'kind', 'item', 'fromPlayerId', 'timestamp']) &&
         r.keys().hasOnly(['id', 'kind', 'item', 'fromPlayerId', 'targetPlayerId', 'timestamp']) &&
-        r.id is string &&
-        r.id.size() >= 1 &&
-        r.id.size() <= 64 &&
-        r.kind is string &&
+        r.id is string && r.id.size() >= 1 && r.id.size() <= 64 &&
         r.kind in ['throw', 'trail', 'sfx'] &&
-        r.item is string &&
-        r.item.size() >= 1 &&
-        r.item.size() <= 24 &&
-        r.fromPlayerId is string &&
-        r.fromPlayerId.size() >= 1 &&
-        r.fromPlayerId.size() <= 24 &&
-        (!('targetPlayerId' in r) || (r.targetPlayerId is string && r.targetPlayerId.size() >= 1 && r.targetPlayerId.size() <= 24)) &&
-        r.timestamp is int &&
-        r.timestamp > 0
+        r.item is string && r.item.size() >= 1 && r.item.size() <= 24 &&
+        r.fromPlayerId is string && r.fromPlayerId.size() >= 1 && r.fromPlayerId.size() <= 24 &&
+        (!('targetPlayerId' in r) || (r.targetPlayerId is string && r.targetPlayerId.size() <= 24)) &&
+        r.timestamp is int && r.timestamp > 0
       );
     }
 
@@ -635,14 +332,20 @@ service cloud.firestore {
         (!('answer' in data) || isValidSdp(data.answer, 'answer'));
     }
 
-    // Evaluates all allowed room state transitions with a single Map.diff() call and targeted nested validation
-    function isValidRoomUpdate(prev, next) {
-      let changed = next.diff(prev).affectedKeys();
-      return isValidRoomCore(next) &&
-        prev.status != 'closed' &&
-        next.createdAt == prev.createdAt &&
-        next.hostName == prev.hostName &&
-        next.updatedAt == request.time &&
+    // Expression-budgeted partial-update validator: only validates changed fields while enforcing strict invariants
+    function isValidChangedRoomFields(next, changed) {
+      return (!changed.hasAny(['status']) || next.status in ['waiting', 'connected', 'playing', 'closed']) &&
+        (!changed.hasAny(['activeGame']) || isValidActiveGame(next.activeGame)) &&
+        (!changed.hasAny(['guestName']) || (next.guestName is string && next.guestName.size() <= 32)) &&
+        (!changed.hasAny(['players']) || isValidPlayersMap(next.players)) &&
+        (!changed.hasAny(['presence']) || isValidPresenceMap(next.presence)) &&
+        (!changed.hasAny(['matchId']) || next.matchId == null || (next.matchId is string && next.matchId.size() <= 80)) &&
+        (!changed.hasAny(['startedAt']) || next.startedAt == null || next.startedAt is int) &&
+        (!changed.hasAny(['matchEnded']) || next.matchEnded is bool) &&
+        (!changed.hasAny(['scores']) || (next.scores is map && next.scores.size() <= 16)) &&
+        (!changed.hasAny(['diceCount']) || next.diceCount in [1, 2]) &&
+        (!changed.hasAny(['gameMode']) || isValidGameMode(next.gameMode)) &&
+        (!changed.hasAny(['selectedStake']) || isValidSelectedStake(next.selectedStake)) &&
         (!changed.hasAny(['gameState', 'diceCount']) || !('gameState' in next) || isValidGameState(next.gameState, next.diceCount)) &&
         (!changed.hasAny(['monopolyState']) || !('monopolyState' in next) || isValidMonopolyState(next.monopolyState)) &&
         (!changed.hasAny(['mirageState']) || !('mirageState' in next) || isValidMirageState(next.mirageState)) &&
@@ -653,186 +356,76 @@ service cloud.firestore {
         (!changed.hasAny(['voicePairs']) || !('voicePairs' in next) || isValidVoicePairs(next.voicePairs)) &&
         (!changed.hasAny(['latestReaction']) || !('latestReaction' in next) || isValidLatestReaction(next.latestReaction)) &&
         (!changed.hasAny(['offer']) || !('offer' in next) || isValidSdp(next.offer, 'offer')) &&
-        (!changed.hasAny(['answer']) || !('answer' in next) || isValidSdp(next.answer, 'answer')) && (
-          // Action 2C: Host commits authoritative Parcheesi gameState & scores while playing (diceCount & gameMode STRICTLY LOCKED)
+        (!changed.hasAny(['answer']) || !('answer' in next) || isValidSdp(next.answer, 'answer'));
+    }
+
+    // Evaluates all allowed room state transitions well under Firestore's 1,000-expression limit
+    function isValidRoomUpdate(prev, next) {
+      let changed = next.diff(prev).affectedKeys();
+      return hasValidRoomKeys(next) &&
+        prev.status != 'closed' &&
+        next.createdAt == prev.createdAt &&
+        next.hostName == prev.hostName &&
+        next.updatedAt == request.time &&
+        isValidChangedRoomFields(next, changed) && (
+          // Action 5P: Isolated per-player presence heartbeat
           (
-            prev.activeGame == 'parcheesi' &&
-            next.activeGame == 'parcheesi' &&
-            next.status == 'playing' &&
+            next.status == prev.status &&
             next.guestName == prev.guestName &&
-            next.diceCount == prev.diceCount &&
-            (!('gameMode' in prev) || !('gameMode' in next) || next.gameMode == prev.gameMode) &&
-            (!('gameState' in prev) || !('gameState' in next) || isMonotonicGameState(prev.gameState, next.gameState)) &&
-            changed.hasOnly([
-              'gameState',
-              'scores',
-              'updatedAt'
-            ])
+            next.activeGame == prev.activeGame &&
+            changed.hasOnly(['presence', 'updatedAt'])
           ) ||
-          // Action 2C-M: Host commits authoritative Monopoly monopolyState & scores while playing
-          (
-            prev.activeGame == 'monopoly' &&
-            next.activeGame == 'monopoly' &&
-            next.status == 'playing' &&
-            next.guestName == prev.guestName &&
-            (!('monopolyState' in prev) || !('monopolyState' in next) || isMonotonicGameState(prev.monopolyState, next.monopolyState)) &&
-            changed.hasOnly([
-              'monopolyState',
-              'scores',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2C-MR: Host commits authoritative MIRAGE mirageState & scores while playing
-          (
-            prev.activeGame == 'mirage' &&
-            next.activeGame == 'mirage' &&
-            next.status == 'playing' &&
-            next.guestName == prev.guestName &&
-            (!('mirageState' in prev) || !('mirageState' in next) || isMonotonicGameState(prev.mirageState, next.mirageState)) &&
-            changed.hasOnly([
-              'mirageState',
-              'scores',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2C-P: Active 8-Ball Pool state sync (throttled aim, single shot trigger, and resting state)
-          (
-            prev.activeGame == 'pool' &&
-            next.activeGame == 'pool' &&
-            next.status == 'playing' &&
-            next.guestName == prev.guestName &&
-            (!('poolState' in prev) || !('poolState' in next) || isMonotonicGameState(prev.poolState, next.poolState)) &&
-            changed.hasOnly([
-              'poolState',
-              'scores',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2C-H: Host commits authoritative Hez 2 hez2State & scores while playing
-          (
-            prev.activeGame == 'hez2' &&
-            next.activeGame == 'hez2' &&
-            next.status == 'playing' &&
-            next.guestName == prev.guestName &&
-            (!('hez2State' in prev) || !('hez2State' in next) || isMonotonicGameState(prev.hez2State, next.hez2State)) &&
-            changed.hasOnly([
-              'hez2State',
-              'scores',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2S: Host updates activeStake (rematch buy-in or match pot payout settlement) during an active game
+          // Action 2C: Active game state / scores / activeStake sync (diceCount & gameMode locked, stateVersion monotonic)
           (
             prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
             next.activeGame == prev.activeGame &&
             next.status == 'playing' &&
             next.guestName == prev.guestName &&
+            next.diceCount == prev.diceCount &&
+            (!('gameMode' in prev) || !('gameMode' in next) || next.gameMode == prev.gameMode) &&
             changed.hasOnly([
-              'activeStake',
-              'updatedAt'
-            ])
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State',
+              'matchId', 'startedAt', 'matchEnded', 'scores', 'activeStake', 'updatedAt'
+            ]) &&
+            (!changed.hasAny(['gameState']) || !('gameState' in prev) || isMonotonicGameState(prev.gameState, next.gameState)) &&
+            (!changed.hasAny(['monopolyState']) || !('monopolyState' in prev) || isMonotonicGameState(prev.monopolyState, next.monopolyState)) &&
+            (!changed.hasAny(['mirageState']) || !('mirageState' in prev) || isMonotonicGameState(prev.mirageState, next.mirageState)) &&
+            (!changed.hasAny(['poolState']) || !('poolState' in prev) || isMonotonicGameState(prev.poolState, next.poolState)) &&
+            (!changed.hasAny(['hez2State']) || !('hez2State' in prev) || isMonotonicGameState(prev.hez2State, next.hez2State))
           ) ||
-          // Action 1: Guest joins the room (seats 1..3) into Room Menu (or rejoins active game) without mutating activeGame or settings
+          // Action 2B: Host atomically launches any of the 5 games from Room Menu
+          (
+            prev.activeGame == null &&
+            next.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
+            next.status == 'playing' &&
+            next.guestName == prev.guestName &&
+            changed.hasOnly([
+              'activeGame', 'status', 'matchId', 'startedAt', 'matchEnded',
+              'diceCount', 'gameMode',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State',
+              'activeStake', 'updatedAt'
+            ]) &&
+            (next.activeGame == 'parcheesi' || !changed.hasAny(['diceCount', 'gameMode']))
+          ) ||
+          // Action 1: Guest joins or rejoins room (seats 1..3) without mutating activeGame
           (
             next.status == (prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] ? 'playing' : 'connected') &&
             next.activeGame == prev.activeGame &&
             (next.guestName.size() >= 1 || ('players' in next && next.players.size() >= 2)) &&
             changed.hasOnly([
-              'players',
-              'guestName',
-              'status',
-              'guestHasAudio',
-              'guestMicMuted',
-              'updatedAt'
+              'players', 'presence', 'guestName', 'status',
+              'guestHasAudio', 'guestMicMuted', 'updatedAt'
             ])
           ) ||
-          // Action 2A: Host updates diceCount / gameMode / selectedStake / scores ONLY while in Room Menu (activeGame == null)
+          // Action 2A: Host updates Room Menu settings (diceCount / gameMode / selectedStake / scores)
           (
             prev.activeGame == null &&
             next.activeGame == null &&
             next.status == prev.status &&
             next.guestName == prev.guestName &&
-            changed.hasOnly([
-              'diceCount',
-              'gameMode',
-              'selectedStake',
-              'scores',
-              'updatedAt'
-            ])
+            changed.hasOnly(['diceCount', 'gameMode', 'selectedStake', 'scores', 'updatedAt'])
           ) ||
-          // Action 2B: Host launches Parcheesi from Room Menu (freezes diceCount & gameMode with initial gameState & activeStake)
-          (
-            prev.activeGame == null &&
-            next.activeGame == 'parcheesi' &&
-            next.status == 'playing' &&
-            next.guestName == prev.guestName &&
-            changed.hasOnly([
-              'activeGame',
-              'status',
-              'diceCount',
-              'gameMode',
-              'gameState',
-              'activeStake',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2B-M: Host launches Monopoly from Room Menu with initial monopolyState & activeStake
-          (
-            prev.activeGame == null &&
-            next.activeGame == 'monopoly' &&
-            next.status == 'playing' &&
-            next.guestName == prev.guestName &&
-            changed.hasOnly([
-              'activeGame',
-              'status',
-              'monopolyState',
-              'activeStake',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2B-MR: Host launches MIRAGE from Room Menu with initial mirageState & activeStake
-          (
-            prev.activeGame == null &&
-            next.activeGame == 'mirage' &&
-            next.status == 'playing' &&
-            next.guestName == prev.guestName &&
-            changed.hasOnly([
-              'activeGame',
-              'status',
-              'mirageState',
-              'activeStake',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2B-P: Host launches 8-Ball Pool from Room Menu with initial poolState & activeStake
-          (
-            prev.activeGame == null &&
-            next.activeGame == 'pool' &&
-            next.status == 'playing' &&
-            next.guestName == prev.guestName &&
-            changed.hasOnly([
-              'activeGame',
-              'status',
-              'poolState',
-              'activeStake',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2B-H: Host launches Hez 2 from Room Menu with initial hez2State & activeStake
-          (
-            prev.activeGame == null &&
-            next.activeGame == 'hez2' &&
-            next.status == 'playing' &&
-            next.guestName == prev.guestName &&
-            changed.hasOnly([
-              'activeGame',
-              'status',
-              'hez2State',
-              'activeStake',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 2D: Host returns players from Parcheesi, Monopoly, MIRAGE, 8-Ball Pool, or Hez 2 back to Room Menu
+          // Action 2D: Host returns players from active game back to Room Menu
           (
             prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2'] &&
             next.activeGame == null &&
@@ -845,81 +438,31 @@ service cloud.firestore {
             (!('hez2State' in next) || next.hez2State == null) &&
             (!('activeStake' in next) || next.activeStake == null) &&
             changed.hasOnly([
-              'activeGame',
-              'status',
-              'gameState',
-              'monopolyState',
-              'mirageState',
-              'poolState',
-              'hez2State',
-              'activeStake',
-              'updatedAt'
+              'activeGame', 'status', 'matchId', 'startedAt', 'matchEnded',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State',
+              'activeStake', 'updatedAt'
             ])
           ) ||
-          // Action 3: Host publishes or renegotiates audio-only WebRTC offer
+          // Action 5: Update mic / audio / player slot metadata / reactions
           (
-            next.status in ['connected', 'playing'] &&
+            next.status == prev.status &&
             next.guestName == prev.guestName &&
             next.activeGame == prev.activeGame &&
-            next.webrtcGen >= prev.webrtcGen &&
             changed.hasOnly([
-              'offer',
-              'answer',
-              'webrtcGen',
-              'hostHasAudio',
-              'hostMicMuted',
+              'players', 'presence', 'latestReaction',
+              'hostHasAudio', 'guestHasAudio', 'hostMicMuted', 'guestMicMuted',
               'updatedAt'
             ])
           ) ||
-          // Action 4: Guest publishes audio-only WebRTC answer
-          (
-            next.status in ['connected', 'playing'] &&
-            next.guestName == prev.guestName &&
-            next.activeGame == prev.activeGame &&
-            next.webrtcGen == prev.webrtcGen &&
-            changed.hasOnly([
-              'answer',
-              'guestHasAudio',
-              'guestMicMuted',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 3V: Isolated WebRTC audio signaling stored directly on rooms/{code}.voice or voicePairs
+          // Action 3/4/3V: Legacy WebRTC signaling fallback
           (
             next.status in ['waiting', 'connected', 'playing'] &&
             next.guestName == prev.guestName &&
             next.activeGame == prev.activeGame &&
+            next.webrtcGen >= prev.webrtcGen &&
             changed.hasOnly([
-              'voice',
-              'voicePairs',
-              'hostHasAudio',
-              'guestHasAudio',
-              'hostMicMuted',
-              'guestMicMuted',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 5: Update microphone / audio availability / player slot diceSkin indicators
-          (
-            next.status == prev.status &&
-            next.guestName == prev.guestName &&
-            next.activeGame == prev.activeGame &&
-            changed.hasOnly([
-              'players',
-              'hostHasAudio',
-              'guestHasAudio',
-              'hostMicMuted',
-              'guestMicMuted',
-              'updatedAt'
-            ])
-          ) ||
-          // Action 5R: Publish lightweight ephemeral on-board reaction (throwable / trail / soundboard SFX)
-          (
-            next.status == prev.status &&
-            next.guestName == prev.guestName &&
-            next.activeGame == prev.activeGame &&
-            changed.hasOnly([
-              'latestReaction',
+              'offer', 'answer', 'webrtcGen', 'voice', 'voicePairs',
+              'hostHasAudio', 'guestHasAudio', 'hostMicMuted', 'guestMicMuted',
               'updatedAt'
             ])
           ) ||
@@ -934,15 +477,9 @@ service cloud.firestore {
             (!('hez2State' in next) || next.hez2State == null) &&
             (!('activeStake' in next) || next.activeStake == null) &&
             changed.hasOnly([
-              'status',
-              'activeGame',
-              'gameState',
-              'monopolyState',
-              'mirageState',
-              'poolState',
-              'hez2State',
-              'activeStake',
-              'updatedAt'
+              'status', 'activeGame', 'matchId', 'startedAt', 'matchEnded',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State',
+              'activeStake', 'updatedAt'
             ])
           )
         );
@@ -950,45 +487,29 @@ service cloud.firestore {
 
     function isValidChatMessage(data) {
       return data is map &&
-        data.keys().hasAll(['sender', 'senderName', 'text', 'kind', 'createdAt']) &&
         data.keys().hasOnly(['sender', 'senderSeat', 'senderName', 'text', 'kind', 'createdAt']) &&
-        data.sender is string &&
         data.sender in ['host', 'guest'] &&
         (!('senderSeat' in data) || (data.senderSeat is int && data.senderSeat >= 0 && data.senderSeat <= 3)) &&
-        data.senderName is string &&
-        data.senderName.size() >= 1 &&
-        data.senderName.size() <= 32 &&
-        data.text is string &&
-        data.text.size() >= 1 &&
-        data.text.size() <= 280 &&
-        data.kind is string &&
+        data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 32 &&
+        data.text is string && data.text.size() >= 1 && data.text.size() <= 280 &&
         data.kind in ['text', 'reaction'] &&
         data.createdAt is timestamp;
     }
 
     function isValidMessage(data) {
       return data is map &&
-        data.keys().hasAll(['sender', 'payload', 'createdAt']) &&
         data.keys().hasOnly(['sender', 'senderSeat', 'payload', 'createdAt']) &&
-        data.sender is string &&
         data.sender in ['host', 'guest'] &&
         (!('senderSeat' in data) || (data.senderSeat is int && data.senderSeat >= 0 && data.senderSeat <= 3)) &&
-        data.payload is map &&
-        data.payload.size() >= 1 &&
-        data.payload.size() <= 32 &&
-        'type' in data.payload &&
-        data.payload.type is string &&
-        data.payload.type.size() >= 1 &&
-        data.payload.type.size() <= 40 &&
+        data.payload is map && data.payload.size() >= 1 && data.payload.size() <= 32 &&
+        data.payload.type is string && data.payload.type.size() >= 1 && data.payload.type.size() <= 40 &&
         data.createdAt is timestamp;
     }
 
     function isValidCandidatePayload(cand) {
       return cand is map &&
-        cand.keys().hasAll(['candidate']) &&
         cand.keys().hasOnly(['candidate', 'sdpMid', 'sdpMLineIndex', 'usernameFragment']) &&
-        cand.candidate is string &&
-        cand.candidate.size() <= 2048 &&
+        cand.candidate is string && cand.candidate.size() <= 2048 &&
         (!('sdpMid' in cand) || cand.sdpMid == null || (cand.sdpMid is string && cand.sdpMid.size() <= 64)) &&
         (!('sdpMLineIndex' in cand) || cand.sdpMLineIndex == null || (cand.sdpMLineIndex is int && cand.sdpMLineIndex >= 0 && cand.sdpMLineIndex <= 32)) &&
         (!('usernameFragment' in cand) || cand.usernameFragment == null || (cand.usernameFragment is string && cand.usernameFragment.size() <= 128));
@@ -996,35 +517,26 @@ service cloud.firestore {
 
     function isValidCandidate(data) {
       return data is map &&
-        data.keys().hasAll(['sender', 'webrtcGen', 'candidate', 'createdAt']) &&
         data.keys().hasOnly(['sender', 'webrtcGen', 'candidate', 'createdAt']) &&
-        data.sender is string &&
         data.sender in ['host', 'guest'] &&
-        data.webrtcGen is int &&
-        data.webrtcGen >= 0 &&
-        data.webrtcGen <= 1000 &&
+        data.webrtcGen is int && data.webrtcGen >= 0 && data.webrtcGen <= 1000 &&
         isValidCandidatePayload(data.candidate) &&
         data.createdAt is timestamp;
     }
 
     function isValidVoiceSession(data) {
       return data is map &&
-        data.keys().hasAll(['offer', 'answer', 'hostHasAudio', 'guestHasAudio', 'createdAt', 'updatedAt']) &&
         data.keys().hasOnly(['offer', 'answer', 'hostHasAudio', 'guestHasAudio', 'createdAt', 'updatedAt']) &&
         data.offer != null &&
         isValidSdp(data.offer, 'offer') &&
         isValidSdp(data.answer, 'answer') &&
-        data.hostHasAudio is bool &&
-        data.guestHasAudio is bool &&
-        data.createdAt is timestamp &&
-        data.updatedAt is timestamp;
+        data.hostHasAudio is bool && data.guestHasAudio is bool &&
+        data.createdAt is timestamp && data.updatedAt is timestamp;
     }
 
     function isValidVoiceCandidate(data) {
       return data is map &&
-        data.keys().hasAll(['sender', 'candidate', 'createdAt']) &&
         data.keys().hasOnly(['sender', 'candidate', 'createdAt']) &&
-        data.sender is string &&
         data.sender in ['host', 'guest'] &&
         isValidCandidatePayload(data.candidate) &&
         data.createdAt is timestamp;
@@ -1061,11 +573,33 @@ service cloud.firestore {
         (!('offer' in incoming()) || incoming().offer == null) &&
         (!('answer' in incoming()) || incoming().answer == null);
 
-      // Action-based partial updates with single-diff evaluation, targeted nested validation, mid-game lock & terminal state locking
+      // Action-based partial updates with single-diff evaluation, expression-budgeted validation & terminal state locking
       allow update: if isValidRoomCode(code) &&
         isValidRoomUpdate(existing(), incoming());
 
       allow delete: if false;
+
+      // Subcollection: /rooms/{code}/voiceSignals/{pairKey} (Isolated per-pair Perfect Negotiation WebRTC signaling)
+      match /voiceSignals/{pairKey} {
+        allow get: if isValidRoomCode(code) && isValidId(pairKey);
+        allow list: if isValidRoomCode(code);
+
+        allow create: if isValidRoomCode(code) &&
+          isValidId(pairKey) &&
+          isValidVoiceSignalPairDoc(incoming()) &&
+          incoming().pairKey == pairKey &&
+          incoming().updatedAt == request.time &&
+          roomExistsAndActive(code);
+
+        allow update: if isValidRoomCode(code) &&
+          isValidId(pairKey) &&
+          isValidVoiceSignalPairDoc(incoming()) &&
+          incoming().pairKey == pairKey &&
+          incoming().updatedAt == request.time &&
+          roomExistsAndActive(code);
+
+        allow delete: if false;
+      }
 
       // Subcollection: /rooms/{code}/chat/{chatId}
       match /chat/{chatId} {
@@ -1114,7 +648,6 @@ service cloud.firestore {
         allow get: if isValidRoomCode(code) && isValidId(sessionId);
         allow list: if isValidRoomCode(code);
 
-        // Host creates a fresh voice session with a non-null SDP offer and null answer
         allow create: if isValidRoomCode(code) &&
           isValidId(sessionId) &&
           isValidVoiceSession(incoming()) &&
@@ -1123,7 +656,6 @@ service cloud.firestore {
           incoming().updatedAt == request.time &&
           roomExistsAndActive(code);
 
-        // Guest writes its SDP answer ONCE onto the active session (offer, hostHasAudio & createdAt strictly immutable)
         allow update: if isValidRoomCode(code) &&
           isValidId(sessionId) &&
           isValidVoiceSession(incoming()) &&
@@ -1138,7 +670,6 @@ service cloud.firestore {
 
         allow delete: if false;
 
-        // Subcollection: /rooms/{code}/voice/{sessionId}/candidates/{candidateId}
         match /candidates/{candidateId} {
           allow get: if isValidRoomCode(code) && isValidId(sessionId) && isValidId(candidateId);
           allow list: if isValidRoomCode(code) && isValidId(sessionId);

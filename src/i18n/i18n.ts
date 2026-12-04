@@ -137,6 +137,12 @@ export interface TranslationDictionary {
   audioStatusMicOff: string;
   audioRefreshBtn: string;
   audioDefaultMic: string;
+  syncingMatch: string;
+  micStatusActive: string;
+  micStatusMuted: string;
+  micStatusDenied: string;
+  voicePeersConnected: string;
+  reconnectVoiceBtn: string;
   soloWelcomeChat: string;
   // Live Chat & Reactions
   chatTitle: string;
@@ -638,6 +644,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     audioStatusMicOff: 'Micro coupé',
     audioRefreshBtn: "Actualiser l'audio",
     audioDefaultMic: 'Micro par défaut',
+    syncingMatch: 'Synchronisation de la partie…',
+    micStatusActive: 'Micro : Actif',
+    micStatusMuted: 'Micro : Coupé',
+    micStatusDenied: 'Micro : Refusé',
+    voicePeersConnected: 'Vocal : {connected}/{total} connecté(s)',
+    reconnectVoiceBtn: 'Reconnecter le vocal',
     soloWelcomeChat: 'Prêt pour une partie de Parcheesi, Monopoly ou MIRAGE ?',
     chatTitle: 'Chat en direct',
     chatEmpty: 'Dis bonjour ou envoie une réaction !',
@@ -1126,6 +1138,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     audioStatusMicOff: 'Mic Off',
     audioRefreshBtn: 'Refresh Audio',
     audioDefaultMic: 'System Default',
+    syncingMatch: 'Syncing match…',
+    micStatusActive: 'Mic: Active',
+    micStatusMuted: 'Mic: Muted',
+    micStatusDenied: 'Mic: Denied',
+    voicePeersConnected: 'Voice: {connected}/{total} peers connected',
+    reconnectVoiceBtn: 'Reconnect Voice',
     soloWelcomeChat: 'Ready for a match of Parcheesi, Monopoly, or MIRAGE?',
     chatTitle: 'Live Chat',
     chatEmpty: 'Say hello or send a quick reaction!',
@@ -1614,6 +1632,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     audioStatusMicOff: 'الميكروفون مغلق',
     audioRefreshBtn: 'تحديث الصوت',
     audioDefaultMic: 'الافتراضي للنظام',
+    syncingMatch: 'جارٍ مزامنة المباراة…',
+    micStatusActive: 'الميكروفون: نشط',
+    micStatusMuted: 'الميكروفون: مكتوم',
+    micStatusDenied: 'الميكروفون: مرفوض',
+    voicePeersConnected: 'الصوت: {connected}/{total} متصل',
+    reconnectVoiceBtn: 'إعادة توصيل الصوت',
     soloWelcomeChat: 'هل أنت مستعد لمباراة بارشيسي أو مونوبولي أو ميراج؟',
     chatTitle: 'الدردشة المباشرة',
     chatEmpty: 'قل مرحباً أو أرسل تفاعلاً سريعاً!',

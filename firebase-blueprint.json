@@ -31,6 +31,22 @@
           "enum": [null, "parcheesi", "monopoly", "mirage", "pool", "hez2"],
           "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', 'mirage', 'pool', or 'hez2' only when Host launches that game."
         },
+        "matchId": {
+          "type": ["string", "null"],
+          "description": "Unique identifier for the currently active match, written atomically with status='playing' and initial game state."
+        },
+        "startedAt": {
+          "type": ["number", "null"],
+          "description": "Epoch millisecond timestamp when the current match started."
+        },
+        "matchEnded": {
+          "type": "boolean",
+          "description": "False while a match is active; prevents stale previous-match end signals from affecting a newly launched match."
+        },
+        "presence": {
+          "type": "object",
+          "description": "Isolated per-player heartbeat timestamp map keyed by stable playerId so heartbeats never collide with players or gameState."
+        },
         "scores": {
           "type": "object",
           "description": "Map of victory counters for the current room session."
@@ -59,7 +75,7 @@
         },
         "poolState": {
           "type": ["object", "null"],
-          "description": "Authoritative 8-Ball Pool match snapshot (resting ball positions, turn, groups, throttled aim, and single shot event) with monotonic stateVersion."
+          "description": "Authoritative 8-Ball Pool match snapshot (resting ball positions, turn, groups, shot clock, call pocket, queue, stats, throttled aim, and single shot event) with monotonic stateVersion."
         },
         "hez2State": {
           "type": ["object", "null"],
@@ -80,7 +96,7 @@
         },
         "voicePairs": {
           "type": ["object", "null"],
-          "description": "Pairwise audio-only WebRTC mesh signaling map keyed by sorted seat pairs ('0_1', '0_2', '0_3', '1_2', '1_3', '2_3')."
+          "description": "Legacy pairwise audio-only WebRTC mesh signaling map keyed by sorted seat pairs ('0_1', '0_2', '0_3', '1_2', '1_3', '2_3')."
         },
         "latestReaction": {
           "type": ["object", "null"],
@@ -287,20 +303,61 @@
         }
       },
       "required": ["sender", "candidate", "createdAt"]
+    },
+    "VoiceSignalPair": {
+      "title": "Per-Pair Perfect Negotiation WebRTC Signaling",
+      "description": "Isolated bidirectional Perfect Negotiation WebRTC offer/answer and ICE candidate signaling document keyed by canonical pairKey under /rooms/{code}/voiceSignals/{pairKey}.",
+      "type": "object",
+      "properties": {
+        "pairKey": {
+          "type": "string",
+          "description": "Canonical sorted pair identifier (e.g. 'pidA__pidB' or '0_1')."
+        },
+        "sessionTs": {
+          "type": "number",
+          "description": "Timestamp epoch (ms) marking the current signaling session to discard stale prior-session signals."
+        },
+        "descA": {
+          "type": ["object", "null"],
+          "description": "Latest SDP offer or answer published by Peer A (lexicographically smaller peer ID)."
+        },
+        "descB": {
+          "type": ["object", "null"],
+          "description": "Latest SDP offer or answer published by Peer B (lexicographically larger peer ID)."
+        },
+        "candsA": {
+          "type": "array",
+          "description": "Serialized ICE candidates gathered by Peer A."
+        },
+        "candsB": {
+          "type": "array",
+          "description": "Serialized ICE candidates gathered by Peer B."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last signaling update."
+        }
+      },
+      "required": ["pairKey", "updatedAt"]
     }
   },
   "firestore": {
     "/rooms/{code}": {
       "schema": { "$ref": "#/entities/Room" },
-      "description": "Active 2-player Parcheesi voice rooms indexed by normalized 4-character uppercase alphanumeric code."
+      "description": "Active 2-4 player multiplayer rooms indexed by normalized 4-character uppercase alphanumeric code."
+    },
+    "/rooms/{code}/voiceSignals/{pairKey}": {
+      "schema": { "$ref": "#/entities/VoiceSignalPair" },
+      "description": "Isolated per-pair Perfect Negotiation WebRTC signaling documents keeping voice completely decoupled from rooms/{code} game writes."
     },
     "/rooms/{code}/chat/{chatId}": {
       "schema": { "$ref": "#/entities/RoomChatMessage" },
-      "description": "Append-only live chat messages and quick reactions persisted across Room Menu and Parcheesi."
+      "description": "Append-only live chat messages and quick reactions persisted across Room Menu and games."
     },
     "/rooms/{code}/messages/{messageId}": {
       "schema": { "$ref": "#/entities/RoomMessage" },
-      "description": "Append-only real-time Parcheesi game events, moves, dice rolls, and voice renegotiation triggers for a room."
+      "description": "Append-only real-time game events, moves, dice rolls, and voice renegotiation triggers for a room."
     },
     "/rooms/{code}/candidates/{candidateId}": {
       "schema": { "$ref": "#/entities/IceCandidate" },
