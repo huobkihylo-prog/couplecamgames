@@ -1,110 +1,104 @@
 import type { RoomSeatColor, RoomSeatIndex } from '../types/duoplay';
 
-/** Simplified 2-layer Split-Reality secret tile types */
-export type MirageLayerType = 'trap' | 'treasure';
-export type MirageTileType = 'empty' | MirageLayerType;
-export type MiragePinKind = 'safe' | 'danger';
-export type MiragePhase = 'PLAYING' | 'GAME_OVER';
-export type MirageXRayVerdict = 'caught_lying' | 'told_truth' | 'scanned';
+export type MirageRelicType = 'sun' | 'moon' | 'star';
+export type MirageCardType = MirageRelicType | 'crown';
+export type MirageMaskId = 'falcon' | 'cobra' | 'lion' | 'phoenix';
+export type MiragePhase =
+  | 'pre_match'
+  | 'round_intro'
+  | 'playing'
+  | 'accusation_reveal'
+  | 'game_over';
 
-export type MirageEventKind =
-  | 'start'
-  | 'move'
-  | 'crown'
-  | 'trap'
-  | 'trap_shielded'
-  | 'treasure'
-  | 'pin'
-  | 'xray_liar'
-  | 'xray_truth'
-  | 'xray_scan'
-  | 'mirage_flip'
-  | 'win';
+export const MIRAGE_RELICS: readonly MirageRelicType[] = ['sun', 'moon', 'star'];
+export const MIRAGE_MASKS: readonly MirageMaskId[] = ['falcon', 'cobra', 'lion', 'phoenix'];
+export const MIRAGE_STARTING_SEALS = 3;
+export const MIRAGE_HAND_SIZE = 5;
+export const MIRAGE_MAX_PLAY_CARDS = 3;
+export const MIRAGE_TURN_DURATION_MS = 25_000;
+export const MIRAGE_ROUND_INTRO_MS = 2_100;
+export const MIRAGE_ACCUSATION_REVEAL_MS = 3_800;
 
-export interface MiragePlayerState {
-  seat: RoomSeatIndex;
-  name: string;
-  color: RoomSeatColor;
-  isAi: boolean;
-  startTile: number;
-  position: number;
-  crowns: number;
-  truthCoins: number;
-  /** 1 = protected against next trap hit */
-  shieldTurns: number;
+export interface MirageCard {
+  id: string;
+  type: MirageCardType;
 }
-
-export interface MiragePin {
-  seat: RoomSeatIndex;
-  tileIndex: number;
-  kind: MiragePinKind;
-  placedAt: number;
-}
-
-export interface MirageRevealEvent {
-  seq: number;
-  tileIndex: number;
-  tileType: MirageLayerType;
-  actorSeat: RoomSeatIndex;
-  timestamp: number;
-}
-
-export interface MirageXRayEvent {
-  seq: number;
-  tileIndex: number;
-  tileType: MirageTileType;
-  challengerSeat: RoomSeatIndex;
-  targetSeat: RoomSeatIndex | null;
-  verdict: MirageXRayVerdict;
-  timestamp: number;
-}
-
-export interface MirageEventNotice {
-  seq: number;
-  kind: MirageEventKind;
-  actorSeat: RoomSeatIndex;
-  targetSeat: RoomSeatIndex | null;
-  tileIndex: number | null;
-  timestamp: number;
-}
-
-export interface MirageState {
-  matchId: string;
-  stateVersion: number;
-  phase: MiragePhase;
-  round: number;
-  /** Swaps player vision (trap <-> treasure) on every 4-round Mirage Flip */
-  visionOffset: number;
-  mirageFlipSeq: number;
-  /** 25-tile 5x5 hidden grid */
-  tiles: MirageTileType[];
-  crownTile: number;
-  players: MiragePlayerState[];
-  currentTurnIndex: number;
-  /** True when active player is taking a free bonus move (from Treasure or catching a liar via X-Ray) */
-  extraMovePending: boolean;
-  /** Queued free bonus moves remaining after the current move completes */
-  bonusMovesQueued: number;
-  /** Prevents double X-Ray spam in a single turn */
-  xrayUsedThisTurn: boolean;
-  pins: MiragePin[];
-  lastReveal: MirageRevealEvent | null;
-  lastXRay: MirageXRayEvent | null;
-  lastEvent: MirageEventNotice;
-  winnerSeat: RoomSeatIndex | null;
-  rngSeed: number;
-}
-
-export type MirageAction =
-  | { type: 'MOVE'; tileIndex: number }
-  | { type: 'PIN'; tileIndex: number; kind: MiragePinKind }
-  | { type: 'CLEAR_PIN' }
-  | { type: 'XRAY'; tileIndex: number }
-  | { type: 'REMATCH' };
 
 export interface MirageParticipantInit {
   seat: RoomSeatIndex;
   name: string;
   color: RoomSeatColor;
   isAi: boolean;
+  mask?: MirageMaskId;
 }
+
+export interface MiragePlayerState {
+  seat: RoomSeatIndex;
+  id: string;
+  name: string;
+  color: RoomSeatColor;
+  mask: MirageMaskId;
+  isAi: boolean;
+  seals: number;
+  eliminated: boolean;
+  safeThisRound: boolean;
+  ready: boolean;
+  hand: MirageCard[];
+}
+
+export interface MirageLastPlay {
+  playerSeat: RoomSeatIndex;
+  playerId: string;
+  playerName: string;
+  cards: MirageCard[];
+  count: number;
+  declaredRelic: MirageRelicType;
+}
+
+export interface MirageAccusationState {
+  accuserSeat: RoomSeatIndex;
+  accuserId: string;
+  accuserName: string;
+  accusedSeat: RoomSeatIndex;
+  accusedId: string;
+  accusedName: string;
+  cards: MirageCard[];
+  targetRelic: MirageRelicType;
+  isTruth: boolean;
+  loserSeat: RoomSeatIndex;
+  loserId: string;
+  loserName: string;
+  loserSealsAfter: number;
+  loserEliminated: boolean;
+}
+
+export interface MirageState {
+  matchId: string;
+  stateVersion: number;
+  turnVersion: number;
+  phase: MiragePhase;
+  round: number;
+  targetRelic: MirageRelicType;
+  players: MiragePlayerState[];
+  currentTurnIndex: number;
+  roundStarterIndex: number;
+  lastPlay: MirageLastPlay | null;
+  tablePileCount: number;
+  accusation: MirageAccusationState | null;
+  eliminationOrder: number[];
+  winnerSeat: RoomSeatIndex | null;
+  turnDeadline: number;
+  phaseDeadline: number;
+  rngSeed: number;
+  updatedAt: number;
+}
+
+export type MirageAction =
+  | { type: 'SELECT_MASK'; mask: MirageMaskId }
+  | { type: 'CONFIRM_PRE_MATCH'; mask?: MirageMaskId }
+  | { type: 'ADVANCE_ROUND_INTRO' }
+  | { type: 'PLAY_CARDS'; cardIds: string[] }
+  | { type: 'CALL_KEDBA' }
+  | { type: 'ADVANCE_AFTER_ACCUSATION' }
+  | { type: 'TIMEOUT_FALLBACK' }
+  | { type: 'REMATCH' };

@@ -24,7 +24,7 @@ import {
 import { casinoAudio } from '../utils/casinoAudio';
 import { startParchisiMatch } from './parchisiLogic';
 import { createInitialMonopolyStateForPlayers } from './monopolyLogic';
-import { createInitialMirageState } from './mirageLogic';
+import { createInitialMirageState } from './mirageEngine';
 import { createInitialPoolState } from './poolRules';
 import { createInitialHez2State } from './hez2Rules';
 
@@ -204,21 +204,23 @@ test('extractMatchOutcome resolves winners across all 5 games uniformly', () => 
   assert.equal(msOut?.isOver, true);
   assert.deepEqual(msOut?.rankedWinnerIds, ['seat-1']);
 
-  // 3. MIRAGE
+  // 3. KEDBA : Mirage (game_over + podium ranking)
   const mr = {
     ...createInitialMirageState(
       [
         { seat: 0, name: 'A', color: 'coral', isAi: false },
         { seat: 1, name: 'B', color: 'sage', isAi: true },
+        { seat: 2, name: 'C', color: 'sky', isAi: true },
       ],
       1000,
     ),
-    phase: 'GAME_OVER' as const,
+    phase: 'game_over' as const,
+    eliminationOrder: [2, 0],
     winnerSeat: 1 as const,
   };
   const mrOut = extractMatchOutcome('mirage', mr);
   assert.equal(mrOut?.isOver, true);
-  assert.deepEqual(mrOut?.rankedWinnerIds, ['seat-1']);
+  assert.deepEqual(mrOut?.rankedWinnerIds, ['seat-1', 'seat-0', 'seat-2']);
 
   // 4. 8-Ball Pool (only the 2 active seats participate)
   const pl = {

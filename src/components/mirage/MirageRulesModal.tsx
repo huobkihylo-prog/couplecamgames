@@ -1,12 +1,8 @@
-import { X } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
+import { Crown, Flame, ShieldAlert, X } from 'lucide-react';
 import { useI18n } from '../../i18n/LanguageContext';
-import {
-  MirageCrownSvg,
-  MirageLayerIcon,
-  MiragePinBadge,
-  MirageTruthCoinSvg,
-} from './MirageArtwork';
-import { MirageChibiFaceIcon } from './MirageChibiArtwork';
+import { RelicIcon } from './MirageCard';
+import { RoyalSealGem } from './MirageMasks';
 
 interface MirageRulesModalProps {
   open: boolean;
@@ -15,110 +11,113 @@ interface MirageRulesModalProps {
 
 export function MirageRulesModal({ open, onClose }: MirageRulesModalProps) {
   const { t } = useI18n();
-  if (!open) return null;
+
+  const steps = [
+    {
+      icon: <Crown className="w-4 h-4 text-[#FFE082]" />,
+      title: t.mirageRulesStep1Title,
+      body: t.mirageRulesStep1Body,
+    },
+    {
+      icon: <Flame className="w-4 h-4 text-[#34E89E]" />,
+      title: t.mirageRulesStep2Title,
+      body: t.mirageRulesStep2Body,
+    },
+    {
+      icon: <ShieldAlert className="w-4 h-4 text-[#FF8A7A]" />,
+      title: t.mirageRulesStep3Title,
+      body: t.mirageRulesStep3Body,
+    },
+  ];
 
   return (
-    <div
-      data-testid="mirage-rules-modal"
-      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-[#1F242D]/45 backdrop-blur-xs"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
-      <div className="w-full max-w-md rounded-3xl bg-[#FFFDF9] border border-[#EAE4DC] border-b-4 border-b-[#DDD3C5] shadow-[0_24px_60px_rgba(31,36,45,0.22)] overflow-hidden">
-        {/* Header */}
-        <div className="px-5 py-4 bg-gradient-to-r from-[#FFF5EA] via-[#FFFDF9] to-[#FEF7DC] border-b border-[#EAE4DC] flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <span className="w-10 h-10 rounded-2xl bg-white border border-[#EAE4DC] shadow-2xs flex items-center justify-center shrink-0">
-              <MirageCrownSvg className="w-7 h-7" />
-            </span>
-            <div className="min-w-0">
-              <h2 className="text-base sm:text-lg font-extrabold text-[#1F242D] leading-tight truncate">
-                {t.mirageRulesTitle}
-              </h2>
-              <p className="text-xs font-medium text-[#6B7280] leading-snug">
-                {t.mirageRulesSubtitle}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            data-testid="mirage-rules-close"
-            onClick={onClose}
-            aria-label={t.closeBtn}
-            className="w-9 h-9 rounded-full bg-white hover:bg-[#FAF7F2] border border-[#EAE4DC] flex items-center justify-center text-[#6B7280] shrink-0 cursor-pointer"
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          key="mirage-rules-backdrop"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          className="fixed inset-0 z-[95] flex items-center justify-center p-3 sm:p-5 bg-black/72 backdrop-blur-sm"
+          onClick={onClose}
+          role="dialog"
+          aria-modal="true"
+          aria-label={t.mirageRulesTitle}
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.94, y: 12 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.96, y: 8 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 28 }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-[460px] max-h-[88dvh] overflow-y-auto rounded-[26px] border border-[#E5B53B]/45 bg-gradient-to-b from-[#0E3531] to-[#071B1A] text-[#FAF7F2] shadow-[0_24px_60px_rgba(0,0,0,0.6)] p-5 space-y-4"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+            {/* Header */}
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-lg font-black tracking-tight text-[#FFE394]">
+                  {t.mirageRulesTitle}
+                </h2>
+                <p className="text-xs text-white/75 mt-0.5">{t.mirageRulesSubtitle}</p>
+              </div>
+              <button
+                type="button"
+                onClick={onClose}
+                aria-label={t.closeBtn}
+                className="w-9 h-9 rounded-full bg-white/10 hover:bg-white/18 text-white flex items-center justify-center shrink-0 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
 
-        {/* 3 Illustrated Visual Steps: 1. Split Vision · 2. Move & Bluff · 3. Golden X-Ray */}
-        <div className="p-4 sm:p-5 space-y-3 max-h-[68dvh] overflow-y-auto">
-          {/* Step 1: Split Vision (Coral Traps vs Gold Treasures) */}
-          <div className="rounded-2xl bg-white border border-[#EAE4DC] p-3.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-extrabold text-[#1F242D]">{t.mirageRulesStep1Title}</h3>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="w-7 h-7 rounded-xl bg-[#FFE8E3] border border-[#FFB8AC] flex items-center justify-center">
-                  <MirageLayerIcon layer="trap" className="w-4 h-4" />
-                </span>
-                <span className="w-7 h-7 rounded-xl bg-[#FEF5D6] border border-[#F3D67B] flex items-center justify-center">
-                  <MirageLayerIcon layer="treasure" className="w-4 h-4" />
-                </span>
+            {/* Visual Relic & Seals Legend */}
+            <div className="rounded-2xl bg-black/30 border border-white/10 p-3 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <RelicIcon type="sun" className="w-6 h-6" />
+                <RelicIcon type="moon" className="w-6 h-6" />
+                <RelicIcon type="star" className="w-6 h-6" />
+                <span className="h-5 w-px bg-white/15 mx-0.5" />
+                <RelicIcon type="crown" className="w-6 h-6" />
+              </div>
+              <div className="flex items-center gap-1">
+                <RoyalSealGem intact size="sm" />
+                <RoyalSealGem intact size="sm" />
+                <RoyalSealGem intact size="sm" />
               </div>
             </div>
-            <p className="text-xs font-medium text-[#4B5563] leading-relaxed">
-              {t.mirageRulesStep1Body}
-            </p>
-          </div>
 
-          {/* Step 2: Move & Bluff */}
-          <div className="rounded-2xl bg-white border border-[#EAE4DC] p-3.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-extrabold text-[#1F242D]">{t.mirageRulesStep2Title}</h3>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <MirageChibiFaceIcon seat={0} className="w-6 h-6" />
-                <MiragePinBadge kind="safe" ownerColor="sage" />
-                <MiragePinBadge kind="danger" ownerColor="coral" />
-              </div>
+            {/* 3 Clear Steps */}
+            <div className="space-y-2.5">
+              {steps.map((step) => (
+                <div
+                  key={step.title}
+                  className="rounded-2xl bg-white/[0.06] border border-white/10 p-3.5 flex items-start gap-3"
+                >
+                  <span className="w-8 h-8 rounded-xl bg-black/35 border border-white/10 flex items-center justify-center shrink-0 mt-0.5">
+                    {step.icon}
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-xs sm:text-sm font-extrabold text-[#FFE394]">
+                      {step.title}
+                    </h3>
+                    <p className="text-[11.5px] sm:text-xs text-white/82 leading-relaxed mt-0.5">
+                      {step.body}
+                    </p>
+                  </div>
+                </div>
+              ))}
             </div>
-            <p className="text-xs font-medium text-[#4B5563] leading-relaxed">
-              {t.mirageRulesStep2Body}
-            </p>
-          </div>
 
-          {/* Step 3: Golden X-Ray */}
-          <div className="rounded-2xl bg-white border border-[#EAE4DC] p-3.5 space-y-2">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-extrabold text-[#1F242D]">{t.mirageRulesStep3Title}</h3>
-              <div className="flex items-center gap-1.5 shrink-0">
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FEF5D6] border border-[#F3D67B] text-[11px] font-extrabold text-[#9B6F09]">
-                  <MirageTruthCoinSvg className="w-3.5 h-3.5" />
-                  <span>×2</span>
-                </span>
-                <span className="inline-flex items-center px-1.5 py-0.5 rounded-full bg-[#E3F1FD] border border-[#A7D0F5] text-[11px] font-bold text-[#1D63A8]">
-                  🛡️
-                </span>
-              </div>
-            </div>
-            <p className="text-xs font-medium text-[#4B5563] leading-relaxed">
-              {t.mirageRulesStep3Body}
-            </p>
-          </div>
-        </div>
-
-        {/* Footer CTA */}
-        <div className="px-5 py-3.5 bg-[#FAF7F2] border-t border-[#EAE4DC]">
-          <button
-            type="button"
-            data-testid="mirage-rules-got-it"
-            onClick={onClose}
-            className="w-full min-h-[44px] rounded-2xl tactile-btn-coral text-sm font-extrabold cursor-pointer"
-          >
-            {t.mirageGotItBtn}
-          </button>
-        </div>
-      </div>
-    </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="btn-shine tactile-btn-coral w-full min-h-[46px] rounded-2xl text-sm font-black tracking-wide cursor-pointer"
+            >
+              {t.mirageGotItBtn}
+            </button>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
   );
 }

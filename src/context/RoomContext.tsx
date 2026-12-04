@@ -40,7 +40,7 @@ import {
   type MonopolyState,
   type MonopolyTokenId,
 } from '../game/monopolyTypes';
-import { createInitialMirageState } from '../game/mirageLogic';
+import { createInitialMirageState } from '../game/mirageEngine';
 import type { MirageState } from '../game/mirageTypes';
 import { createInitialPoolState } from '../game/poolRules';
 import type { PoolLaunchOptions, PoolState } from '../game/poolTypes';
@@ -222,13 +222,19 @@ export interface RoomContextValue {
   startMonopoly: (hostToken?: MonopolyTokenId, guestToken?: MonopolyTokenId) => Promise<void>;
   startMirage: () => Promise<void>;
   startPool: (options?: Partial<PoolLaunchOptions>) => Promise<void>;
-  startHez2: (soloBotsOverride?: AiOpponentCount) => Promise<void>;
+  startHez2: (soloBotsOverride?: AiOpponentCount, stakeOverride?: StakeTier) => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
   setGameMode: (mode: ParchisiMode) => void;
   commitRoomGameState: (state: ParchisiState, scores?: Record<string, number>) => Promise<void>;
   commitMonopolyState: (state: MonopolyState, scores?: Record<string, number>) => Promise<void>;
   commitMirageState: (state: MirageState, scores?: Record<string, number>) => Promise<void>;
+  transactMirageState: (
+    expectedMatchId: string,
+    expectedTurnVersion: number,
+    computeNext: (current: MirageState) => MirageState | null,
+    scores?: Record<string, number>,
+  ) => Promise<MirageState | null>;
   commitPoolState: (state: PoolState, scores?: Record<string, number>) => Promise<void>;
   commitHez2State: (state: Hez2State, scores?: Record<string, number>) => Promise<void>;
   appendSoloBotChatMessage: (seat: RoomSeatIndex, senderName: string, text: string) => void;
@@ -640,25 +646,33 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       gameKey: CasinoGameKey,
       matchId: string,
       participantIds: readonly string[],
+      requestedOverride?: StakeTier,
     ): ActiveMatchStake => {
       try {
-        const requested = selectedStakeRef.current;
+        const requested = requestedOverride ?? selectedStakeRef.current;
         const isSolo = connectionModeRef.current === 'solo';
         let effectiveBet: StakeTier = 0;
 
         if (requested > 0) {
+          const localBal = Number.isFinite(walletStateRef.current.coins)
+            ? walletStateRef.current.coins
+            : INITIAL_WALLET_COINS;
           if (isSolo) {
-            effectiveBet = clampStakeToAffordable(requested, walletStateRef.current.coins);
+            effectiveBet = clampStakeToAffordable(requested, localBal);
           } else {
             const roster = roomPlayersRef.current;
             const balances: number[] = [];
             for (const pid of participantIds) {
               const seatNum = Number(pid.replace('seat-', ''));
               if (seatNum === localSeatRef.current) {
-                balances.push(walletStateRef.current.coins);
+                balances.push(localBal);
               } else {
                 const slot = roster.find((p) => p.seat === seatNum);
-                balances.push(slot?.coins ?? INITIAL_WALLET_COINS);
+                const slotCoins =
+                  typeof slot?.coins === 'number' && Number.isFinite(slot.coins)
+                    ? slot.coins
+                    : INITIAL_WALLET_COINS;
+                balances.push(slotCoins);
               }
             }
             effectiveBet = resolveRoomAffordableStake(requested, balances);
@@ -1543,6 +1557,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const startMirage = useCallback(async (): Promise<void> => {
     const roster = roomPlayersRef.current;
     const isSolo = connectionModeRef.current === 'solo';
+    const savedMask = loadGearPrefs().mirageMask;
     const participants =
       roster.length >= 2
         ? roster.slice(0, 4).map((slot, idx) => ({
@@ -1550,6 +1565,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             name: slot.name,
             color: slot.color ?? ROOM_SEAT_COLOR_ORDER[idx],
             isAi: Boolean(slot.isAi || (isSolo && idx > 0)),
+            mask: slot.seat === localSeatRef.current ? savedMask : undefined,
           }))
         : [
             {
@@ -1561,6 +1577,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
               ),
               color: ROOM_SEAT_COLOR_ORDER[0],
               isAi: false,
+              mask: savedMask,
             },
             {
               seat: 1 as RoomSeatIndex,
@@ -1690,9 +1707,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   /**
    * Host-only (or Solo AI) launch of Moroccan "Hez 2" (2, 3, or 4 players).
    */
-  const startHez2 = useCallback(async (soloBotsOverride?: AiOpponentCount): Promise<void> => {
-    const isSolo = connectionModeRef.current === 'solo';
-    const roster = roomPlayersRef.current;
+  const startHez2 = useCallback(
+    async (soloBotsOverride?: AiOpponentCount, stakeOverride?: StakeTier): Promise<void> => {
+      const isSolo = connectionModeRef.current === 'solo';
+      const roster = roomPlayersRef.current;
+      if (stakeOverride !== undefined) {
+        selectedStakeRef.current = stakeOverride;
+        setSelectedStakeState(stakeOverride);
+      }
 
     const participants = (() => {
       if (isSolo && soloBotsOverride) {
@@ -1757,7 +1779,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     const initialState = createInitialHez2State(participants, Date.now());
     const outcome = extractMatchOutcome('hez2', initialState);
     const initialStake = outcome
-      ? buildInitialStakeForMatch('hez2', outcome.matchId, outcome.participantIds)
+      ? buildInitialStakeForMatch('hez2', outcome.matchId, outcome.participantIds, stakeOverride)
       : null;
 
     if (isSolo) {
@@ -1865,6 +1887,45 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         await serviceRef.current?.updateMirageState(state, scores);
       } catch (err) {
         console.warn('[TitritGames RoomContext] commitMirageState failed:', err);
+      }
+    },
+    [],
+  );
+
+  const transactMirageState = useCallback(
+    async (
+      expectedMatchId: string,
+      expectedTurnVersion: number,
+      computeNext: (current: MirageState) => MirageState | null,
+      scores?: Record<string, number>,
+    ): Promise<MirageState | null> => {
+      if (connectionModeRef.current !== 'p2p-host') {
+        let applied: MirageState | null = null;
+        setRoomMirageState((prev) => {
+          if (!prev || prev.matchId !== expectedMatchId || prev.turnVersion !== expectedTurnVersion) {
+            return prev;
+          }
+          const next = computeNext(prev);
+          if (!next) return prev;
+          applied = next;
+          return next;
+        });
+        return applied;
+      }
+      try {
+        const committed = await serviceRef.current?.transactMirageState(
+          expectedMatchId,
+          expectedTurnVersion,
+          computeNext,
+          scores,
+        );
+        if (committed) {
+          setRoomMirageState(committed);
+        }
+        return committed ?? null;
+      } catch (err) {
+        console.warn('[TitritGames RoomContext] transactMirageState failed:', err);
+        return null;
       }
     },
     [],
@@ -2277,7 +2338,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         }, 450);
       }
     }
-    if (res.debited) {
+    if (res.debited && activeStake.gameKey !== 'hez2') {
       casinoAudio.playAnteStack(activeStake.participantIds.length);
       triggerCasinoAnim({
         kind: 'ante',
@@ -2344,7 +2405,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           serviceRef.current?.syncLocalCoins(res.wallet.coins);
         }
       }
-      if (res.credited && res.amount > 0) {
+      if (res.credited && res.amount > 0 && effectiveStake.gameKey !== 'hez2') {
         casinoAudio.playPotWinCascade(res.amount);
         triggerCasinoAnim({
           kind: 'payout',
@@ -2537,6 +2598,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       commitRoomGameState,
       commitMonopolyState,
       commitMirageState,
+      transactMirageState,
       commitPoolState,
       commitHez2State,
       appendSoloBotChatMessage,
@@ -2653,6 +2715,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       commitRoomGameState,
       commitMonopolyState,
       commitMirageState,
+      transactMirageState,
       commitPoolState,
       commitHez2State,
       appendSoloBotChatMessage,

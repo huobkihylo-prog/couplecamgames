@@ -46,10 +46,10 @@ const BANNER_THEMES: Record<ScoreboardGameKey, BannerTheme> = {
     accentDot: '#EBC466',
   },
   mirage: {
-    bgStyle: 'linear-gradient(135deg, #1B1836 0%, #33224D 52%, #502D5E 100%)',
+    bgStyle: 'linear-gradient(135deg, #0A2524 0%, #17203A 50%, #32183B 100%)',
     glowStyle:
-      'radial-gradient(circle at 80% 26%, rgba(246, 177, 68, 0.38) 0%, rgba(255, 114, 94, 0.14) 48%, transparent 74%)',
-    accentDot: '#F6B144',
+      'radial-gradient(circle at 80% 26%, rgba(229, 181, 59, 0.38) 0%, rgba(46, 229, 157, 0.16) 46%, transparent 74%)',
+    accentDot: '#E5B53B',
   },
 };
 
@@ -367,58 +367,105 @@ function MirageBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id={`prismLit-${uid}`} x1="0" y1="0" x2="1" y2="1">
+        <linearGradient id={`maskGold-${uid}`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#FFF5C4" />
-          <stop offset="48%" stopColor="#F6B744" />
-          <stop offset="100%" stopColor="#C87518" />
+          <stop offset="48%" stopColor="#E5B53B" />
+          <stop offset="100%" stopColor="#9E650D" />
         </linearGradient>
-        <linearGradient id={`prismShade-${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#E59A2B" />
-          <stop offset="100%" stopColor="#8A4512" />
-        </linearGradient>
-        <linearGradient id={`dune-${uid}`} x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stopColor="#F6B144" stopOpacity="0.22" />
-          <stop offset="100%" stopColor="#FF5E4D" stopOpacity="0.06" />
-        </linearGradient>
+        <radialGradient id={`fnFur-${uid}`} cx="35%" cy="28%" r="72%">
+          <stop offset="0%" stopColor="#FFE4A8" />
+          <stop offset="55%" stopColor="#F5B04B" />
+          <stop offset="100%" stopColor="#C9731E" />
+        </radialGradient>
+        <radialGradient id={`owBody-${uid}`} cx="35%" cy="28%" r="72%">
+          <stop offset="0%" stopColor="#DDD6FE" />
+          <stop offset="52%" stopColor="#9333EA" />
+          <stop offset="100%" stopColor="#4C1D95" />
+        </radialGradient>
+        <radialGradient id={`relicGlow-${uid}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.4" />
+          <stop offset="100%" stopColor="#38BDF8" stopOpacity="0" />
+        </radialGradient>
       </defs>
 
-      {/* Celestial Orbit Arcs & Desert Horizon */}
       <g transform={rtlShift}>
-      <circle cx="268" cy="86" r="78" stroke="#F6B144" strokeOpacity="0.16" strokeWidth="1.2" />
-      <circle cx="268" cy="86" r="54" stroke="#FFE6A8" strokeOpacity="0.2" strokeWidth="1" strokeDasharray="3 5" />
-      <path d="M120 178 Q210 132 292 158 T365 144 V220 H120 Z" fill={`url(#dune-${uid})`} />
+        {/* Celestial Voice Bluffing Aura */}
+        <circle cx="268" cy="100" r="82" stroke="#E5B53B" strokeOpacity="0.16" strokeWidth="1.3" />
+        <circle cx="268" cy="100" r="58" stroke="#38BDF8" strokeOpacity="0.24" strokeWidth="1.2" strokeDasharray="4 6" />
+        <circle cx="268" cy="100" r="52" fill={`url(#relicGlow-${uid})`} />
 
-      {/* Isometric Desert Oasis Tile Base */}
-      <g transform="translate(268 128)">
-        <polygon points="0,-16 48,6 0,28 -48,6" fill="#2A1A42" stroke="#F6B744" strokeOpacity="0.55" strokeWidth="1.3" />
-        <polygon points="0,-10 32,5 0,20 -32,5" fill="#F6B744" fillOpacity="0.18" />
-      </g>
+        {/* ZIKO THE FENNEC (Sapphire Blue Medallion + Giant Ears + Red Fez) peeking left */}
+        <g transform="translate(216 94) rotate(-8)">
+          <circle cx="0" cy="3" r="32" fill="#041010" fillOpacity="0.45" />
+          <circle cx="0" cy="0" r="30" fill="#2563EB" stroke="#38BDF8" strokeWidth="3.2" />
+          <circle cx="0" cy="0" r="31.5" stroke="#1A1423" strokeWidth="1.8" />
+          {/* Giant Fennec Ears */}
+          <path d="M-14 -10 C-26 -16 -38 -28 -38 -36 C-28 -36 -14 -28 -6 -17 Z" fill={`url(#fnFur-${uid})`} stroke="#1A1423" strokeWidth="2.4" strokeLinejoin="round" />
+          <path d="M14 -10 C26 -16 38 -28 38 -36 C28 -36 14 -28 6 -17 Z" fill={`url(#fnFur-${uid})`} stroke="#1A1423" strokeWidth="2.4" strokeLinejoin="round" />
+          {/* Fox Head */}
+          <path d="M0 -20 C13 -20 22 -12 22 -1 L26 4 L20 9 C18 18 10 23 0 23 C-10 23 -18 18 -20 9 L-26 4 L-22 -1 C-22 -12 -13 -20 0 -20 Z" fill={`url(#fnFur-${uid})`} stroke="#1A1423" strokeWidth="2.4" />
+          <path d="M-18 6 C-12 2 -6 3 0 3 C6 3 12 2 18 6 C16 16 9 21 0 21 C-9 21 -16 16 -18 6 Z" fill="#FFF7E6" />
+          {/* Glossy Comic Eyes */}
+          <circle cx="-9" cy="-1" r="6" fill="#FFFFFF" stroke="#1A1423" strokeWidth="2" />
+          <circle cx="-8.5" cy="-1" r="3.4" fill="#2563EB" />
+          <circle cx="-8.5" cy="-1" r="2" fill="#1A1423" />
+          <circle cx="-10" cy="-2.5" r="1.4" fill="#FFFFFF" />
+          <circle cx="9" cy="-1" r="6" fill="#FFFFFF" stroke="#1A1423" strokeWidth="2" />
+          <circle cx="9.5" cy="-1" r="3.4" fill="#2563EB" />
+          <circle cx="9.5" cy="-1" r="2" fill="#1A1423" />
+          <circle cx="8" cy="-2.5" r="1.4" fill="#FFFFFF" />
+          {/* Nose & Sly Smirk */}
+          <ellipse cx="0" cy="6.5" rx="3.4" ry="2.4" fill="#1A1423" />
+          <path d="M-5 12 Q1 15.5 7 10.5" stroke="#1A1423" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+          {/* Tiny Tilted Red Fez */}
+          <g transform="rotate(-10 0 -22)">
+            <path d="M-9 -19 L-7 -33 Q0 -36 7 -33 L9 -19 Q0 -16 -9 -19 Z" fill="#DC2626" stroke="#1A1423" strokeWidth="2.2" />
+            <path d="M-9 -21 Q0 -18 9 -21" stroke="#FBBF24" strokeWidth="2.5" />
+            <path d="M0 -34 Q8 -33 12 -26" stroke="#FBBF24" strokeWidth="2.2" strokeLinecap="round" fill="none" />
+          </g>
+        </g>
 
-      {/* Radiant Golden Mirage Star Prism */}
-      <g transform="translate(268 82)">
-        {/* Light Rays */}
-        <line x1="0" y1="-52" x2="0" y2="-38" stroke="#FFF4C2" strokeOpacity="0.7" strokeWidth="1.6" strokeLinecap="round" />
-        <line x1="42" y1="0" x2="54" y2="0" stroke="#FFF4C2" strokeOpacity="0.55" strokeWidth="1.4" strokeLinecap="round" />
-        <line x1="-42" y1="0" x2="-54" y2="0" stroke="#FFF4C2" strokeOpacity="0.55" strokeWidth="1.4" strokeLinecap="round" />
+        {/* BOBO THE MYSTIC OWL (Amethyst Purple Medallion + Gold Comic Glasses + Wizard Hood) peeking right */}
+        <g transform="translate(314 92) rotate(9)">
+          <circle cx="0" cy="3" r="31" fill="#041010" fillOpacity="0.45" />
+          <circle cx="0" cy="0" r="29" fill="#9333EA" stroke="#C084FC" strokeWidth="3.2" />
+          <circle cx="0" cy="0" r="30.5" stroke="#1A1423" strokeWidth="1.8" />
+          {/* Mystic Hood Tip */}
+          <path d="M-24 2 C-24 -20 -12 -32 2 -33 C10 -34 20 -38 26 -35 C22 -26 24 -12 24 2 Z" fill="#4C1D95" stroke="#1A1423" strokeWidth="2.2" strokeLinejoin="round" />
+          <path d="M-20 -12 Q0 -26 20 -12" stroke="#FBBF24" strokeWidth="2.4" strokeLinecap="round" fill="none" />
+          {/* Owl Head */}
+          <ellipse cx="0" cy="0" rx="22" ry="19" fill={`url(#owBody-${uid})`} stroke="#1A1423" strokeWidth="2.4" />
+          <path d="M-18 0 C-18 -9 -9 -12 0 -7 C9 -12 18 -9 18 0 C18 10 9 16 0 16 C-9 16 -18 10 -18 0 Z" fill="#F5F3FF" />
+          {/* Eyes + Giant Gold Comic Glasses */}
+          <circle cx="-9" cy="0" r="5.4" fill="#FFFFFF" stroke="#1A1423" strokeWidth="1.8" />
+          <circle cx="-9" cy="0" r="3" fill="#9333EA" />
+          <circle cx="-9" cy="0" r="1.8" fill="#1A1423" />
+          <circle cx="-10.2" cy="-1.4" r="1.2" fill="#FFFFFF" />
+          <circle cx="9" cy="0" r="5.4" fill="#FFFFFF" stroke="#1A1423" strokeWidth="1.8" />
+          <circle cx="9" cy="0" r="3" fill="#9333EA" />
+          <circle cx="9" cy="0" r="1.8" fill="#1A1423" />
+          <circle cx="7.8" cy="-1.4" r="1.2" fill="#FFFFFF" />
+          <circle cx="-9.5" cy="0" r="9.5" fill="#E0F2FE" fillOpacity="0.2" stroke="#FBBF24" strokeWidth="2.5" />
+          <circle cx="9.5" cy="0" r="9.5" fill="#E0F2FE" fillOpacity="0.2" stroke="#FBBF24" strokeWidth="2.5" />
+          <line x1="-14" y1="-4" x2="-10" y2="-8" stroke="#FFFFFF" strokeOpacity="0.7" strokeWidth="1.8" strokeLinecap="round" />
+          <line x1="5" y1="-4" x2="9" y2="-8" stroke="#FFFFFF" strokeOpacity="0.7" strokeWidth="1.8" strokeLinecap="round" />
+          {/* Golden Beak */}
+          <path d="M-3.5 6 Q0 3.5 3.5 6 L0 12.5 Z" fill="#F59E0B" stroke="#1A1423" strokeWidth="1.8" strokeLinejoin="round" />
+        </g>
 
-        {/* Multi-Faceted 3D Diamond Star */}
-        <polygon points="0,-36 14,-10 0,0" fill={`url(#prismLit-${uid})`} />
-        <polygon points="0,-36 -14,-10 0,0" fill="#FFF7D6" />
-        <polygon points="36,0 14,10 0,0" fill={`url(#prismShade-${uid})`} />
-        <polygon points="36,0 14,-10 0,0" fill={`url(#prismLit-${uid})`} />
-        <polygon points="0,36 14,10 0,0" fill={`url(#prismShade-${uid})`} />
-        <polygon points="0,36 -14,10 0,0" fill={`url(#prismLit-${uid})`} />
-        <polygon points="-36,0 -14,-10 0,0" fill="#FFEBA3" />
-        <polygon points="-36,0 -14,10 0,0" fill={`url(#prismShade-${uid})`} />
+        {/* Center Front Hero Golden Crown Relic Card */}
+        <g transform="translate(236 66) rotate(-3)">
+          <rect x="4" y="7" width="62" height="88" rx="11" fill="#041010" fillOpacity="0.58" />
+          <rect x="0" y="0" width="62" height="88" rx="11" fill="#2A1019" stroke={`url(#maskGold-${uid})`} strokeWidth="2.4" />
+          <rect x="6" y="6" width="50" height="76" rx="6" stroke="#FF5E4D" strokeOpacity="0.55" strokeWidth="1.2" />
+          <path d="M16 54 L14 32 L25 40 L31 24 L37 40 L48 32 L46 54 Z" fill={`url(#maskGold-${uid})`} stroke="#1A1423" strokeWidth="1.8" strokeLinejoin="round" />
+          <rect x="16" y="54" width="30" height="6" rx="2.5" fill="#FF5E4D" stroke="#1A1423" strokeWidth="1.5" />
+          <circle cx="31" cy="57" r="2" fill="#FEF08A" />
+        </g>
 
-        {/* Coral-Ruby Core Spark */}
-        <polygon points="0,-10 8,0 0,10 -8,0" fill="#FF5E4D" stroke="#FFF8DB" strokeWidth="1.3" />
-      </g>
-
-      {/* Ambient Twinkling Stars */}
-      <circle cx="192" cy="48" r="2.2" fill="#FFF4C2" fillOpacity="0.75" />
-      <circle cx="218" cy="30" r="1.5" fill="#F6B744" fillOpacity="0.65" />
-      <circle cx="326" cy="44" r="2" fill="#FFF4C2" fillOpacity="0.7" />
+        {/* Ambient Comic Sparkles */}
+        <path d="M192 44 L194.5 38 L197 44 L203 46.5 L197 49 L194.5 55 L192 49 L186 46.5 Z" fill="#FDE047" />
+        <circle cx="338" cy="48" r="2.2" fill="#34D399" fillOpacity="0.9" />
       </g>
     </svg>
   );

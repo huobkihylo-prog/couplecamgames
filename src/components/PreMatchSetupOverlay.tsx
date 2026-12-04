@@ -1,12 +1,20 @@
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Check, Dices, Sparkles } from 'lucide-react';
+import { Check, Crown, Dices, Sparkles } from 'lucide-react';
 import type { DiceSkin } from '../types/duoplay';
 import type { PoolTableSkin } from '../game/poolTypes';
+import { MIRAGE_MASKS, type MirageMaskId } from '../game/mirageTypes';
 import { useI18n } from '../i18n/LanguageContext';
+import { getLocalizedMirageMaskLabel } from '../i18n/i18n';
 import { soundFx } from '../utils/soundFx';
 import { saveGearPrefs } from '../utils/gearPrefs';
 import { StyledDie } from './StyledDie';
 import { POOL_SKIN_THEMES } from './pool/PoolArtwork';
+import { MirageCharacterAvatar } from './mirage/MirageCharacters';
+import {
+  MIRAGE_CHARACTER_THEMES,
+  resolveMirageCharacterId,
+} from './mirage/mirageCharacterUtils';
 
 type PreMatchSetupOverlayProps =
   | {
@@ -22,6 +30,14 @@ type PreMatchSetupOverlayProps =
       mode: 'cue';
       selectedCueSkin: PoolTableSkin;
       onSelectCueSkin: (skin: PoolTableSkin) => void;
+      isHostOrAi: boolean;
+      onConfirm: () => void;
+    }
+  | {
+      open: boolean;
+      mode: 'mask';
+      selectedMask: MirageMaskId;
+      onSelectMask: (mask: MirageMaskId) => void;
       isHostOrAi: boolean;
       onConfirm: () => void;
     };
@@ -78,8 +94,19 @@ function PoolCueArtwork({ skin }: { skin: PoolTableSkin }) {
 }
 
 export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
-  const { t } = useI18n();
+  const { lang, t } = useI18n();
   const isDice = props.mode === 'dice';
+  const isMask = props.mode === 'mask';
+  const [smugMaskId, setSmugMaskId] = useState<MirageMaskId | null>(null);
+  const smugTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (smugTimerRef.current !== null) {
+        window.clearTimeout(smugTimerRef.current);
+      }
+    };
+  }, []);
 
   const diceOptions: readonly {
     id: DiceSkin;
@@ -103,13 +130,16 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
     { id: 'golden', label: t.cueGoldenLabel, sub: t.cueGoldenSub, feltSwatch: '#1E6B47' },
   ];
 
-  const ctaLabel = isDice
-    ? props.isHostOrAi
-      ? t.startMatchBtn
-      : t.readyBtn
-    : props.isHostOrAi
-      ? t.playBreakBtn
-      : t.readyBtn;
+  const titleText = isDice ? t.chooseYourDice : isMask ? t.chooseYourMask : t.chooseYourCue;
+
+  const ctaLabel =
+    isDice || isMask
+      ? props.isHostOrAi
+        ? t.startMatchBtn
+        : t.readyBtn
+      : props.isHostOrAi
+        ? t.playBreakBtn
+        : t.readyBtn;
 
   return (
     <AnimatePresence>
@@ -123,7 +153,7 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
           data-testid={`prematch-setup-overlay-${props.mode}`}
           role="dialog"
           aria-modal="true"
-          aria-label={isDice ? t.chooseYourDice : t.chooseYourCue}
+          aria-label={titleText}
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-[#143D3B]/38 backdrop-blur-sm"
         >
           <motion.div
@@ -136,11 +166,17 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
             {/* Title Header */}
             <div className="flex items-center gap-3">
               <span className="w-10 h-10 rounded-2xl bg-gradient-to-br from-[#143D3B] to-[#1D5451] text-[#E5B53B] flex items-center justify-center shadow-xs shrink-0">
-                {isDice ? <Dices className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
+                {isDice ? (
+                  <Dices className="w-5 h-5" />
+                ) : isMask ? (
+                  <Crown className="w-5 h-5" />
+                ) : (
+                  <Sparkles className="w-5 h-5" />
+                )}
               </span>
               <div className="min-w-0">
                 <h2 className="text-base sm:text-lg font-black tracking-tight text-[#143D3B]">
-                  {isDice ? t.chooseYourDice : t.chooseYourCue}
+                  {titleText}
                 </h2>
                 <p className="text-[11px] font-semibold text-[#6B7280] leading-snug">
                   {t.diceGearSavedHint}
@@ -183,6 +219,81 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
                         {opt.label}
                       </span>
                     </button>
+                  );
+                })}
+              </div>
+            ) : props.mode === 'mask' ? (
+              <div className="grid grid-cols-2 gap-3">
+                {MIRAGE_MASKS.map((maskId) => {
+                  const active = props.selectedMask === maskId;
+                  const charId = resolveMirageCharacterId(maskId);
+                  const theme = MIRAGE_CHARACTER_THEMES[charId];
+                  const meta = getLocalizedMirageMaskLabel(maskId, lang);
+                  const isSmug = smugMaskId === maskId;
+
+                  return (
+                    <motion.button
+                      key={maskId}
+                      type="button"
+                      data-testid={`prematch-mask-${maskId}`}
+                      aria-pressed={active}
+                      animate={{ scale: active ? 1.03 : 1 }}
+                      whileTap={{ scale: 0.96 }}
+                      transition={{ type: 'spring', stiffness: 420, damping: 22 }}
+                      onClick={() => {
+                        soundFx.click();
+                        saveGearPrefs({ mirageMask: maskId });
+                        props.onSelectMask(maskId);
+                        setSmugMaskId(maskId);
+                        if (smugTimerRef.current !== null) {
+                          window.clearTimeout(smugTimerRef.current);
+                        }
+                        smugTimerRef.current = window.setTimeout(() => {
+                          setSmugMaskId((prev) => (prev === maskId ? null : prev));
+                        }, 1150);
+                      }}
+                      style={{
+                        backgroundImage: active ? theme.cardBgDark : theme.cardBgLight,
+                        borderColor: active ? theme.cardBorder : `${theme.primary}40`,
+                        boxShadow: active ? `0 12px 26px ${theme.glowRgba}` : undefined,
+                      }}
+                      className={`relative rounded-[22px] border-2 px-2.5 pt-3.5 pb-2.5 flex flex-col items-center justify-center gap-1.5 transition-shadow cursor-pointer ${
+                        active ? 'text-white' : 'text-[#143D3B] hover:brightness-[0.99]'
+                      }`}
+                    >
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          style={{ backgroundColor: theme.secondary }}
+                          className="absolute top-2 end-2 w-5.5 h-5.5 rounded-full text-[#0B1726] flex items-center justify-center shadow-sm border border-white/60"
+                        >
+                          <Check className="w-3.5 h-3.5 stroke-[3.2]" />
+                        </span>
+                      )}
+
+                      <MirageCharacterAvatar
+                        character={charId}
+                        size="picker"
+                        mood={isSmug ? 'smug' : active ? 'thinking' : 'idle'}
+                        isActiveTurn={active}
+                      />
+
+                      <span
+                        className={`text-xs sm:text-[13px] font-black leading-tight text-center ${
+                          active ? 'text-white' : 'text-[#171A26]'
+                        }`}
+                      >
+                        {meta.name}
+                      </span>
+                      <span
+                        style={{
+                          color: active ? theme.rimLight : theme.badgeText,
+                        }}
+                        className="text-[10.5px] font-extrabold leading-tight text-center"
+                      >
+                        {meta.sub}
+                      </span>
+                    </motion.button>
                   );
                 })}
               </div>

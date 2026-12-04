@@ -100,27 +100,27 @@ service cloud.firestore {
       );
     }
 
-    // Compact, expression-budgeted 18-19 key MirageState validation (including bonusMovesQueued)
+    // Compact, expression-budgeted 18-key KEDBA : Mirage MirageState validation
     function isValidMirageState(mr) {
       return mr == null || (
         mr is map &&
-        mr.size() >= 18 && mr.size() <= 19 &&
+        mr.size() == 18 &&
         mr.keys().hasOnly([
-          'matchId', 'stateVersion', 'phase', 'round', 'visionOffset', 'mirageFlipSeq',
-          'tiles', 'crownTile', 'players', 'currentTurnIndex', 'extraMovePending',
-          'bonusMovesQueued', 'xrayUsedThisTurn', 'pins', 'lastReveal', 'lastXRay',
-          'lastEvent', 'winnerSeat', 'rngSeed'
+          'matchId', 'stateVersion', 'turnVersion', 'phase', 'round', 'targetRelic',
+          'players', 'currentTurnIndex', 'roundStarterIndex', 'lastPlay', 'tablePileCount',
+          'accusation', 'eliminationOrder', 'winnerSeat', 'turnDeadline', 'phaseDeadline',
+          'rngSeed', 'updatedAt'
         ]) &&
         mr.matchId is string && mr.matchId.size() <= 80 &&
         mr.stateVersion is int && mr.stateVersion >= 0 &&
-        mr.phase in ['PLAYING', 'GAME_OVER'] &&
-        mr.tiles is list && mr.tiles.size() == 25 &&
-        mr.crownTile is int && mr.crownTile >= 0 && mr.crownTile < 25 &&
+        mr.turnVersion is int && mr.turnVersion >= 0 &&
+        mr.phase in ['pre_match', 'round_intro', 'playing', 'accusation_reveal', 'game_over'] &&
+        mr.targetRelic in ['sun', 'moon', 'star'] &&
         mr.players is list && mr.players.size() >= 2 && mr.players.size() <= 4 &&
-        mr.pins is list && mr.pins.size() <= 4 &&
-        (!('bonusMovesQueued' in mr) || (mr.bonusMovesQueued is int && mr.bonusMovesQueued >= 0 && mr.bonusMovesQueued <= 10)) &&
+        mr.eliminationOrder is list && mr.eliminationOrder.size() <= 4 &&
         (mr.winnerSeat == null || (mr.winnerSeat is int && mr.winnerSeat >= 0 && mr.winnerSeat <= 3)) &&
-        mr.rngSeed is int
+        mr.rngSeed is int &&
+        mr.updatedAt is int
       );
     }
 

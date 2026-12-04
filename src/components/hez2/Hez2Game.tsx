@@ -6,8 +6,6 @@ import {
   Mic,
   MicOff,
   RefreshCw,
-  RotateCcw,
-  Sparkles,
   Trophy,
 } from 'lucide-react';
 import {
@@ -19,14 +17,13 @@ import {
   type ThrowableItemId,
   type VoiceConnectionStatus,
 } from '../../types/duoplay';
-import {
-  HEZ2_SUITS,
-  type Hez2Action,
-  type Hez2ActionToast,
-  type Hez2Card,
-  type Hez2PlayerInfo,
-  type Hez2State,
-  type Hez2Suit,
+import type {
+  Hez2Action,
+  Hez2ActionToast,
+  Hez2Card,
+  Hez2PlayerInfo,
+  Hez2State,
+  Hez2Suit,
 } from '../../game/hez2Types';
 import {
   chooseHez2Suit,
@@ -40,26 +37,37 @@ import {
 } from '../../game/hez2Rules';
 import { hez2Audio } from '../../utils/hez2Audio';
 import { AudioSettingsPopover } from '../AudioSettingsPopover';
-import { AdsterraIframeBanner } from '../AdBanner';
 import { useI18n } from '../../i18n/LanguageContext';
 import {
   formatHez2ActionToast,
+  getLocalizedHez2CartaSuitLabel,
   getLocalizedHez2PlaceBadge,
-  getLocalizedHez2SuitName,
 } from '../../i18n/i18n';
 import { useGameFullscreen } from '../../hooks/useGameFullscreen';
 import { GameFullscreenButton } from '../GameFullscreenIcon';
 import { LocalSpeakingBars } from '../VoiceStatusBadge';
 import { ThrowablePopover } from '../ThrowableArtwork';
-import {
-  CartaCard,
-  HEZ2_SUIT_PALETTE,
-  SuitAceBadge,
-  preloadCartaSpriteSheet,
-} from './CartaCard';
+import { CartaCard, preloadCartaSpriteSheet } from './CartaCard';
 import { Hez2RulesModal } from './Hez2RulesModal';
-import type { ActiveMatchStake } from '../../game/coinsEngine';
-import { LivePotBadge } from '../CasinoBettingUI';
+import {
+  INITIAL_WALLET_COINS,
+  type ActiveMatchStake,
+} from '../../game/coinsEngine';
+import {
+  resolveHez2PotSummary,
+  resolveSeatAnchorForPlayer,
+  type Hez2SeatAnchor,
+} from './hez2CoinFx';
+import {
+  Hez2AnteCoinFlightOverlay,
+  Hez2FullCardWishPicker,
+  Hez2GoldCoinIcon,
+  Hez2PodiumVictoryModal,
+  Hez2RollingCounter,
+  Hez2TablePotBadge,
+  Hez2WinnerCoinShowerOverlay,
+  Hez2WishedSuitMiniBadge,
+} from './Hez2Overlays';
 
 interface Hez2GameProps {
   connectionMode: ConnectionMode;
@@ -86,54 +94,30 @@ interface Hez2GameProps {
   onReturnToRoomMenu: () => void;
   onRequestLeaveRoom: () => void;
   activeStake?: ActiveMatchStake | null;
+  walletCoins?: number;
 }
 
-const DISCARD_PEEK_ROTATIONS = [-6, 4, -2];
+const DISCARD_PEEK_ROTATIONS = [-6, 4.5, -2.5];
 
-/** Subtle micro-weave felt grain pattern (rendered at opacity 0.05) */
+/** Subtle micro-weave felt grain texture (rendered at low opacity) */
 const FELT_CLOTH_GRAIN_SVG =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='64' height='64' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E\")";
-
-function CornerStarOrnament({ className }: { className: string }) {
-  return (
-    <svg
-      viewBox="0 0 80 80"
-      className={`pointer-events-none select-none w-20 h-20 sm:w-28 sm:h-28 text-[#D6A946] opacity-[0.14] ${className}`}
-      fill="none"
-      aria-hidden="true"
-    >
-      <g transform="translate(40, 40)">
-        <rect x="-18" y="-18" width="36" height="36" stroke="currentColor" strokeWidth="1.5" />
-        <rect
-          x="-18"
-          y="-18"
-          width="36"
-          height="36"
-          transform="rotate(45)"
-          stroke="currentColor"
-          strokeWidth="1.5"
-        />
-        <circle cx="0" cy="0" r="8" stroke="currentColor" strokeWidth="1.2" />
-      </g>
-    </svg>
-  );
-}
 
 function GoldRailStud({ className }: { className: string }) {
   return (
     <svg
       viewBox="0 0 14 14"
       aria-hidden="true"
-      className={`pointer-events-none absolute w-2.5 h-2.5 sm:w-3 sm:h-3 drop-shadow-[0_1px_1.5px_rgba(64,36,12,0.55)] ${className}`}
+      className={`pointer-events-none absolute w-2.5 h-2.5 sm:w-3 sm:h-3 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] ${className}`}
       fill="none"
     >
       <path
         d="M7 1 L8.5 5.5 L13 7 L8.5 8.5 L7 13 L5.5 8.5 L1 7 L5.5 5.5 Z"
-        fill="#F4D782"
-        stroke="#9A6B21"
+        fill="#F6D576"
+        stroke="#8E5F14"
         strokeWidth="0.7"
       />
-      <circle cx="7" cy="7" r="1.3" fill="#FFF7DA" />
+      <circle cx="7" cy="7" r="1.3" fill="#FFF8D8" />
     </svg>
   );
 }
@@ -163,6 +147,7 @@ export function Hez2Game({
   onReturnToRoomMenu,
   onRequestLeaveRoom,
   activeStake = null,
+  walletCoins = INITIAL_WALLET_COINS,
 }: Hez2GameProps) {
   const { lang, t } = useI18n();
   const isSolo = connectionMode === 'solo';
@@ -223,13 +208,30 @@ export function Hez2Game({
     rect: DOMRect;
   } | null>(null);
 
+  // Coin Ante-In & Winner Payout FX states (strictly guarded once per matchId)
+  const [anteFlightActive, setAnteFlightActive] = useState(false);
+  const [potPopKey, setPotPopKey] = useState(0);
+  const [potRollingFromZero, setPotRollingFromZero] = useState(false);
+  const [winShowerActive, setWinShowerActive] = useState(false);
+  const [victoryModalVisible, setVictoryModalVisible] = useState(false);
+  const [balanceBeforeWin, setBalanceBeforeWin] = useState<number | null>(null);
+
   const rejectedShakeTimerRef = useRef<number | null>(null);
   const lastAudioSeqRef = useRef<number>(state.lastMove?.seq ?? 0);
   const lastToastSeqRef = useRef<number>(state.lastActionToast?.seq ?? 0);
   const victoryRecordedMatchRef = useRef<string>('');
+  const anteTriggeredMatchRef = useRef<string>('');
+  const payoutCelebratedMatchRef = useRef<string>('');
   const prevSuitRef = useRef<Hez2Suit>(state.activeSuit);
   const prevDeckLenRef = useRef<number>(state.deck.length);
   const prevMatchIdRef = useRef<string>(state.matchId);
+  const lastKnownWalletRef = useRef<number>(walletCoins);
+
+  useEffect(() => {
+    if (!state.isRoundOver) {
+      lastKnownWalletRef.current = walletCoins;
+    }
+  }, [walletCoins, state.isRoundOver]);
 
   useEffect(() => {
     return () => {
@@ -239,7 +241,7 @@ export function Hez2Game({
     };
   }, []);
 
-  // Preload the 12×4 Moroccan Ronda sprite sheet once on mount (zero flicker on 4G/5G)
+  // Preload the 12×4 Moroccan Carta sprite sheet once on mount
   useEffect(() => {
     preloadCartaSpriteSheet();
   }, []);
@@ -253,6 +255,134 @@ export function Hez2Game({
   useEffect(() => {
     document.body.dataset.state = state.isRoundOver ? 'gameover' : 'playing';
   }, [state.isRoundOver]);
+
+  // Local player identity & clockwise opponent ordering
+  const localPlayerId = useMemo(() => {
+    const found = state.players.find((p) => p.seat === localSeat);
+    return found ? found.id : makeHez2PlayerId(localSeat);
+  }, [state.players, localSeat]);
+
+  const localPlayer = useMemo(
+    () => state.players.find((p) => p.id === localPlayerId) ?? state.players[0],
+    [state.players, localPlayerId],
+  );
+
+  const arrangedOpponents = useMemo(() => {
+    const myIdx = Math.max(
+      0,
+      state.players.findIndex((p) => p.id === localPlayerId),
+    );
+    const ordered: Hez2PlayerInfo[] = [];
+    for (let offset = 1; offset < state.players.length; offset += 1) {
+      ordered.push(state.players[(myIdx + offset) % state.players.length]);
+    }
+    return ordered;
+  }, [state.players, localPlayerId]);
+
+  const arrangedOpponentIds = useMemo(
+    () => arrangedOpponents.map((o) => o.id),
+    [arrangedOpponents],
+  );
+
+  // NaN-proof synced Hez 2 Stake & Pot summary
+  const potSummary = useMemo(
+    () =>
+      resolveHez2PotSummary(
+        activeStake,
+        state.matchId,
+        state.players.map((p) => p.id),
+        state.finishedOrder,
+        state.isRoundOver,
+      ),
+    [activeStake, state.matchId, state.players, state.finishedOrder, state.isRoundOver],
+  );
+
+  const seatedAnchors = useMemo<Array<{ playerId: string; anchor: Hez2SeatAnchor }>>(
+    () =>
+      state.players.map((p) => ({
+        playerId: p.id,
+        anchor: resolveSeatAnchorForPlayer(p.id, localPlayerId, arrangedOpponentIds),
+      })),
+    [state.players, localPlayerId, arrangedOpponentIds],
+  );
+
+  // Trigger Match-Start Stake Ante-In animation & SFX once per matchId when staked
+  useEffect(() => {
+    if (!potSummary.isStaked || potSummary.potTotal <= 0 || state.isRoundOver) return;
+    if (anteTriggeredMatchRef.current === state.matchId) return;
+    anteTriggeredMatchRef.current = state.matchId;
+
+    setAnteFlightActive(true);
+    setPotRollingFromZero(true);
+    hez2Audio.playStakeAnte(state.players.length);
+
+    const popTimer = window.setTimeout(() => {
+      setPotPopKey((k) => k + 1);
+    }, 390);
+    const endTimer = window.setTimeout(() => {
+      setAnteFlightActive(false);
+      setPotRollingFromZero(false);
+    }, 1150);
+
+    return () => {
+      window.clearTimeout(popTimer);
+      window.clearTimeout(endTimer);
+    };
+  }, [potSummary.isStaked, potSummary.potTotal, state.matchId, state.isRoundOver, state.players.length]);
+
+  // Trigger Winner Coin Shower + Victory Modal cadence once per finished matchId
+  useEffect(() => {
+    if (!state.isRoundOver) {
+      setWinShowerActive(false);
+      setVictoryModalVisible(false);
+      setBalanceBeforeWin(null);
+      return;
+    }
+    if (payoutCelebratedMatchRef.current === state.matchId) {
+      setVictoryModalVisible(true);
+      return;
+    }
+    payoutCelebratedMatchRef.current = state.matchId;
+
+    const localEarned = potSummary.payoutsByPlayerId[localPlayerId] ?? 0;
+    if (potSummary.isStaked && localEarned > 0) {
+      // Snapshot pre-win balance cleanly so the 850ms count-up rolls up even if walletCoins already updated
+      const preWin =
+        lastKnownWalletRef.current < walletCoins
+          ? lastKnownWalletRef.current
+          : Math.max(0, walletCoins - localEarned);
+      setBalanceBeforeWin(preWin);
+    }
+
+    if (potSummary.isStaked && potSummary.potTotal > 0) {
+      setWinShowerActive(true);
+      hez2Audio.playCoinWinCascade();
+      const modalTimer = window.setTimeout(() => {
+        setVictoryModalVisible(true);
+      }, 540);
+      const showerEndTimer = window.setTimeout(() => {
+        setWinShowerActive(false);
+      }, 1750);
+      return () => {
+        window.clearTimeout(modalTimer);
+        window.clearTimeout(showerEndTimer);
+      };
+    }
+
+    hez2Audio.playRoundVictory();
+    const modalTimer = window.setTimeout(() => {
+      setVictoryModalVisible(true);
+    }, 180);
+    return () => window.clearTimeout(modalTimer);
+  }, [
+    state.isRoundOver,
+    state.matchId,
+    potSummary.isStaked,
+    potSummary.potTotal,
+    potSummary.payoutsByPlayerId,
+    localPlayerId,
+    walletCoins,
+  ]);
 
   // Suit change pulse feedback
   useEffect(() => {
@@ -281,7 +411,6 @@ export function Hez2Game({
     if (!move || move.seq <= lastAudioSeqRef.current) return;
     lastAudioSeqRef.current = move.seq;
 
-    // Trigger crisp skip-ring flash on skipped player's avatar whenever a 2 (Skip) lands
     if (state.lastActionToast?.kind === 'skip_2') {
       const skipped = state.players.find(
         (p) =>
@@ -299,12 +428,12 @@ export function Hez2Game({
     }
 
     if (state.isRoundOver) {
-      hez2Audio.playRoundVictory();
+      // Handled by the dedicated Winner Coin Cascade / Round Victory lifecycle effect
       return;
     }
 
     if (move.type === 'suit') {
-      hez2Audio.playSuitChosen();
+      hez2Audio.playWishSelect();
       return;
     }
 
@@ -326,9 +455,19 @@ export function Hez2Game({
           window.setTimeout(() => hez2Audio.playWishOpen(), 120);
         }
       } else if (move.card.rank === 7) {
-        hez2Audio.playAttackPlusTwo(state.pendingDrawCount || 2);
+        const stack = state.pendingDrawCount || 2;
+        if (stack >= 3) {
+          hez2Audio.playPenaltyStack(stack);
+        } else {
+          hez2Audio.playAttackPlusTwo(stack);
+        }
       } else if (move.card.rank === 6) {
-        hez2Audio.playAttackPlusOne(state.pendingDrawCount || 1);
+        const stack = state.pendingDrawCount || 1;
+        if (stack >= 2) {
+          hez2Audio.playPenaltyStack(stack);
+        } else {
+          hez2Audio.playAttackPlusOne(stack);
+        }
       } else if (move.card.rank === 2) {
         hez2Audio.playSkip();
       } else if (move.card.rank === 11) {
@@ -355,16 +494,11 @@ export function Hez2Game({
     setActiveToast(toast);
     const timer = window.setTimeout(() => {
       setActiveToast((cur) => (cur?.seq === toast.seq ? null : cur));
-    }, 2300);
+    }, 2200);
     return () => window.clearTimeout(timer);
   }, [state.lastActionToast]);
 
   // Record victory once per match when local player finishes 1st
-  const localPlayerId = useMemo(() => {
-    const found = state.players.find((p) => p.seat === localSeat);
-    return found ? found.id : makeHez2PlayerId(localSeat);
-  }, [state.players, localSeat]);
-
   useEffect(() => {
     if (
       state.isRoundOver &&
@@ -514,8 +648,7 @@ export function Hez2Game({
     return state.discardPile.slice(start, state.discardPile.length - 1);
   }, [state.discardPile]);
 
-  // Handle tapping a card in the local hand:
-  // Legal card plays normally; illegal card triggers a brief ~220ms horizontal shake with zero hints.
+  // Handle tapping a card in the local hand (zero-hint rule preserved: illegal card briefly shakes ~220ms)
   const handleHandCardTap = useCallback(
     (card: Hez2Card) => {
       if (!isMyTurn) return;
@@ -535,19 +668,6 @@ export function Hez2Game({
     [isMyTurn, localPlayerId, dispatchLocalAction],
   );
 
-  // Arrange opponents clockwise from local player's seat
-  const arrangedOpponents = useMemo(() => {
-    const myIdx = Math.max(
-      0,
-      state.players.findIndex((p) => p.id === localPlayerId),
-    );
-    const ordered: Hez2PlayerInfo[] = [];
-    for (let offset = 1; offset < state.players.length; offset += 1) {
-      ordered.push(state.players[(myIdx + offset) % state.players.length]);
-    }
-    return ordered;
-  }, [state.players, localPlayerId]);
-
   // Voice status helpers for Top HUD Bar
   const showDuoVoiceStatus = connectionMode !== 'solo' && voiceStatus !== 'idle';
   const isVoiceBlocked = voiceStatus === 'blocked-failed';
@@ -561,9 +681,7 @@ export function Hez2Game({
         ? t.voiceStatusLive
         : t.voiceStatusConnecting;
 
-  const activeSuitPalette = HEZ2_SUIT_PALETTE[state.activeSuit];
-
-  // Dynamic card overlap for local bottom hand so 4..12+ cards stay ergonomic on 390px Mobile Portrait
+  // Dynamic card overlap for local bottom hand so 4..12+ cards stay ergonomic on 360px–390px phones
   const handCount = localHand.length;
   const cardOverlapPx =
     handCount <= 4
@@ -576,7 +694,38 @@ export function Hez2Game({
             ? -32
             : -38;
 
-  // Render opponent hand arc card
+  // Determine primary winner anchor & payout amount for the flying coin shower
+  const winnerPlayerId = state.finishedOrder[0] ?? localPlayerId;
+  const winnerAnchor = useMemo(
+    () => resolveSeatAnchorForPlayer(winnerPlayerId, localPlayerId, arrangedOpponentIds),
+    [winnerPlayerId, localPlayerId, arrangedOpponentIds],
+  );
+  const primaryWinEarned =
+    potSummary.payoutsByPlayerId[localPlayerId] ||
+    potSummary.payoutsByPlayerId[winnerPlayerId] ||
+    0;
+
+  // Compact floating Turn Indicator Banner copy
+  const turnBannerText = useMemo(() => {
+    if (state.isRoundOver) return t.hez2RoundOverTitle;
+    if (isAwaitingMySuit) return t.hez2ChooseSuitHeader;
+    if (state.awaitingSuitPlayerId) {
+      const chooser = state.players.find((p) => p.id === state.awaitingSuitPlayerId);
+      return `${chooser?.name ?? ''} · ${t.hez2ChoosingSuitWait}`;
+    }
+    if (isMyTurn) return t.hez2YourTurnShort;
+    return t.hez2OtherTurnShort.replace('{name}', currentPlayer?.name ?? '');
+  }, [
+    state.isRoundOver,
+    state.awaitingSuitPlayerId,
+    state.players,
+    isAwaitingMySuit,
+    isMyTurn,
+    currentPlayer,
+    t,
+  ]);
+
+  // Render opponent seat (Avatar + Speaking green ring + Golden turn halo + Truncated name + Card count pill)
   const renderOpponentSeat = (
     opp: Hez2PlayerInfo,
     position: 'top' | 'top-left' | 'top-right' | 'left' | 'right',
@@ -588,21 +737,39 @@ export function Hez2Game({
       !state.isRoundOver &&
       (state.awaitingSuitPlayerId === opp.id ||
         (state.awaitingSuitPlayerId === null && currentPlayer?.id === opp.id));
+    const isSpeaking = Boolean(remoteSpeakingBySeat[opp.seat]);
     const isSide = position === 'left' || position === 'right';
-    const visibleBacks = Math.min(oppHandCount, isSide ? 6 : 8);
+    const visibleBacks = Math.min(oppHandCount, isSide ? 5 : 7);
     const hex = ROOM_SEAT_HEX[opp.color];
-
     const isSkippedNow = skippedPlayerId === opp.id;
+    const initials = opp.name.trim().slice(0, 2).toUpperCase() || `P${opp.seat + 1}`;
+    const oppPayout = state.isRoundOver ? (potSummary.payoutsByPlayerId[opp.id] ?? 0) : 0;
 
     return (
       <div
         key={opp.id}
         data-testid={`hez2-opponent-${opp.seat}`}
-        className={`flex flex-col items-center gap-1 select-none ${
-          isSide ? 'max-w-[92px] sm:max-w-[126px]' : 'max-w-[175px] sm:max-w-[230px]'
+        className={`relative flex flex-col items-center gap-1 select-none ${
+          isSide ? 'max-w-[98px] sm:max-w-[132px]' : 'max-w-[168px] sm:max-w-[224px]'
         }`}
       >
-        {/* Opponent Name + Count / Podium Pill */}
+        {/* Floating +Coins reward above winning opponent seat */}
+        <AnimatePresence>
+          {oppPayout > 0 && (
+            <motion.div
+              initial={{ opacity: 0, y: 6, scale: 0.82 }}
+              animate={{ opacity: 1, y: -4, scale: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 360, damping: 22 }}
+              className="pointer-events-none absolute -top-6 z-20 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-gradient-to-b from-[#FCE181] to-[#D9A226] border border-[#FFF8D2] text-[#1A1305] text-[10.5px] font-black tabular-nums shadow-[0_6px_16px_rgba(229,181,59,0.5)] whitespace-nowrap"
+            >
+              <Hez2GoldCoinIcon className="w-3.5 h-3.5" />
+              <span>+{oppPayout.toLocaleString()}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Opponent Frosted Obsidian-Gold Seat Pill (Click to Throw Reaction) */}
         <div className="relative">
           <AnimatePresence>
             {isSkippedNow && (
@@ -617,8 +784,12 @@ export function Hez2Game({
               />
             )}
           </AnimatePresence>
+
           <button
             type="button"
+            data-testid={`hez2-pill-seat-${opp.seat}`}
+            data-reaction-target={`seat-${opp.seat}`}
+            aria-label={`${t.reactionTapToThrowAria} ${opp.name}`}
             onClick={(e) => {
               setThrowTarget({
                 seat: opp.seat,
@@ -626,46 +797,59 @@ export function Hez2Game({
                 rect: e.currentTarget.getBoundingClientRect(),
               });
             }}
-            className={`relative inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#FAF7F2]/96 border text-[11px] font-extrabold text-[#1F242D] shadow-sm transition-all cursor-pointer ${
+            className={`relative inline-flex items-center gap-1.5 ps-1 pe-2 py-0.5 sm:py-1 rounded-full bg-[#0B2221]/88 backdrop-blur-md border text-[11px] font-bold tracking-tight text-[#FAF7F2] shadow-[0_6px_16px_rgba(0,0,0,0.42)] transition-all cursor-pointer touch-manipulation ${
               isSkippedNow
-                ? 'border-[#5BA4E5] ring-2 ring-[#5BA4E5]/70'
+                ? 'border-[#67B2F0] ring-2 ring-[#67B2F0]/75'
                 : isTurn
-                  ? 'border-[#FF6B57] ring-2 ring-[#E8B931]/75 scale-[1.03]'
-                  : 'border-[#EAE4DC]/90 hover:border-[#FF6B57]/50'
+                  ? 'border-[#F6D576] ring-2 ring-[#E5B53B]/75 shadow-[0_0_20px_rgba(229,181,59,0.42)] scale-[1.03]'
+                  : 'border-[#E5B53B]/38 hover:border-[#F6D576]/80'
             }`}
           >
+            {/* Avatar with speaking green ring + subtle golden rim */}
             <span
-              className="w-2.5 h-2.5 rounded-full shrink-0"
               style={{ backgroundColor: hex.dot }}
-            />
-            <span className="truncate max-w-[74px] sm:max-w-[100px]">{opp.name}</span>
+              className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full text-white text-[9.5px] sm:text-[10px] font-black flex items-center justify-center shrink-0 transition-shadow ${
+                isSpeaking
+                  ? 'ring-2 ring-[#22C55E] shadow-[0_0_10px_rgba(34,197,94,0.85)]'
+                  : isTurn
+                    ? 'ring-1.5 ring-[#FFE38E]'
+                    : 'ring-1 ring-white/25'
+              }`}
+            >
+              {initials}
+            </span>
+
+            <span className="max-w-[66px] sm:max-w-[96px] truncate font-bold text-[#FAF7F2]">
+              {opp.name}
+            </span>
+
             {finished ? (
-              <span className="px-1.5 py-0.2 rounded-full bg-gradient-to-b from-[#FFF6D4] to-[#F6DB7D] border border-[#DFB03A] text-[10px] font-black text-[#8B4707] shadow-2xs whitespace-nowrap">
+              <span className="px-1.5 py-0.2 rounded-full bg-gradient-to-b from-[#FCE181] to-[#D9A226] text-[9.5px] font-black text-[#1B1304] whitespace-nowrap shrink-0">
                 {getLocalizedHez2PlaceBadge(finishIdx + 1, lang)}
               </span>
             ) : (
-              <span className="px-1.5 py-0.2 rounded-full bg-white border border-[#EAE4DC] text-[10px] font-black text-[#376570] tabular-nums whitespace-nowrap">
-                🃏 {oppHandCount}
+              <span className="px-1.5 py-0.2 rounded-full bg-[#061818]/90 border border-[#E5B53B]/35 text-[10px] font-black text-[#F6D576] tabular-nums whitespace-nowrap shrink-0">
+                {oppHandCount}
               </span>
             )}
           </button>
         </div>
 
-        {/* Fanned Face-Down Carta Arc OR Glossy 3D Podium Medallion */}
+        {/* Fanned Face-Down Carta Arc OR Gold Podium Medallion */}
         {finished ? (
-          <div className="px-3.5 py-1.5 rounded-2xl bg-gradient-to-b from-[#FFF9E3] via-[#FDEEB7] to-[#F4D571] border-2 border-[#DFA92C] border-b-[3px] border-b-[#B5821A] shadow-[0_6px_14px_rgba(24,42,48,0.34),inset_0_1px_1px_rgba(255,255,255,0.85)] text-xs font-black text-[#7C3E08] flex items-center gap-1.5">
-            <span>{getLocalizedHez2PlaceBadge(finishIdx + 1, lang)}</span>
+          <div className="px-3 py-1 rounded-xl bg-gradient-to-b from-[#FCE181] to-[#D49A22] border border-[#FFF8D2] shadow-[0_6px_16px_rgba(0,0,0,0.45)] text-[11px] font-black text-[#1A1305]">
+            {getLocalizedHez2PlaceBadge(finishIdx + 1, lang)}
           </div>
         ) : (
           <div
             className="relative flex items-center justify-center pt-0.5"
-            style={{ height: isSide ? 48 : 54 }}
+            style={{ height: isSide ? 42 : 46 }}
           >
             {Array.from({ length: visibleBacks }).map((_, idx) => {
               const mid = (visibleBacks - 1) / 2;
               const offset = idx - mid;
-              const rot = offset * (isSide ? 6 : 5.5);
-              const lift = Math.abs(offset) * 1.5;
+              const rot = offset * (isSide ? 5.5 : 5);
+              const lift = Math.abs(offset) * 1.4;
               return (
                 <div
                   key={idx}
@@ -677,13 +861,13 @@ export function Hez2Game({
                 >
                   <CartaCard
                     faceDown
-                    className={isSide ? 'w-[30px] sm:w-[34px]' : 'w-[33px] sm:w-[38px]'}
+                    className={isSide ? 'w-[28px] sm:w-[33px]' : 'w-[30px] sm:w-[36px]'}
                   />
                 </div>
               );
             })}
             {oppHandCount > visibleBacks && (
-              <span className="ms-1 px-1.5 py-0.5 rounded-full bg-[#1F242D]/85 text-white text-[9px] font-black tabular-nums">
+              <span className="ms-1 px-1.5 py-0.5 rounded-full bg-[#071919]/92 border border-[#E5B53B]/45 text-[#F6D576] text-[9px] font-black tabular-nums">
                 +{oppHandCount - visibleBacks}
               </span>
             )}
@@ -693,76 +877,72 @@ export function Hez2Game({
     );
   };
 
-  const turnPromptText = useMemo(() => {
-    if (state.isRoundOver) return t.hez2RoundOverTitle;
-    if (isAwaitingMySuit) return t.hez2ChooseSuitTitle;
-    if (state.awaitingSuitPlayerId) {
-      const chooser = state.players.find((p) => p.id === state.awaitingSuitPlayerId);
-      return `${chooser?.name ?? ''} · ${t.hez2ChoosingSuitWait}`;
-    }
-    if (isMyTurn) {
-      return t.parcheesiYourTurn;
-    }
-    return `${t.hez2WaitingTurn} ${currentPlayer?.name ?? ''}…`;
-  }, [
-    state.isRoundOver,
-    state.awaitingSuitPlayerId,
-    state.players,
-    isAwaitingMySuit,
-    isMyTurn,
-    currentPlayer,
-    t,
-  ]);
+  const localHex = ROOM_SEAT_HEX[localPlayer?.color ?? 'coral'];
+  const localInitials =
+    localPlayer?.name.trim().slice(0, 2).toUpperCase() || `P${localSeat + 1}`;
+  const localEarned = state.isRoundOver
+    ? (potSummary.payoutsByPlayerId[localPlayerId] ?? 0)
+    : 0;
 
   return (
     <div
       data-testid="hez2-game-view"
       onPointerDown={() => hez2Audio.unlock()}
-      className="relative h-[100dvh] w-full overflow-hidden select-none overscroll-none bg-[#FAF7F2] text-[#1F242D] flex flex-col"
+      className="relative h-[100dvh] w-full overflow-hidden flex flex-col justify-between select-none overscroll-none bg-[#051414] text-[#FAF7F2]"
+      style={{
+        backgroundImage:
+          'radial-gradient(ellipse at 50% 0%, rgba(229,181,59,0.11) 0%, rgba(12,46,44,0.45) 45%, rgba(5,20,20,1) 100%)',
+      }}
     >
-      {/* Subtle Cream & Gold Moroccan Corner Ornaments */}
-      <CornerStarOrnament className="fixed top-10 left-1 z-0" />
-      <CornerStarOrnament className="fixed top-10 right-1 z-0" />
-      <CornerStarOrnament className="fixed bottom-2 left-1 z-0" />
-      <CornerStarOrnament className="fixed bottom-2 right-1 z-0" />
-
       {/* ================================================================
-          TOP BOUTIQUE HUD BAR (Zero Room Code, Zero Footer)
+          TOP RIAD ROYAL OBSIDIAN-GOLD HUD BAR
          ================================================================ */}
       <header
         data-testid="hez2-top-hud"
-        className="pwa-safe-top relative z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/95 px-2.5 sm:px-4 pt-1.5 pb-1.5 space-y-1.5"
+        className="pwa-safe-top relative z-30 shrink-0 w-full border-b border-[#E5B53B]/28 bg-[#071B1B]/90 backdrop-blur-md px-2 sm:px-4 py-1.5"
       >
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-2">
+        <div className="max-w-6xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
           {/* Left: Lobby Return Pill */}
           <button
             type="button"
             data-testid="hez2-back-lobby"
             onClick={isHostOrAi ? onReturnToRoomMenu : onRequestLeaveRoom}
             title={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
-            className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#FFFDF9] border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] text-xs font-extrabold text-[#1F242D] transition-all cursor-pointer shrink-0"
+            className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0B2221]/85 hover:bg-[#113331] backdrop-blur-md border border-[#E5B53B]/40 text-xs font-bold tracking-tight text-[#FAF7F2] transition-colors cursor-pointer shrink-0 touch-manipulation"
           >
-            <ArrowLeft className="w-3.5 h-3.5 text-[#FF6B57] shrink-0 rtl:rotate-180" />
-            <span>{t.lobbyShort}</span>
+            <ArrowLeft className="w-3.5 h-3.5 text-[#F6D576] shrink-0 rtl:rotate-180" />
+            <span className="hidden xs:inline sm:inline">{t.lobbyShort}</span>
           </button>
 
-          {/* Center: Sculpted TitritGames + Hez 2 Pill + Live Casino Pot when staked */}
+          {/* Center: Sculpted Brand Pill + Live Wallet Coin Balance */}
           <div className="flex items-center justify-center gap-1.5 min-w-0">
             <div
               data-testid="hez2-brand-pill"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-white border border-[#EAE4DC] shadow-2xs min-w-0"
+              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-[#0B2221]/85 backdrop-blur-md border border-[#E5B53B]/40 shadow-xs min-w-0"
             >
-              <span className="hidden xs:inline sm:inline font-extrabold tracking-tight text-xs sm:text-sm text-[#1F242D] whitespace-nowrap">
-                Titrit<span className="text-[#FF6B57]">Games</span>
+              <span className="hidden sm:inline font-extrabold tracking-tight text-xs sm:text-sm text-[#FAF7F2] whitespace-nowrap">
+                Titrit<span className="text-[#F6D576]">Games</span>
               </span>
-              <span className="px-2 py-0.5 rounded-full bg-[#FFE8E2] border border-[#FFC7BC] text-[10px] font-black text-[#C83B28] whitespace-nowrap">
+              <span className="px-2 py-0.5 rounded-full bg-[#E5B53B]/20 border border-[#E5B53B]/55 text-[10px] font-black tracking-tight text-[#FFE38E] whitespace-nowrap">
                 {t.hez2ShortTitle}
               </span>
             </div>
-            <LivePotBadge activeStake={activeStake} compact />
+
+            {/* Live Wallet Coin Counter Pill (rolls up on win!) */}
+            <div
+              data-testid="hez2-wallet-pill"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0B2221]/85 backdrop-blur-md border border-[#E5B53B]/45 text-[11px] sm:text-xs font-extrabold text-[#FFE38E] tabular-nums shadow-xs shrink-0"
+            >
+              <Hez2GoldCoinIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
+              {state.isRoundOver && balanceBeforeWin !== null && localEarned > 0 ? (
+                <Hez2RollingCounter from={balanceBeforeWin} to={walletCoins} durationMs={850} />
+              ) : (
+                <span>{walletCoins.toLocaleString()}</span>
+              )}
+            </div>
           </div>
 
-          {/* Right: Quick Rules + Voice/Mute + Shared YouTube-style Fullscreen */}
+          {/* Right: Rules + Mic/Voice + Audio Settings + Fullscreen */}
           <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             <button
               type="button"
@@ -770,32 +950,32 @@ export function Hez2Game({
               onClick={() => setRulesOpen(true)}
               title={t.rulesShort}
               aria-label={t.rulesShort}
-              className="min-h-[34px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full bg-white hover:bg-[#FFFDF9] border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] text-xs font-extrabold text-[#1F242D] transition-colors cursor-pointer"
+              className="min-h-[34px] inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 rounded-full bg-[#0B2221]/85 hover:bg-[#113331] backdrop-blur-md border border-[#E5B53B]/40 text-xs font-bold tracking-tight text-[#FAF7F2] transition-colors cursor-pointer touch-manipulation"
             >
-              <BookOpen className="w-3.5 h-3.5 text-[#FF6B57] shrink-0" />
-              <span className="hidden sm:inline">{t.rulesShort}</span>
+              <BookOpen className="w-3.5 h-3.5 text-[#F6D576] shrink-0" />
+              <span className="hidden md:inline">{t.rulesShort}</span>
             </button>
 
-            <div className="inline-flex items-center gap-1 px-2 py-0.5 min-h-[34px] rounded-full bg-white border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] text-[11px] font-bold">
+            <div className="inline-flex items-center gap-1 px-2 py-0.5 min-h-[34px] rounded-full bg-[#0B2221]/85 backdrop-blur-md border border-[#E5B53B]/40 text-[11px] font-bold text-[#FAF7F2]">
               {showDuoVoiceStatus && (
                 <>
                   {isVoiceBlocked ? (
                     <button
                       type="button"
                       onClick={onRetryVoiceCall}
-                      className="inline-flex items-center gap-1 text-[#DC2626] hover:underline cursor-pointer"
+                      className="inline-flex items-center gap-1 text-[#FCA5A5] hover:underline cursor-pointer"
                     >
                       <span>{voiceDot}</span>
                       <span className="hidden sm:inline">{voiceShortText}</span>
                       <RefreshCw className="w-3 h-3" />
                     </button>
                   ) : (
-                    <span className="inline-flex items-center gap-1 text-[#15803D]">
+                    <span className="inline-flex items-center gap-1 text-[#86EFAC]">
                       <span>{voiceDot}</span>
                       <span className="hidden md:inline">{voiceShortText}</span>
                     </span>
                   )}
-                  <span className="text-[#D6CBBB]">·</span>
+                  <span className="text-[#E5B53B]/35">·</span>
                 </>
               )}
               <button
@@ -807,16 +987,16 @@ export function Hez2Game({
                 aria-pressed={micMuted}
                 className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full transition-all cursor-pointer touch-manipulation ${
                   micMuted
-                    ? 'bg-[#FEE2E2] text-[#DC2626]'
+                    ? 'bg-[#EF4444]/20 text-[#FCA5A5]'
                     : localAudioLevel > 0.12
-                      ? 'bg-[#ECFDF5] text-[#15803D] ring-2 ring-[#22C55E]/40'
-                      : 'text-[#1F242D] hover:bg-[#FAF7F2]'
+                      ? 'bg-[#22C55E]/20 text-[#86EFAC] ring-2 ring-[#22C55E]/45'
+                      : 'text-[#FAF7F2] hover:bg-white/10'
                 }`}
               >
                 {micMuted ? (
                   <MicOff className="w-3.5 h-3.5 shrink-0" />
                 ) : (
-                  <Mic className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                  <Mic className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
                 )}
                 <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
               </button>
@@ -834,192 +1014,105 @@ export function Hez2Game({
             />
           </div>
         </div>
-
-        {/* 2–4 Player Pills Strip (Avatars, Turn Glow, Card Count / Podium Medals, Throw Targets) */}
-        <div
-          data-testid="hez2-player-pills"
-          className="max-w-4xl mx-auto flex items-center justify-center gap-1 sm:gap-2 w-full"
-        >
-          {state.players.map((p) => {
-            const isMe = p.id === localPlayerId;
-            const hex = ROOM_SEAT_HEX[p.color];
-            const cardCount = state.hands[p.id]?.length ?? 0;
-            const finishIdx = state.finishedOrder.indexOf(p.id);
-            const finished = finishIdx >= 0;
-            const isTurn =
-              !state.isRoundOver &&
-              (state.awaitingSuitPlayerId === p.id ||
-                (state.awaitingSuitPlayerId === null && currentPlayer?.id === p.id));
-            const speaking = isMe ? localSpeaking : Boolean(remoteSpeakingBySeat[p.seat]);
-            const initials = p.name.trim().slice(0, 2).toUpperCase() || `P${p.seat + 1}`;
-            const compactMobile = state.players.length >= 3;
-
-            const pillInner = (
-              <>
-                <span
-                  style={{ backgroundColor: hex.dot }}
-                  className={`${
-                    compactMobile ? 'w-2.5 h-2.5 sm:w-6 sm:h-6' : 'w-5 h-5 sm:w-6 sm:h-6'
-                  } rounded-full text-white text-[10px] font-black flex items-center justify-center shrink-0 ${
-                    speaking ? 'ring-2 ring-[#68B684] animate-pulse' : ''
-                  }`}
-                >
-                  <span className={compactMobile ? 'hidden sm:inline' : 'inline'}>{initials}</span>
-                </span>
-                <span
-                  className={`${
-                    compactMobile
-                      ? 'text-[10px] sm:text-[11px] max-w-[44px] sm:max-w-[92px]'
-                      : 'text-[11px] max-w-[80px] sm:max-w-[110px]'
-                  } font-extrabold text-[#1F242D] truncate`}
-                >
-                  {p.name}
-                </span>
-                {finished ? (
-                  <span className="px-1 sm:px-1.5 py-0.5 rounded-full bg-[#FEF6DC] border border-[#F3D677] text-[9.5px] sm:text-[10px] font-black text-[#92400E] whitespace-nowrap shrink-0">
-                    {getLocalizedHez2PlaceBadge(finishIdx + 1, lang)}
-                  </span>
-                ) : (
-                  <span className="px-1 sm:px-1.5 py-0.5 rounded-full bg-[#FAF7F2] border border-[#EAE4DC] text-[9.5px] sm:text-[10px] font-black text-[#3E7682] tabular-nums whitespace-nowrap shrink-0">
-                    🃏{cardCount}
-                  </span>
-                )}
-              </>
-            );
-
-            const isSkipped = skippedPlayerId === p.id;
-            const pillClasses = `relative inline-flex items-center gap-1 sm:gap-1.5 ${
-              compactMobile ? 'ps-1.5 pe-1 sm:ps-1 sm:pe-2' : 'ps-1 pe-2'
-            } py-0.5 rounded-full bg-white border transition-all min-w-0 ${
-              isSkipped
-                ? 'border-[#5BA4E5] ring-2 ring-[#5BA4E5]/75 shadow-[0_0_16px_rgba(91,164,229,0.45)]'
-                : isTurn
-                  ? 'border-[#FF6B57] ring-2 ring-[#E8B931]/65 shadow-[0_4px_14px_rgba(255,107,87,0.22)]'
-                  : 'border-[#EAE4DC] shadow-2xs'
-            }`;
-
-            if (!isMe) {
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  data-testid={`hez2-pill-seat-${p.seat}`}
-                  data-reaction-target={`seat-${p.seat}`}
-                  aria-label={`${t.reactionTapToThrowAria} ${p.name}`}
-                  onClick={(e) => {
-                    setThrowTarget({
-                      seat: p.seat,
-                      name: p.name,
-                      rect: e.currentTarget.getBoundingClientRect(),
-                    });
-                  }}
-                  className={`${pillClasses} cursor-pointer hover:border-[#FF6B57]/60`}
-                >
-                  {pillInner}
-                </button>
-              );
-            }
-
-            return (
-              <div
-                key={p.id}
-                data-testid={`hez2-pill-seat-${p.seat}`}
-                data-reaction-target={`seat-${p.seat}`}
-                className={pillClasses}
-              >
-                {pillInner}
-              </div>
-            );
-          })}
-        </div>
       </header>
 
       {/* ================================================================
-          MAIN BOUTIQUE 3D HONEY-OAK & SLATE-TEAL CARD TABLE (dir="ltr")
+          MAIN LUXURY RIAD ROYAL CARD TABLE (Carved Walnut + Emerald Felt)
          ================================================================ */}
       <main
         dir="ltr"
         className="relative z-10 flex-1 min-h-0 w-full max-w-6xl mx-auto px-2 sm:px-5 pt-2 pb-1 flex flex-col justify-between gap-1.5 sm:gap-2"
       >
-        {/* Sculpted 3D Honey-Oak Rounded Table Frame */}
+        {/* Dark Carved Walnut & Brushed 24K Gold Beveled Frame */}
         <div
           data-testid="hez2-card-table"
-          className="relative flex-1 min-h-0 rounded-[32px] sm:rounded-[46px] p-2.5 sm:p-4 bg-gradient-to-b from-[#CE9460] via-[#B57845] to-[#8B552B] border-2 border-[#73431E] shadow-[0_22px_46px_rgba(35,24,14,0.28),0_6px_14px_rgba(35,24,14,0.18),inset_0_2px_3px_rgba(255,240,214,0.58),inset_0_-3px_6px_rgba(74,40,14,0.45)] flex flex-col"
+          className="relative flex-1 min-h-0 rounded-[28px] sm:rounded-[42px] p-2 sm:p-3.5 bg-gradient-to-b from-[#452B1A] via-[#2B190E] to-[#1A0E08] border border-[#E5B53B]/45 shadow-[0_24px_56px_rgba(0,0,0,0.62),inset_0_1px_1px_rgba(246,213,118,0.34),inset_0_-3px_8px_rgba(0,0,0,0.6)] flex flex-col"
         >
-          {/* Subtle wood-grain horizontal sheen & corner miter bevel lines */}
+          {/* Subtle inner brushed-gold filigree bevel */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-[2px] rounded-[30px] sm:rounded-[44px] border border-[#F5D6B0]/35"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute top-3 left-3 w-4 h-[1.5px] bg-[#6F3E18]/45 rotate-45 origin-top-left"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute top-3 right-3 w-4 h-[1.5px] bg-[#6F3E18]/45 -rotate-45 origin-top-right"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-3 left-3 w-4 h-[1.5px] bg-[#5E3312]/50 -rotate-45 origin-bottom-left"
-          />
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute bottom-3 right-3 w-4 h-[1.5px] bg-[#5E3312]/50 rotate-45 origin-bottom-right"
+            className="pointer-events-none absolute inset-[2px] rounded-[26px] sm:rounded-[40px] border border-[#E5B53B]/25"
           />
 
-          {/* 8 Inlaid Brushed-Gold 4-Point Star Studs along Honey-Oak Rails */}
-          <GoldRailStud className="top-[3px] sm:top-[5px] left-1/2 -translate-x-1/2" />
-          <GoldRailStud className="bottom-[3px] sm:bottom-[5px] left-1/2 -translate-x-1/2" />
-          <GoldRailStud className="left-[3px] sm:left-[5px] top-1/2 -translate-y-1/2" />
-          <GoldRailStud className="right-[3px] sm:right-[5px] top-1/2 -translate-y-1/2" />
-          <GoldRailStud className="top-[3px] sm:top-[5px] left-[22%]" />
-          <GoldRailStud className="top-[3px] sm:top-[5px] right-[22%]" />
-          <GoldRailStud className="bottom-[3px] sm:bottom-[5px] left-[22%]" />
-          <GoldRailStud className="bottom-[3px] sm:bottom-[5px] right-[22%]" />
+          {/* 8 Inlaid Brushed-Gold 4-Point Rail Studs */}
+          <GoldRailStud className="top-[2px] sm:top-[4px] left-1/2 -translate-x-1/2" />
+          <GoldRailStud className="bottom-[2px] sm:bottom-[4px] left-1/2 -translate-x-1/2" />
+          <GoldRailStud className="left-[2px] sm:left-[4px] top-1/2 -translate-y-1/2" />
+          <GoldRailStud className="right-[2px] sm:right-[4px] top-1/2 -translate-y-1/2" />
+          <GoldRailStud className="top-[2px] sm:top-[4px] left-[22%]" />
+          <GoldRailStud className="top-[2px] sm:top-[4px] right-[22%]" />
+          <GoldRailStud className="bottom-[2px] sm:bottom-[4px] left-[22%]" />
+          <GoldRailStud className="bottom-[2px] sm:bottom-[4px] right-[22%]" />
 
-          {/* Recessed Inner Wood Cushion Lip & Velvety Slate-Teal Illuminated Felt */}
+          {/* Deep Royal Emerald Velvet Felt */}
           <div
-            className="relative flex-1 min-h-0 rounded-[22px] sm:rounded-[34px] overflow-hidden border-[3px] border-[#5D3719]/80 shadow-[inset_0_0_14px_rgba(12,32,38,0.58),inset_0_10px_28px_rgba(14,36,44,0.46)] flex flex-col justify-between p-2 sm:p-4"
+            className="relative flex-1 min-h-0 rounded-[20px] sm:rounded-[32px] overflow-hidden border border-[#E5B53B]/45 shadow-[inset_0_0_60px_rgba(0,0,0,0.55)] flex flex-col justify-between p-2 sm:p-4"
             style={{
               background:
-                'radial-gradient(ellipse at 50% 45%, #659BA6 0%, #4A7E8A 56%, #376570 100%)',
+                'radial-gradient(ellipse at 50% 45%, #164E49 0%, #0C2E2C 56%, #061818 100%)',
             }}
           >
-            {/* Subtle fine felt cloth grain (opacity 0.05) */}
+            {/* Subtle fine felt cloth grain */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 opacity-[0.05] mix-blend-overlay"
+              className="pointer-events-none absolute inset-0 opacity-[0.045] mix-blend-overlay"
               style={{ backgroundImage: FELT_CLOTH_GRAIN_SVG }}
             />
-            {/* Delicate Gold Stitched Felt Border & Subtle Center Medallion */}
+
+            {/* Delicate Gold Stitched Felt Frame */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-2.5 sm:inset-4 rounded-[16px] sm:rounded-[24px] border border-dashed border-[#E8C772]/32"
+              className="pointer-events-none absolute inset-2 sm:inset-3.5 rounded-[14px] sm:rounded-[24px] border border-dashed border-[#E5B53B]/22"
             />
+
+            {/* Low-opacity Moroccan 8-Point Zellige Star Watermark centered beneath piles */}
             <svg
-              viewBox="0 0 200 200"
+              viewBox="0 0 220 220"
               aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-44 h-44 sm:w-64 sm:h-64 opacity-[0.09] text-[#F5DC93]"
+              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 sm:w-72 sm:h-72 opacity-[0.06] text-[#F6D576]"
               fill="none"
             >
-              <g transform="translate(100, 100)">
-                <circle r="76" stroke="currentColor" strokeWidth="1.5" />
-                <rect x="-46" y="-46" width="92" height="92" stroke="currentColor" strokeWidth="1.5" />
+              <g transform="translate(110, 110)">
+                <circle r="86" stroke="currentColor" strokeWidth="1.4" />
+                <circle r="66" stroke="currentColor" strokeWidth="1" strokeDasharray="4 4" />
+                <rect x="-52" y="-52" width="104" height="104" stroke="currentColor" strokeWidth="1.6" />
                 <rect
-                  x="-46"
-                  y="-46"
-                  width="92"
-                  height="92"
+                  x="-52"
+                  y="-52"
+                  width="104"
+                  height="104"
                   transform="rotate(45)"
                   stroke="currentColor"
-                  strokeWidth="1.5"
+                  strokeWidth="1.6"
+                />
+                <rect x="-28" y="-28" width="56" height="56" stroke="currentColor" strokeWidth="1.2" />
+                <rect
+                  x="-28"
+                  y="-28"
+                  width="56"
+                  height="56"
+                  transform="rotate(45)"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
                 />
               </g>
             </svg>
 
-            {/* TOP OPPONENT ZONE (2P: 1 centered | 3P: 2 top-left & top-right | 4P: top center + mobile upper-left/right arc) */}
-            <div className="relative z-10 flex flex-col items-center w-full gap-1.5 min-h-[64px] sm:min-h-[82px]">
+            {/* GPU-Composited Match-Start Stake Ante-In & Winner Coin Shower Overlays */}
+            <Hez2AnteCoinFlightOverlay
+              active={anteFlightActive}
+              seats={seatedAnchors}
+              potTotal={potSummary.potTotal}
+              t={t}
+            />
+            <Hez2WinnerCoinShowerOverlay
+              active={winShowerActive}
+              winnerAnchor={winnerAnchor}
+              earnedAmount={primaryWinEarned}
+            />
+
+            {/* TOP OPPONENT ZONE */}
+            <div className="relative z-10 flex flex-col items-center w-full gap-1 min-h-[60px] sm:min-h-[76px]">
               {arrangedOpponents.length === 1 && renderOpponentSeat(arrangedOpponents[0], 'top')}
               {arrangedOpponents.length === 2 && (
                 <div className="w-full flex items-start justify-between px-1 sm:px-8 gap-2">
@@ -1030,8 +1123,8 @@ export function Hez2Game({
               {arrangedOpponents.length >= 3 && (
                 <>
                   {renderOpponentSeat(arrangedOpponents[1], 'top')}
-                  {/* Mobile Portrait (< sm): Left & Right opponents sit cleanly in upper arc above center piles */}
-                  <div className="w-full flex sm:hidden items-start justify-between px-1 pt-0.5 gap-2">
+                  {/* Mobile Portrait (< sm): Left & Right opponents sit cleanly in upper arc */}
+                  <div className="w-full flex sm:hidden items-start justify-between px-0.5 pt-0.5 gap-2">
                     {renderOpponentSeat(arrangedOpponents[0], 'top-left')}
                     {renderOpponentSeat(arrangedOpponents[2], 'top-right')}
                   </div>
@@ -1040,27 +1133,33 @@ export function Hez2Game({
             </div>
 
             {/* MIDDLE ROW: Desktop Left Opponent (4P) + CENTER PLAY ZONE + Desktop Right Opponent (4P) */}
-            <div className="relative z-10 flex-1 min-h-0 flex items-center justify-between gap-1 sm:gap-4 px-0.5 sm:px-2">
+            <div className="relative z-10 flex-1 min-h-0 flex items-center justify-between gap-1 sm:gap-3 px-0.5 sm:px-2">
               {/* Left Opponent in 4-Player Mode (Tablet / Desktop) */}
               <div className="hidden sm:flex shrink-0 items-center justify-start">
                 {arrangedOpponents.length >= 3 && renderOpponentSeat(arrangedOpponents[0], 'left')}
               </div>
 
-              {/* CENTER PLAY ZONE: Micro-Toast + Draw Pile + Attack Badge + Discard Pile + Active Suit Pill */}
+              {/* CENTER PLAY ZONE: Pot Badge + Action Toast + Draw Pile (+ Penalty Pill) + Discard Pile + Wished Suit Mini-Card */}
               <div className="relative flex-1 flex flex-col items-center justify-center gap-2 sm:gap-3">
-                {/* Brief Non-Blocking Action Micro-Toast */}
-                <div className="min-h-[26px] flex items-center justify-center">
+                {/* Sculpted 24K Table Pot Badge & Non-Blocking Action Toast */}
+                <div className="min-h-[28px] flex flex-wrap items-center justify-center gap-2">
+                  <Hez2TablePotBadge
+                    potSummary={potSummary}
+                    potPopKey={potPopKey}
+                    rollingFromZero={potRollingFromZero}
+                    t={t}
+                  />
                   <AnimatePresence mode="wait">
                     {activeToast && (
                       <motion.div
                         key={activeToast.seq}
                         data-testid="hez2-action-toast"
                         dir={t.dir}
-                        initial={{ opacity: 0, y: 8, scale: 0.92 }}
+                        initial={{ opacity: 0, y: 6, scale: 0.92 }}
                         animate={{ opacity: 1, y: 0, scale: 1 }}
                         exit={{ opacity: 0, y: -6, scale: 0.94 }}
-                        transition={{ duration: 0.2 }}
-                        className="px-3 py-1 rounded-full bg-[#FAF7F2]/96 border border-[#EAE4DC] shadow-[0_6px_18px_rgba(16,40,48,0.28)] text-[11px] sm:text-xs font-extrabold text-[#1F242D] whitespace-nowrap"
+                        transition={{ duration: 0.18 }}
+                        className="px-3 py-1 rounded-full bg-[#0B2221]/90 backdrop-blur-md border border-[#E5B53B]/45 shadow-[0_8px_20px_rgba(0,0,0,0.42)] text-[11px] sm:text-xs font-bold tracking-tight text-[#FAF7F2] whitespace-nowrap"
                       >
                         {formatHez2ActionToast(activeToast, lang)}
                       </motion.div>
@@ -1068,137 +1167,120 @@ export function Hez2Game({
                   </AnimatePresence>
                 </div>
 
-                {/* Draw Pile + Floating Coral Attack Badge + Discard Pile */}
-                <div className="relative flex items-center justify-center gap-5 sm:gap-9">
-                  {/* 3D STACKED DRAW PILE (Strictly Neutral — Zero Hints or Halo) */}
-                  <div className="relative flex flex-col items-center">
-                    <button
-                      type="button"
-                      data-testid="hez2-draw-pile"
-                      disabled={!isMyTurn}
-                      onClick={() => dispatchLocalAction({ type: 'DRAW_CARD' })}
-                      aria-label={t.hez2DrawAction}
-                      className={`group relative transition-transform duration-200 ${
-                        isMyTurn
-                          ? 'cursor-pointer hover:-translate-y-1 active:translate-y-0.5'
-                          : 'cursor-default'
-                      }`}
-                    >
-                      {/* Physical 3D stacked ivory card-edge thickness layers */}
-                      {state.deck.length > 10 && (
-                        <div className="absolute inset-0 translate-x-[5px] translate-y-[6px] rounded-[10px] bg-[#C8BA9F] border border-[#A89A7E] shadow-md" />
-                      )}
-                      {state.deck.length > 5 && (
-                        <div className="absolute inset-0 translate-x-[3.2px] translate-y-[4px] rounded-[10px] bg-[#E2D7C3] border border-[#BFB196]" />
-                      )}
-                      {state.deck.length > 1 && (
-                        <div className="absolute inset-0 translate-x-[1.6px] translate-y-[2px] rounded-[10px] bg-[#F4ECE0] border border-[#D4C7B0]" />
-                      )}
-
-                      <div className="relative">
-                        <CartaCard faceDown className="w-[66px] sm:w-[82px]" />
-                      </div>
-
-                      {/* Remaining Deck Count Badge */}
-                      <span
-                        data-testid="hez2-deck-count"
-                        className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#1F242D]/92 border border-[#E8C772]/70 text-[10px] font-black text-[#FFFDF8] tabular-nums shadow-sm whitespace-nowrap"
-                      >
-                        {state.deck.length}
-                      </span>
-                    </button>
-                  </div>
-
-                  {/* FLOATING GLOSSY 3D ATTACK STACK BADGE (+2/+4/+6/+8 or +1/+2/+3) */}
-                  <AnimatePresence>
-                    {state.pendingDrawCount > 0 && state.pendingAttackRank !== null && (
-                      <motion.div
-                        key={`atk-${state.pendingAttackRank}-${state.pendingDrawCount}`}
-                        data-testid="hez2-attack-badge"
-                        initial={{ scale: 0.48, y: 12, opacity: 0 }}
-                        animate={{ scale: 1, y: 0, opacity: 1 }}
-                        exit={{ scale: 0.6, opacity: 0 }}
-                        transition={{ type: 'spring', stiffness: 430, damping: 20 }}
-                        className={`absolute -top-7 left-1/2 -translate-x-1/2 z-30 px-3.5 py-1 rounded-full border-2 border-white shadow-[0_8px_22px_rgba(180,38,24,0.48),inset_0_1px_2px_rgba(255,255,255,0.65)] flex items-center gap-1.5 ${
-                          state.pendingAttackRank === 7
-                            ? 'bg-gradient-to-b from-[#FF7B69] to-[#DF412E] text-white'
-                            : 'bg-gradient-to-b from-[#F5CF58] to-[#D69B19] text-[#1F242D]'
+                {/* CENTER CARD ROW: (Draw Pile + Penalty Pill + Discard Pile) + Wished Suit Mini-Card */}
+                <div className="relative flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-6">
+                  <div className="relative flex items-center justify-center gap-4 sm:gap-7">
+                    {/* 3D STACKED DRAW PILE (Strictly Neutral — Zero Hints) */}
+                    <div className="relative flex flex-col items-center">
+                      <button
+                        type="button"
+                        data-testid="hez2-draw-pile"
+                        disabled={!isMyTurn}
+                        onClick={() => dispatchLocalAction({ type: 'DRAW_CARD' })}
+                        aria-label={t.hez2DrawAction}
+                        className={`group relative transition-transform duration-200 touch-manipulation ${
+                          isMyTurn
+                            ? 'cursor-pointer hover:-translate-y-1 active:translate-y-0.5'
+                            : 'cursor-default'
                         }`}
                       >
-                        <span className="text-sm sm:text-base font-black tracking-tight tabular-nums">
-                          +{state.pendingDrawCount}
-                        </span>
-                        <span className="text-[10px] font-extrabold opacity-90 whitespace-nowrap">
-                          ({state.pendingAttackRank})
-                        </span>
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
+                        {/* Physical 3D stacked ivory card-edge thickness layers */}
+                        {state.deck.length > 10 && (
+                          <div className="absolute inset-0 translate-x-[5px] translate-y-[6px] rounded-[10px] bg-[#C6B89C] border border-[#9E8F73] shadow-[0_12px_24px_rgba(0,0,0,0.48)]" />
+                        )}
+                        {state.deck.length > 5 && (
+                          <div className="absolute inset-0 translate-x-[3.2px] translate-y-[4px] rounded-[10px] bg-[#E2D6C0] border border-[#B9AA8F]" />
+                        )}
+                        {state.deck.length > 1 && (
+                          <div className="absolute inset-0 translate-x-[1.6px] translate-y-[2px] rounded-[10px] bg-[#F4ECE0] border border-[#D4C7B0]" />
+                        )}
 
-                  {/* ORGANIC ANGLED FACE-UP DISCARD PILE */}
-                  <div
-                    data-testid="hez2-discard-pile"
-                    className="relative w-[68px] sm:w-[84px] aspect-[2/3.25] flex items-center justify-center"
-                  >
-                    {/* 2–3 prior discarded cards peeking underneath (-6°, +4°, -2°) */}
-                    {peekDiscards.map((card, idx) => (
-                      <div
-                        key={card.id}
-                        style={{
-                          transform: `rotate(${DISCARD_PEEK_ROTATIONS[idx % DISCARD_PEEK_ROTATIONS.length]}deg) translate(${(idx - 1) * 2.5}px, ${(idx - 1) * 2}px)`,
-                        }}
-                        className="absolute inset-0 flex items-center justify-center opacity-90 pointer-events-none"
-                      >
-                        <CartaCard
-                          card={card}
-                          showPowerBadge={false}
-                          className="w-[66px] sm:w-[82px]"
-                        />
-                      </div>
-                    ))}
+                        <div className="relative">
+                          <CartaCard faceDown className="w-[62px] sm:w-[82px]" />
+                        </div>
 
-                    {/* Current Top Face-Up Card with ~240ms smooth curved spring landing */}
-                    <AnimatePresence mode="popLayout">
-                      {topDiscard && (
-                        <motion.div
-                          key={`${topDiscard.id}-${state.discardPile.length}`}
-                          data-testid="hez2-top-discard-card"
-                          data-card-id={topDiscard.id}
-                          initial={{ opacity: 0, y: 36, scale: 0.84, rotate: -9 }}
-                          animate={{ opacity: 1, y: 0, scale: 1, rotate: 0 }}
-                          transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                          className="relative z-10"
+                        {/* Remaining Deck Count Pill */}
+                        <span
+                          data-testid="hez2-deck-count"
+                          className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#0B2221]/95 border border-[#E5B53B]/60 text-[10px] font-black text-[#FFE38E] tabular-nums shadow-md whitespace-nowrap"
                         >
-                          <CartaCard card={topDiscard} className="w-[66px] sm:w-[82px]" />
-                        </motion.div>
-                      )}
-                    </AnimatePresence>
-                  </div>
-                </div>
+                          {state.deck.length}
+                        </span>
+                      </button>
 
-                {/* DYNAMIC ACTIVE SUIT PILL (Circular Ace Crop from /carta-sheet.webp) */}
-                <motion.div
-                  key={suitPulseKey}
-                  data-testid="hez2-active-suit-pill"
-                  data-active-suit={state.activeSuit}
-                  dir={t.dir}
-                  initial={{ scale: 0.9 }}
-                  animate={{ scale: 1 }}
-                  transition={{ type: 'spring', stiffness: 450, damping: 20 }}
-                  style={{
-                    backgroundColor: activeSuitPalette.softBg,
-                    borderColor: activeSuitPalette.softBorder,
-                  }}
-                  className="inline-flex items-center gap-1.5 ps-1.5 pe-3 py-1 rounded-full border-2 shadow-[0_6px_16px_rgba(16,42,48,0.28)]"
-                >
-                  <SuitAceBadge suit={state.activeSuit} className="w-5 h-5 sm:w-6 sm:h-6" />
-                  <span
-                    className="text-[11px] sm:text-xs font-black tracking-tight whitespace-nowrap"
-                    style={{ color: activeSuitPalette.ink }}
-                  >
-                    {getLocalizedHez2SuitName(state.activeSuit, lang)}
-                  </span>
-                </motion.div>
+                      {/* VIVID PULSING CORAL-GOLD ACTIVE PENALTY PILL RIGHT BESIDE DRAW PILE */}
+                      <AnimatePresence>
+                        {state.pendingDrawCount > 0 && state.pendingAttackRank !== null && (
+                          <motion.div
+                            key={`atk-${state.pendingAttackRank}-${state.pendingDrawCount}`}
+                            data-testid="hez2-attack-badge"
+                            initial={{ scale: 0.55, opacity: 0 }}
+                            animate={{ scale: 1, opacity: 1 }}
+                            exit={{ scale: 0.6, opacity: 0 }}
+                            transition={{ type: 'spring', stiffness: 430, damping: 20 }}
+                            className={`hez2-penalty-pulse absolute -top-3.5 -right-4 sm:-right-5 z-30 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full border-2 border-[#FFF8D8] shadow-[0_8px_22px_rgba(220,56,42,0.58)] flex items-center gap-1 ${
+                              state.pendingAttackRank === 7
+                                ? 'bg-gradient-to-b from-[#FF6E5A] via-[#E53E2F] to-[#B92216] text-white'
+                                : 'bg-gradient-to-b from-[#FCE181] via-[#E5B53B] to-[#C28612] text-[#1C1405]'
+                            }`}
+                          >
+                            <span className="text-xs sm:text-sm font-black tracking-tight tabular-nums">
+                              +{state.pendingDrawCount}
+                            </span>
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+
+                    {/* ORGANIC ANGLED FACE-UP DISCARD PILE */}
+                    <div
+                      data-testid="hez2-discard-pile"
+                      className="relative w-[64px] sm:w-[84px] aspect-[2/3.25] flex items-center justify-center"
+                    >
+                      {/* 2–3 prior discarded cards peeking underneath (-6°, +4.5°, -2.5°) */}
+                      {peekDiscards.map((card, idx) => (
+                        <div
+                          key={card.id}
+                          style={{
+                            transform: `rotate(${DISCARD_PEEK_ROTATIONS[idx % DISCARD_PEEK_ROTATIONS.length]}deg) translate(${(idx - 1) * 2.5}px, ${(idx - 1) * 2}px)`,
+                          }}
+                          className="absolute inset-0 flex items-center justify-center opacity-90 pointer-events-none"
+                        >
+                          <CartaCard
+                            card={card}
+                            showPowerBadge={false}
+                            className="w-[62px] sm:w-[82px]"
+                          />
+                        </div>
+                      ))}
+
+                      {/* Current Top Face-Up Card with soft drop shadow & smooth 240ms landing */}
+                      <AnimatePresence mode="popLayout">
+                        {topDiscard && (
+                          <motion.div
+                            key={`${topDiscard.id}-${state.discardPile.length}`}
+                            data-testid="hez2-top-discard-card"
+                            data-card-id={topDiscard.id}
+                            initial={{ opacity: 0, y: 32, scale: 0.86, rotate: -7 }}
+                            animate={{ opacity: 1, y: 0, scale: 1, rotate: 1.5 }}
+                            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+                            className="relative z-10 drop-shadow-[0_14px_24px_rgba(0,0,0,0.48)]"
+                          >
+                            <CartaCard card={topDiscard} className="w-[62px] sm:w-[82px]" />
+                          </motion.div>
+                        )}
+                      </AnimatePresence>
+                    </div>
+                  </div>
+
+                  {/* SINGLE ACTIVE WISHED SUIT MINI-CARD BADGE (Beside discard on desktop/tablet, cleanly below on mobile) */}
+                  <Hez2WishedSuitMiniBadge
+                    activeSuit={state.activeSuit}
+                    suitPulseKey={suitPulseKey}
+                    lang={lang}
+                    t={t}
+                  />
+                </div>
               </div>
 
               {/* Right Opponent in 4-Player Mode (Tablet / Desktop) */}
@@ -1207,40 +1289,75 @@ export function Hez2Game({
               </div>
             </div>
 
-            {/* Subtle Turn Status Ribbon inside bottom of felt */}
-            <div className="relative z-10 flex items-center justify-center pt-1">
+            {/* BOTTOM FELT BAR: Centered Local Player Seat Chip + Compact Floating Turn Indicator Banner (clear of chat head) */}
+            <div className="relative z-10 flex flex-wrap items-center justify-center gap-2 pt-1 px-2">
+              {/* Local Player Seat Pill (Avatar + Speaking Ring + Golden Turn Halo + Card Count) */}
+              <div
+                data-testid={`hez2-pill-seat-${localSeat}`}
+                data-reaction-target={`seat-${localSeat}`}
+                className={`relative inline-flex items-center gap-1.5 ps-1 pe-2.5 py-0.5 rounded-full bg-[#0B2221]/88 backdrop-blur-md border text-[11px] font-bold tracking-tight text-[#FAF7F2] shadow-sm transition-all ${
+                  isMyTurn || isAwaitingMySuit
+                    ? 'border-[#F6D576] ring-2 ring-[#E5B53B]/70 shadow-[0_0_16px_rgba(229,181,59,0.35)]'
+                    : 'border-[#E5B53B]/35'
+                }`}
+              >
+                <span
+                  style={{ backgroundColor: localHex.dot }}
+                  className={`w-5 h-5 rounded-full text-white text-[9.5px] font-black flex items-center justify-center shrink-0 ${
+                    localSpeaking
+                      ? 'ring-2 ring-[#22C55E] shadow-[0_0_10px_rgba(34,197,94,0.85)]'
+                      : 'ring-1 ring-white/25'
+                  }`}
+                >
+                  {localInitials}
+                </span>
+                <span className="max-w-[76px] sm:max-w-[96px] truncate">
+                  {localPlayer?.name ?? t.youTag}
+                </span>
+                {isLocalFinished ? (
+                  <span className="px-1.5 py-0.2 rounded-full bg-gradient-to-b from-[#FCE181] to-[#D9A226] text-[9.5px] font-black text-[#1A1305]">
+                    {getLocalizedHez2PlaceBadge(localFinishIdx + 1, lang)}
+                  </span>
+                ) : (
+                  <span className="px-1.5 py-0.2 rounded-full bg-[#061818]/90 border border-[#E5B53B]/35 text-[10px] font-black text-[#F6D576] tabular-nums">
+                    {localHand.length}
+                  </span>
+                )}
+              </div>
+
+              {/* Compact Floating Turn Indicator Banner (Glowing Gold for Your Turn / Calm Ivory for Opponent) */}
               <div
                 data-testid="hez2-turn-banner"
                 dir={t.dir}
-                className={`inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-extrabold shadow-sm border transition-all ${
+                className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold tracking-tight backdrop-blur-md border transition-all ${
                   isMyTurn || isAwaitingMySuit
-                    ? 'bg-[#FFFDF8] text-[#1F242D] border-[#E8B931] ring-2 ring-[#E8B931]/40'
-                    : 'bg-[#1F3F48]/75 text-[#F4EFE6] border-white/15'
+                    ? 'bg-gradient-to-r from-[#2D220A]/95 via-[#3B2B0D]/95 to-[#2D220A]/95 text-[#FFE38E] border-[#F6D576]/85 shadow-[0_0_20px_rgba(229,181,59,0.34)]'
+                    : 'bg-[#0B2221]/85 text-[#FAF7F2]/92 border-[#E5B53B]/35'
                 }`}
               >
                 {(isMyTurn || isAwaitingMySuit) && (
-                  <span className="w-2 h-2 rounded-full bg-[#FF6B57] animate-pulse shrink-0" />
+                  <span className="w-2 h-2 rounded-full bg-[#F6D576] animate-pulse shrink-0 shadow-[0_0_8px_#F6D576]" />
                 )}
-                <span className="truncate max-w-[260px] sm:max-w-[420px]">{turnPromptText}</span>
+                <span className="truncate max-w-[180px] sm:max-w-[300px]">{turnBannerText}</span>
               </div>
             </div>
           </div>
         </div>
 
         {/* ================================================================
-            LOCAL PLAYER BOTTOM HAND FAN (z-20, Clear of Floating Chat Head)
+            LOCAL PLAYER BOTTOM HAND FAN (Zero-Hint, Clear of Floating Chat Head)
            ================================================================ */}
         <section
           aria-label={t.hez2YourHandAria}
-          className="pwa-safe-bottom relative z-20 shrink-0 w-full ps-3 pe-16 sm:px-20 pt-2.5 pb-1.5 flex items-end justify-center min-h-[122px] sm:min-h-[150px]"
+          className="pwa-safe-bottom relative z-20 shrink-0 w-full ps-3 pe-16 sm:px-20 pt-2 pb-1.5 flex items-end justify-center min-h-[118px] sm:min-h-[148px]"
         >
           {isLocalFinished && !state.isRoundOver ? (
             <div
               data-testid="hez2-local-finished-banner"
               dir={t.dir}
-              className="mb-3 px-4 py-2.5 rounded-2xl bg-[#FEF6DC] border-2 border-[#E8B931] shadow-md flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#92400E]"
+              className="mb-3 px-4 py-2.5 rounded-2xl bg-[#0B2221]/92 backdrop-blur-md border border-[#E5B53B]/65 shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#FFE38E]"
             >
-              <Trophy className="w-4 h-4 text-[#D97706] shrink-0" />
+              <Trophy className="w-4 h-4 text-[#F6D576] shrink-0" />
               <span>
                 {getLocalizedHez2PlaceBadge(localFinishIdx + 1, lang)} · {t.hez2WatchingOthersLive}
               </span>
@@ -1253,7 +1370,10 @@ export function Hez2Game({
               {localHand.map((card, idx) => {
                 const mid = (localHand.length - 1) / 2;
                 const offset = idx - mid;
-                const angle = Math.max(-10, Math.min(10, offset * (localHand.length > 7 ? 2.0 : 3.1)));
+                const angle = Math.max(
+                  -10,
+                  Math.min(10, offset * (localHand.length > 7 ? 2.0 : 3.1)),
+                );
                 const archDrop = Math.abs(offset) * (localHand.length > 7 ? 1.4 : 2.2);
                 const isShaking = rejectedShake?.cardId === card.id;
                 const shakeKeyframes =
@@ -1283,11 +1403,13 @@ export function Hez2Game({
                       rotate: angle,
                       scale: 1,
                     }}
-                    whileHover={isMyTurn ? { y: archDrop - 12, scale: 1.04, zIndex: 40 } : undefined}
+                    whileHover={
+                      isMyTurn ? { y: archDrop - 12, scale: 1.04, zIndex: 40 } : undefined
+                    }
                     whileTap={isMyTurn ? { y: archDrop - 6, scale: 0.98, zIndex: 40 } : undefined}
                     transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    aria-label={`${card.rank} ${getLocalizedHez2SuitName(card.suit, lang)}`}
-                    className={`relative rounded-[11px] opacity-100 focus:outline-none ${
+                    aria-label={`${card.rank} ${getLocalizedHez2CartaSuitLabel(card.suit, lang)}`}
+                    className={`relative rounded-[11px] opacity-100 focus:outline-none touch-manipulation ${
                       isMyTurn ? 'cursor-pointer' : 'cursor-default'
                     }`}
                   >
@@ -1295,7 +1417,7 @@ export function Hez2Game({
                       animate={{ x: shakeKeyframes }}
                       transition={{ duration: 0.22, ease: 'easeInOut' }}
                     >
-                      <CartaCard card={card} className="w-[68px] sm:w-[86px]" />
+                      <CartaCard card={card} className="w-[66px] sm:w-[86px]" />
                     </motion.div>
                   </motion.button>
                 );
@@ -1306,178 +1428,40 @@ export function Hez2Game({
       </main>
 
       {/* ================================================================
-          CENTERED 3D PASTEL SUIT PICKER MODAL (Played 11 — Wish / Change Suit)
+          FULL-CARD MOROCCAN CARTA WISH PICKER (Card 11 — Dheb/Hrawa/Syoufa/Koubass)
          ================================================================ */}
-      <AnimatePresence>
-        {isAwaitingMySuit && (
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            data-testid="hez2-suit-picker"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-[#1F242D]/50"
-          >
-            <motion.div
-              dir={t.dir}
-              initial={{ scale: 0.88, y: 16 }}
-              animate={{ scale: 1, y: 0 }}
-              exit={{ scale: 0.92, opacity: 0 }}
-              transition={{ type: 'spring', stiffness: 420, damping: 26 }}
-              className="w-full max-w-sm rounded-3xl bg-[#FAF7F2] border-2 border-[#EAE4DC] shadow-[0_24px_60px_rgba(31,36,45,0.28)] p-5 space-y-4 text-center"
-            >
-              <div className="space-y-1">
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#E6F6EF] border border-[#B9E8CE] text-[11px] font-black text-[#15803D]">
-                  <Sparkles className="w-3 h-3" />
-                  <span>11 · {t.hez2WishBadge}</span>
-                </span>
-                <h2 className="text-lg sm:text-xl font-extrabold text-[#1F242D]">
-                  {t.hez2ChooseSuitTitle}
-                </h2>
-                <p className="text-xs text-[#6B7280]">{t.hez2ChooseSuitSubtitle}</p>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5">
-                {HEZ2_SUITS.map((suit) => {
-                  const pal = HEZ2_SUIT_PALETTE[suit];
-                  return (
-                    <button
-                      key={suit}
-                      type="button"
-                      data-testid={`hez2-pick-suit-${suit}`}
-                      onClick={() => dispatchLocalAction({ type: 'CHOOSE_SUIT', suit })}
-                      style={{
-                        backgroundColor: pal.softBg,
-                        borderColor: pal.softBorder,
-                      }}
-                      className="min-h-[82px] rounded-2xl border-2 border-b-4 p-3 flex flex-col items-center justify-center gap-1.5 shadow-xs hover:brightness-[0.98] active:translate-y-0.5 transition-all cursor-pointer"
-                    >
-                      <SuitAceBadge suit={suit} className="w-11 h-11" />
-                      <span className="text-xs sm:text-sm font-extrabold" style={{ color: pal.ink }}>
-                        {getLocalizedHez2SuitName(suit, lang)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <Hez2FullCardWishPicker
+        open={isAwaitingMySuit}
+        lang={lang}
+        t={t}
+        onSelectSuit={(suit: Hez2Suit) => {
+          dispatchLocalAction({ type: 'CHOOSE_SUIT', suit });
+        }}
+      />
 
       {/* ================================================================
-          CELEBRATORY 3D PASTEL PODIUM RANKING CARD (Round Over)
+          LUXURY RIAD ROYAL PODIUM & COIN PAYOUT MODAL (Round Over)
          ================================================================ */}
-      <AnimatePresence>
-        {state.isRoundOver && (
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            data-testid="hez2-podium-modal"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[65] flex items-center justify-center p-4 bg-[#1F242D]/55"
-          >
-            <motion.div
-              dir={t.dir}
-              initial={{ scale: 0.9, y: 18 }}
-              animate={{ scale: 1, y: 0 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 24 }}
-              className="w-full max-w-md max-h-[85dvh] overflow-y-auto rounded-3xl bg-[#FAF7F2] border-2 border-[#EAE4DC] shadow-[0_26px_68px_rgba(31,36,45,0.32)] p-5 sm:p-6 space-y-4 text-center"
-            >
-              <div className="space-y-1">
-                <div className="w-14 h-14 mx-auto rounded-2xl bg-[#FEF6DC] border-2 border-[#F3D677] flex items-center justify-center shadow-sm">
-                  <Trophy className="w-7 h-7 text-[#D97706]" />
-                </div>
-                <h2 className="text-xl sm:text-2xl font-extrabold text-[#1F242D]">
-                  {t.hez2RoundOverTitle}
-                </h2>
-                <p className="text-xs sm:text-sm text-[#6B7280]">{t.hez2RoundOverSubtitle}</p>
-              </div>
-
-              {/* Ranked Podium List (1st, 2nd, 3rd, 4th) */}
-              <div className="space-y-2 text-start">
-                {state.finishedOrder.map((pid, idx) => {
-                  const player = state.players.find((p) => p.id === pid);
-                  if (!player) return null;
-                  const hex = ROOM_SEAT_HEX[player.color];
-                  const isFirst = idx === 0;
-                  return (
-                    <div
-                      key={pid}
-                      data-testid={`hez2-podium-rank-${idx + 1}`}
-                      className={`rounded-2xl border px-3.5 py-2.5 flex items-center justify-between gap-2 ${
-                        isFirst
-                          ? 'bg-[#FEF6DC] border-[#E8B931] shadow-xs'
-                          : 'bg-white border-[#EAE4DC]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <span className="text-sm sm:text-base font-black whitespace-nowrap">
-                          {getLocalizedHez2PlaceBadge(idx + 1, lang)}
-                        </span>
-                        <span
-                          style={{ backgroundColor: hex.dot }}
-                          className="w-7 h-7 rounded-full text-white text-[11px] font-black flex items-center justify-center shrink-0"
-                        >
-                          {player.name.trim().slice(0, 2).toUpperCase()}
-                        </span>
-                        <span className="text-sm font-extrabold text-[#1F242D] truncate">
-                          {player.name}
-                        </span>
-                      </div>
-                      {player.id === localPlayerId && (
-                        <span className="px-2 py-0.5 rounded-full bg-[#FFE8E2] text-[10px] font-extrabold text-[#C8412F] shrink-0">
-                          {t.youTag}
-                        </span>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-
-              {/* Rematch & Back to Lobby CTAs */}
-              <div className="flex flex-col sm:flex-row gap-2 pt-1">
-                {isHostOrAi ? (
-                  <button
-                    type="button"
-                    data-testid="hez2-rematch-btn"
-                    onClick={() => dispatchLocalAction({ type: 'REMATCH' })}
-                    className="flex-1 min-h-[46px] inline-flex items-center justify-center gap-2 rounded-2xl tactile-btn-coral font-extrabold text-sm cursor-pointer"
-                  >
-                    <RotateCcw className="w-4 h-4 shrink-0" />
-                    <span>{t.hez2RematchBtn}</span>
-                  </button>
-                ) : (
-                  <div className="flex-1 min-h-[46px] px-3 rounded-2xl bg-[#EFE9FB] border border-[#DDD4F7] text-[#5B21B6] flex items-center justify-center text-xs font-extrabold">
-                    {t.roomMenuGuestWaitingBadge}
-                  </div>
-                )}
-
-                <button
-                  type="button"
-                  data-testid="hez2-podium-lobby-btn"
-                  onClick={isHostOrAi ? onReturnToRoomMenu : onRequestLeaveRoom}
-                  className="min-h-[46px] px-4 rounded-2xl bg-white hover:bg-[#FFFDF9] border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] text-sm font-extrabold text-[#1F242D] cursor-pointer"
-                >
-                  {t.backToRoomMenu}
-                </button>
-              </div>
-
-              <div className="pt-1 flex justify-center">
-                <AdsterraIframeBanner variant="300x250" testId="hez2-victory-ad" />
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <Hez2PodiumVictoryModal
+        open={victoryModalVisible && state.isRoundOver}
+        players={state.players}
+        finishedOrder={state.finishedOrder}
+        localPlayerId={localPlayerId}
+        potSummary={potSummary}
+        walletCoins={walletCoins}
+        balanceBeforeWin={balanceBeforeWin}
+        isHostOrAi={isHostOrAi}
+        lang={lang}
+        t={t}
+        onRematch={() => dispatchLocalAction({ type: 'REMATCH' })}
+        onReturnToRoomMenu={onReturnToRoomMenu}
+        onRequestLeaveRoom={onRequestLeaveRoom}
+      />
 
       {/* Quick Rules Modal */}
       <Hez2RulesModal open={rulesOpen} onClose={() => setRulesOpen(false)} />
 
-      {/* Opponent Throwable Popover (Rose / Confetti / Pillow / Crown / Tomato Splat!) */}
+      {/* Opponent Throwable Popover */}
       <ThrowablePopover
         open={throwTarget !== null}
         targetName={throwTarget?.name ?? ''}

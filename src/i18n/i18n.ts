@@ -1,6 +1,6 @@
 import type { DiceSkin, Language, ParchisiColor } from '../types/duoplay';
 import type { MonopolyColorGroup, MonopolyTokenId } from '../game/monopolyTypes';
-import type { MirageLayerType } from '../game/mirageTypes';
+import type { MirageCardType, MirageMaskId, MirageRelicType } from '../game/mirageTypes';
 import type { Hez2ActionToast, Hez2Suit } from '../game/hez2Types';
 
 export interface TranslationDictionary {
@@ -289,33 +289,46 @@ export interface TranslationDictionary {
   monoRailroadRent4: string;
   monoUtilityDesc1: string;
   monoUtilityDesc2: string;
-  // MIRAGE Split-Reality 3D Island Game
+  // KEDBA : Mirage — High-Res 3D Voice Bluffing Card Game
   roomMenuMirageBadge: string;
   roomMenuMirageTitle: string;
   roomMenuMirageDesc: string;
   roomMenuMiragePlayBtn: string;
   roomMenuPlayersBadge: string;
-  mirageVisionLabel: string;
-  mirageLayerTrap: string;
-  mirageLayerTreasure: string;
-  mirageYourTurn: string;
-  mirageBonusGuide: string;
-  mirageExtraMove: string;
-  mirageWaitingTurn: string;
+  chooseYourMask: string;
+  mirageMaskFalcon: string;
+  mirageMaskCobra: string;
+  mirageMaskLion: string;
+  mirageMaskPhoenix: string;
+  mirageMaskFalconSub: string;
+  mirageMaskCobraSub: string;
+  mirageMaskLionSub: string;
+  mirageMaskPhoenixSub: string;
+  mirageRelicSun: string;
+  mirageRelicMoon: string;
+  mirageRelicStar: string;
+  mirageRelicCrown: string;
+  mirageWildcardTag: string;
+  mirageTargetLabel: string;
   mirageRoundLabel: string;
-  miragePinSafeBtn: string;
-  miragePinDangerBtn: string;
-  mirageXRayBtn: string;
-  miragePinModeHint: string;
-  mirageXRayModeHint: string;
-  mirageEventCrown: string;
-  mirageEventTrap: string;
-  mirageEventTrapShielded: string;
-  mirageEventTreasure: string;
-  mirageEventXRayLiar: string;
-  mirageEventXRayTruth: string;
-  mirageEventXRayScan: string;
-  mirageEventFlip: string;
+  mirageYourTurn: string;
+  mirageSelectCardsHint: string;
+  mirageMustCallKedbaHint: string;
+  mirageWaitingTurn: string;
+  miragePlayBtn: string;
+  mirageKedbaBtn: string;
+  mirageTablePotLabel: string;
+  mirageTableEmptyHint: string;
+  mirageRoundIntroTitle: string;
+  mirageRoundIntroSub: string;
+  mirageAccusedBy: string;
+  mirageOutcomeKedba: string;
+  mirageOutcomeTruth: string;
+  mirageSealShattered: string;
+  mirageEliminatedBadge: string;
+  mirageSafeBadge: string;
+  mirageSealsLeft: string;
+  mirageSyncingTable: string;
   mirageWinnerTitle: string;
   mirageWinnerSubtitle: string;
   miragePlayAgain: string;
@@ -328,7 +341,6 @@ export interface TranslationDictionary {
   mirageRulesStep3Title: string;
   mirageRulesStep3Body: string;
   mirageGotItBtn: string;
-  mirageShieldBadge: string;
   // 8-Ball Pool
   roomMenuPoolBadge: string;
   roomMenuPoolTitle: string;
@@ -410,8 +422,15 @@ export interface TranslationDictionary {
   hez2DrawAction: string;
   hez2WishBadge: string;
   hez2ChooseSuitTitle: string;
+  hez2ChooseSuitHeader: string;
   hez2ChooseSuitSubtitle: string;
   hez2ChoosingSuitWait: string;
+  hez2WishedSuitLabel: string;
+  hez2TablePotLabel: string;
+  hez2YourTurnShort: string;
+  hez2OtherTurnShort: string;
+  hez2StakeLocked: string;
+  hez2CoinsWon: string;
   hez2WatchingOthersLive: string;
   hez2YourHandAria: string;
   hez2RoundOverTitle: string;
@@ -792,45 +811,57 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     monoRailroadRent4: '4 gares possédées',
     monoUtilityDesc1: '1 compagnie : 4 × la somme des dés.',
     monoUtilityDesc2: '2 compagnies : 10 × la somme des dés.',
-    roomMenuMirageBadge: 'ÎLE 3D & BLUFF · 5×5',
-    roomMenuMirageTitle: 'MIRAGE',
-    roomMenuMirageDesc: 'Pièges Corail ou Trésors Or : chacun ne voit qu’une moitié de l’île. Bluffe et attrape 3 Couronnes !',
-    roomMenuMiragePlayBtn: 'Lancer MIRAGE',
+    roomMenuMirageBadge: 'BLUFF VOCAL · 2–4J',
+    roomMenuMirageTitle: 'KEDBA : Mirage',
+    roomMenuMirageDesc: 'Pose 1 à 3 reliques face cachée, bluffe au micro et démasque les menteurs avec KEDBA !',
+    roomMenuMiragePlayBtn: 'Lancer KEDBA : Mirage',
     roomMenuPlayersBadge: '2–4 Joueurs',
-    mirageVisionLabel: 'Ta vision',
-    mirageLayerTrap: 'Pièges Corail',
-    mirageLayerTreasure: 'Trésors Or',
-    mirageYourTurn: 'Touche une case lumineuse pour avancer',
-    mirageBonusGuide: 'Coup bonus ! Touche une case lumineuse',
-    mirageExtraMove: 'Coup bonus gratuit !',
-    mirageWaitingTurn: 'Au tour de',
+    chooseYourMask: 'Choisis ton Personnage',
+    mirageMaskFalcon: 'Ziko le Fennec',
+    mirageMaskCobra: 'Mimi le Chat',
+    mirageMaskLion: 'Simba le Lion',
+    mirageMaskPhoenix: 'Bobo le Hibou',
+    mirageMaskFalconSub: 'Malin Bluffeur',
+    mirageMaskCobraSub: 'Douce Ruse',
+    mirageMaskLionSub: 'Audacieux',
+    mirageMaskPhoenixSub: 'Fin Détective',
+    mirageRelicSun: 'Soleil d’Or',
+    mirageRelicMoon: 'Lune d’Argent',
+    mirageRelicStar: 'Étoile Émeraude',
+    mirageRelicCrown: 'Couronne Royale',
+    mirageWildcardTag: 'Joker',
+    mirageTargetLabel: 'Relique cible',
     mirageRoundLabel: 'Manche',
-    miragePinSafeBtn: 'Sûr',
-    miragePinDangerBtn: 'Danger',
-    mirageXRayBtn: 'Rayon X',
-    miragePinModeHint: 'Touche une case pour poser ton indice',
-    mirageXRayModeHint: 'Touche une case pour utiliser le Rayon X',
-    mirageEventCrown: 'a attrapé une Couronne !',
-    mirageEventTrap: 'a fissuré un Piège Corail !',
-    mirageEventTrapShielded: 'a bloqué le Piège grâce au Bouclier !',
-    mirageEventTreasure: 'a trouvé un Trésor Or ! Coup bonus !',
-    mirageEventXRayLiar: 'Bluff démasqué ! Coup bonus !',
-    mirageEventXRayTruth: 'Indice honnête ! Bouclier gagné !',
-    mirageEventXRayScan: 'Case révélée par Rayon X !',
-    mirageEventFlip: 'Mirage Flip ! Vos visions s’échangent !',
-    mirageWinnerTitle: 'Victoire MIRAGE !',
-    mirageWinnerSubtitle: '3 Couronnes Dorées réunies sur l’île flottante !',
+    mirageYourTurn: 'À toi de jouer',
+    mirageSelectCardsHint: 'Choisis 1 à 3 cartes à poser face cachée',
+    mirageMustCallKedbaHint: 'Dernier duel : crie KEDBA ! pour révéler',
+    mirageWaitingTurn: 'Au tour de',
+    miragePlayBtn: 'POSER',
+    mirageKedbaBtn: 'KEDBA !',
+    mirageTablePotLabel: 'Pile centrale',
+    mirageTableEmptyHint: 'Ouvre la manche en posant 1 à 3 reliques',
+    mirageRoundIntroTitle: 'Nouvelle Manche',
+    mirageRoundIntroSub: 'Déclare uniquement cette relique… ou bluffe !',
+    mirageAccusedBy: 'accuse',
+    mirageOutcomeKedba: 'KEDBA DÉMASQUÉE !',
+    mirageOutcomeTruth: 'C’ÉTAIT LA VÉRITÉ !',
+    mirageSealShattered: 'Sceau brisé !',
+    mirageEliminatedBadge: 'Éliminé',
+    mirageSafeBadge: 'Main vide',
+    mirageSealsLeft: 'sceaux',
+    mirageSyncingTable: 'Synchronisation de la table royale…',
+    mirageWinnerTitle: 'Maître du Bluff !',
+    mirageWinnerSubtitle: 'Dernier survivant à la table KEDBA : Mirage !',
     miragePlayAgain: 'Rejouer',
-    mirageRulesTitle: 'Règles de MIRAGE',
-    mirageRulesSubtitle: 'Compris en 5 secondes : bluffe et récolte 3 Couronnes Dorées.',
-    mirageRulesStep1Title: '1. Vision Divisée',
-    mirageRulesStep1Body: 'La moitié des joueurs voit les Pièges Corail (qui te renvoient au coin) et l’autre voit les Trésors Or (qui offrent un coup bonus). Tous les 4 tours, vos visions s’échangent !',
-    mirageRulesStep2Title: '2. Avance & Bluffe',
-    mirageRulesStep2Body: 'Touche une case lumineuse pour avancer vers la Couronne. Pose ton indice Sûr (✓) ou Danger (✕) sur n’importe quelle case pour aider ou bluffer !',
-    mirageRulesStep3Title: '3. Rayon X Doré',
-    mirageRulesStep3Body: 'Tu as 2 Pièces de Vérité. Scanne un indice suspect : si c’était un bluff, le menteur recule de 2 cases et tu gagnes un coup bonus ! Sinon il reçoit un Bouclier.',
-    mirageGotItBtn: 'C’est parti !',
-    mirageShieldBadge: 'Bouclier',
+    mirageRulesTitle: 'Règles de KEDBA : Mirage',
+    mirageRulesSubtitle: 'Bluff vocal, poker face et retournements en 3 étapes.',
+    mirageRulesStep1Title: '1. La Relique de la Manche',
+    mirageRulesStep1Body: 'Chaque manche révèle une Relique cible (Soleil d’Or, Lune d’Argent ou Étoile Émeraude). Le deck compte 20 cartes dont 2 Couronnes Royales qui servent de Joker universel.',
+    mirageRulesStep2Title: '2. Pose & Bluffe au Micro',
+    mirageRulesStep2Body: 'À ton tour, sélectionne 1 à 3 cartes et pose-les face cachée en affirmant qu’elles correspondent à la relique cible. Convaincs la table grâce au vocal en direct !',
+    mirageRulesStep3Title: '3. Crie KEDBA ! & Brise les Sceaux',
+    mirageRulesStep3Body: 'Si tu soupçonnes un mensonge, appuie sur KEDBA ! avant de jouer. Les cartes se retournent en 3D : un seul intrus brise un Sceau du bluffeur, sinon c’est l’accusateur qui perd un Sceau. À 0 Sceau, c’est l’élimination !',
+    mirageGotItBtn: 'À table !',
     roomMenuPoolBadge: 'BILLARD 3D · 60 FPS',
     roomMenuPoolTitle: 'Billard 8-Ball',
     roomMenuPoolDesc: 'Table bois & feutre pastel, effets de bille blanche, guide de visée au choix et vraies règles 8-Ball.',
@@ -910,8 +941,15 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     hez2DrawAction: 'Piocher',
     hez2WishBadge: 'Changer la couleur',
     hez2ChooseSuitTitle: 'Choisis la nouvelle couleur',
+    hez2ChooseSuitHeader: 'Choisis la couleur',
     hez2ChooseSuitSubtitle: 'Le joueur suivant devra suivre cette famille.',
     hez2ChoosingSuitWait: 'choisit la couleur…',
+    hez2WishedSuitLabel: 'Couleur demandée',
+    hez2TablePotLabel: 'Cagnotte',
+    hez2YourTurnShort: 'À ton tour',
+    hez2OtherTurnShort: 'Tour de {name}',
+    hez2StakeLocked: 'Mise validée',
+    hez2CoinsWon: 'Pièces gagnées',
     hez2WatchingOthersLive: 'Tu regardes la suite de la manche en direct !',
     hez2YourHandAria: 'Ta main de cartes',
     hez2RoundOverTitle: 'Podium de la manche !',
@@ -992,7 +1030,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     lobbyGameShortPool: '8-Ball',
     lobbyGameShortParcheesi: 'Parcheesi',
     lobbyGameShortMonopoly: 'Monopoly',
-    lobbyGameShortMirage: 'MIRAGE',
+    lobbyGameShortMirage: 'KEDBA : Mirage',
     cueClassicLabel: 'Noyer & Turquoise',
     cueGirlyLabel: 'Rose & Nacre',
     cueGoldenLabel: 'Ébène & Or 24K',
@@ -1008,7 +1046,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     bannerTagPool: 'Physique 120Hz',
     bannerTagParcheesi: 'Plateau · Dés',
     bannerTagMonopoly: 'Empire · Enchères',
-    bannerTagMirage: 'Île 3D · Bluff',
+    bannerTagMirage: 'Bluff Vocal · Cartes',
   },
   en: {
     langName: 'English',
@@ -1286,45 +1324,57 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     monoRailroadRent4: '4 railroads owned',
     monoUtilityDesc1: '1 utility owned: 4× dice roll.',
     monoUtilityDesc2: '2 utilities owned: 10× dice roll.',
-    roomMenuMirageBadge: '3D FLOATING ISLAND · 5×5',
-    roomMenuMirageTitle: 'MIRAGE',
-    roomMenuMirageDesc: 'Coral Traps vs. Gold Treasures: everyone sees half the secret island. Bluff and claim 3 Crowns!',
-    roomMenuMiragePlayBtn: 'Play MIRAGE',
+    roomMenuMirageBadge: 'VOICE BLUFF · 2–4P',
+    roomMenuMirageTitle: 'KEDBA: Mirage',
+    roomMenuMirageDesc: 'Play 1–3 relics face down, bluff over live voice chat, and expose liars with KEDBA!',
+    roomMenuMiragePlayBtn: 'Play KEDBA: Mirage',
     roomMenuPlayersBadge: '2–4 Players',
-    mirageVisionLabel: 'Your Vision',
-    mirageLayerTrap: 'Coral Traps',
-    mirageLayerTreasure: 'Gold Treasures',
-    mirageYourTurn: 'Tap a glowing tile to move',
-    mirageBonusGuide: 'Bonus move! Tap a glowing tile',
-    mirageExtraMove: 'Free bonus move!',
-    mirageWaitingTurn: 'Turn:',
+    chooseYourMask: 'Choose Your Character',
+    mirageMaskFalcon: 'Ziko the Fennec',
+    mirageMaskCobra: 'Mimi the Cat',
+    mirageMaskLion: 'Simba the Lion',
+    mirageMaskPhoenix: 'Bobo the Owl',
+    mirageMaskFalconSub: 'Sly Bluffer',
+    mirageMaskCobraSub: 'Sweet Trickster',
+    mirageMaskLionSub: 'Bold Challenger',
+    mirageMaskPhoenixSub: 'Sharp Detective',
+    mirageRelicSun: 'Gold Sun',
+    mirageRelicMoon: 'Silver Moon',
+    mirageRelicStar: 'Emerald Star',
+    mirageRelicCrown: 'Royal Crown',
+    mirageWildcardTag: 'Wild',
+    mirageTargetLabel: 'Target Relic',
     mirageRoundLabel: 'Round',
-    miragePinSafeBtn: 'Safe',
-    miragePinDangerBtn: 'Danger',
-    mirageXRayBtn: 'X-Ray',
-    miragePinModeHint: 'Tap any tile to place your pin',
-    mirageXRayModeHint: 'Tap a tile to scan with X-Ray',
-    mirageEventCrown: 'claimed a Golden Crown!',
-    mirageEventTrap: 'cracked a Coral Trap!',
-    mirageEventTrapShielded: 'blocked a Trap with Shield!',
-    mirageEventTreasure: 'found Gold Treasure! Bonus move!',
-    mirageEventXRayLiar: 'Bluff caught! Free bonus move!',
-    mirageEventXRayTruth: 'Honest pin! Shield granted!',
-    mirageEventXRayScan: 'Tile revealed by X-Ray!',
-    mirageEventFlip: 'Mirage Flip! Visions swapped!',
-    mirageWinnerTitle: 'MIRAGE Victory!',
-    mirageWinnerSubtitle: 'Collected 3 Golden Crowns on the floating island!',
+    mirageYourTurn: 'Your Turn',
+    mirageSelectCardsHint: 'Select 1 to 3 cards to place face down',
+    mirageMustCallKedbaHint: 'Final showdown: slam KEDBA! to reveal',
+    mirageWaitingTurn: 'Turn:',
+    miragePlayBtn: 'PLAY',
+    mirageKedbaBtn: 'KEDBA!',
+    mirageTablePotLabel: 'Center Pile',
+    mirageTableEmptyHint: 'Open the round by placing 1 to 3 relics',
+    mirageRoundIntroTitle: 'New Round',
+    mirageRoundIntroSub: 'Claim only this relic… or bluff with a straight face!',
+    mirageAccusedBy: 'accuses',
+    mirageOutcomeKedba: 'KEDBA EXPOSED!',
+    mirageOutcomeTruth: 'IT WAS THE TRUTH!',
+    mirageSealShattered: 'Seal Shattered!',
+    mirageEliminatedBadge: 'Eliminated',
+    mirageSafeBadge: 'Hand Clear',
+    mirageSealsLeft: 'seals',
+    mirageSyncingTable: 'Syncing royal table…',
+    mirageWinnerTitle: 'Master of Bluff!',
+    mirageWinnerSubtitle: 'Last survivor standing at the KEDBA: Mirage table!',
     miragePlayAgain: 'Play Again',
-    mirageRulesTitle: 'How to Play MIRAGE',
-    mirageRulesSubtitle: 'Learned in 5 seconds: bluff your way to 3 Golden Crowns.',
-    mirageRulesStep1Title: '1. Split Vision',
-    mirageRulesStep1Body: 'Half the players see Coral Traps (bounce back to corner) and the other half see Gold Treasures (instant bonus move). Every 4 rounds, visions swap!',
-    mirageRulesStep2Title: '2. Move & Bluff',
-    mirageRulesStep2Body: 'Tap a glowing adjacent tile to race for the Golden Crown. Place a Safe (✓) or Danger (✕) pin on any tile to guide friends or bluff rivals!',
-    mirageRulesStep3Title: '3. Golden X-Ray',
-    mirageRulesStep3Body: 'Start with 2 Truth Coins. Scan a suspicious pin: catch a bluff to bounce the liar back 2 tiles and earn a free bonus move! Honest pins earn a Shield.',
-    mirageGotItBtn: 'Let’s Play!',
-    mirageShieldBadge: 'Shield',
+    mirageRulesTitle: 'How to Play KEDBA: Mirage',
+    mirageRulesSubtitle: 'Voice bluffing, poker faces, and high-stakes flips in 3 steps.',
+    mirageRulesStep1Title: '1. The Target Relic',
+    mirageRulesStep1Body: 'Each round announces one Target Relic (Gold Sun, Silver Moon, or Emerald Star). The 20-card royal deck includes 2 Royal Crowns that act as universal Wildcards.',
+    mirageRulesStep2Title: '2. Play & Bluff Live',
+    mirageRulesStep2Body: 'On your turn, pick 1 to 3 cards and slide them face down claiming they match the Target Relic. Sell your story over live voice chat!',
+    mirageRulesStep3Title: '3. Slam KEDBA! & Shatter Seals',
+    mirageRulesStep3Body: 'Think the last player lied? Hit KEDBA! before playing. Cards flip in 3D: even one mismatched card shatters a Royal Seal from the bluffer; if truthful, the accuser loses a Seal. Reach 0 Seals and you are eliminated!',
+    mirageGotItBtn: 'Deal Cards!',
     roomMenuPoolBadge: '3D BILLIARDS · 60 FPS',
     roomMenuPoolTitle: '8-Ball Pool',
     roomMenuPoolDesc: 'Luxury oak & pastel felt table, cue spin physics, optional aiming guide, and official 8-Ball rules.',
@@ -1404,8 +1454,15 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     hez2DrawAction: 'Draw',
     hez2WishBadge: 'Change Suit',
     hez2ChooseSuitTitle: 'Choose the New Suit',
+    hez2ChooseSuitHeader: 'Choose Suit',
     hez2ChooseSuitSubtitle: 'The next player must follow your chosen suit.',
     hez2ChoosingSuitWait: 'is choosing a suit…',
+    hez2WishedSuitLabel: 'Wished Suit',
+    hez2TablePotLabel: 'Pot',
+    hez2YourTurnShort: 'Your Turn',
+    hez2OtherTurnShort: "{name}'s Turn",
+    hez2StakeLocked: 'Stake Locked',
+    hez2CoinsWon: 'Coins Won',
     hez2WatchingOthersLive: 'Watching the rest of the round live!',
     hez2YourHandAria: 'Your card hand',
     hez2RoundOverTitle: 'Round Podium!',
@@ -1486,7 +1543,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     lobbyGameShortPool: '8-Ball',
     lobbyGameShortParcheesi: 'Parcheesi',
     lobbyGameShortMonopoly: 'Monopoly',
-    lobbyGameShortMirage: 'MIRAGE',
+    lobbyGameShortMirage: 'KEDBA: Mirage',
     cueClassicLabel: 'Walnut & Teal',
     cueGirlyLabel: 'Rosewood Pearl',
     cueGoldenLabel: 'Ebony & 24K Gold',
@@ -1502,7 +1559,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     bannerTagPool: '120Hz Physics',
     bannerTagParcheesi: 'Board · Dice',
     bannerTagMonopoly: 'Empire · Deals',
-    bannerTagMirage: '3D Island · Bluff',
+    bannerTagMirage: 'Voice Bluff · Cards',
   },
   ar: {
     langName: 'العربية',
@@ -1780,45 +1837,57 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     monoRailroadRent4: '4 محطات',
     monoUtilityDesc1: 'شركة واحدة: 4 × مجموع النرد.',
     monoUtilityDesc2: 'شركتان: 10 × مجموع النرد.',
-    roomMenuMirageBadge: 'جزيرة ثلاثية الأبعاد · 5×5',
-    roomMenuMirageTitle: 'MIRAGE',
-    roomMenuMirageDesc: 'فخاخ مرجانية أم كنوز ذهبية؟ كل لاعب يرى نصف أسرار الجزيرة. اخدع خصومك واجمع 3 تيجان!',
-    roomMenuMiragePlayBtn: 'ابدأ MIRAGE',
+    roomMenuMirageBadge: 'خداع صوتي · 2–4 لاعبين',
+    roomMenuMirageTitle: 'كذبة : ميراج',
+    roomMenuMirageDesc: 'ضع 1 إلى 3 بطاقات مقلوبة، اخدع خصومك بالصوت المباشر، واهتف كذبة! لكشف المخادع!',
+    roomMenuMiragePlayBtn: 'ابدأ كذبة : ميراج',
     roomMenuPlayersBadge: '2–4 لاعبين',
-    mirageVisionLabel: 'رؤيتك',
-    mirageLayerTrap: 'فخاخ مرجانية',
-    mirageLayerTreasure: 'كنوز ذهبية',
-    mirageYourTurn: 'المس مربعاً مضيئاً للتحرك',
-    mirageBonusGuide: 'حركة إضافية! المس مربعاً مضيئاً',
-    mirageExtraMove: 'حركة إضافية مجانية!',
-    mirageWaitingTurn: 'دور',
+    chooseYourMask: 'اختر شخصيتك',
+    mirageMaskFalcon: 'زيكو الفنك',
+    mirageMaskCobra: 'ميمي القطة',
+    mirageMaskLion: 'سيمبا الأسد',
+    mirageMaskPhoenix: 'بوبو البومة',
+    mirageMaskFalconSub: 'مخادع ذكي',
+    mirageMaskCobraSub: 'مكر بريء',
+    mirageMaskLionSub: 'جريء ومغامر',
+    mirageMaskPhoenixSub: 'محقق ذكي',
+    mirageRelicSun: 'الشمس الذهبية',
+    mirageRelicMoon: 'القمر الفضي',
+    mirageRelicStar: 'النجمة الزمردية',
+    mirageRelicCrown: 'التاج الملكي',
+    mirageWildcardTag: 'جوكر',
+    mirageTargetLabel: 'الرمز المطلوب',
     mirageRoundLabel: 'الجولة',
-    miragePinSafeBtn: 'آمن',
-    miragePinDangerBtn: 'خطر',
-    mirageXRayBtn: 'أشعة X',
-    miragePinModeHint: 'المس أي مربع لوضع علامتك',
-    mirageXRayModeHint: 'المس مربعاً لفحصه بالأشعة',
-    mirageEventCrown: 'حصل على تاج ذهبي!',
-    mirageEventTrap: 'وقع في فخ مرجاني!',
-    mirageEventTrapShielded: 'صدّ الفخ بالدرع الواقي!',
-    mirageEventTreasure: 'وجد كنزاً ذهبياً! حركة إضافية!',
-    mirageEventXRayLiar: 'تم كشف الخداع! حركة إضافية!',
-    mirageEventXRayTruth: 'علامة صادقة! حصل على درع!',
-    mirageEventXRayScan: 'تم كشف المربع بالأشعة!',
-    mirageEventFlip: 'انقلاب ميراج! تبدلت الرؤية!',
-    mirageWinnerTitle: 'فوز في MIRAGE!',
-    mirageWinnerSubtitle: 'جمع 3 تيجان ذهبية فوق الجزيرة العائمة!',
+    mirageYourTurn: 'دورك الآن',
+    mirageSelectCardsHint: 'اختر 1 إلى 3 بطاقات لوضعها مقلوبة',
+    mirageMustCallKedbaHint: 'المواجهة الأخيرة: اضغط كذبة! لكشف البطاقات',
+    mirageWaitingTurn: 'دور',
+    miragePlayBtn: 'العب',
+    mirageKedbaBtn: 'كذبة !',
+    mirageTablePotLabel: 'كومة الطاولة',
+    mirageTableEmptyHint: 'ابدأ الجولة بوضع 1 إلى 3 بطاقات مقلوبة',
+    mirageRoundIntroTitle: 'جولة جديدة',
+    mirageRoundIntroSub: 'أعلن عن هذا الرمز فقط… أو اخدع الجميع بثقة!',
+    mirageAccusedBy: 'يتّهم',
+    mirageOutcomeKedba: 'تم كشف الكذبة!',
+    mirageOutcomeTruth: 'كانت الحقيقة!',
+    mirageSealShattered: 'تحطم ختم ملكي!',
+    mirageEliminatedBadge: 'مُقصى',
+    mirageSafeBadge: 'يد فارغة',
+    mirageSealsLeft: 'أختام',
+    mirageSyncingTable: 'جارٍ مزامنة الطاولة الملكية…',
+    mirageWinnerTitle: 'سيّد الخداع!',
+    mirageWinnerSubtitle: 'آخر ناجٍ على طاولة كذبة : ميراج!',
     miragePlayAgain: 'العب مجدداً',
-    mirageRulesTitle: 'قواعد لعبة MIRAGE',
-    mirageRulesSubtitle: 'تُفهم في 5 ثوانٍ: اخدع خصومك واجمع 3 تيجان ذهبية.',
-    mirageRulesStep1Title: '1. الرؤية المنقسمة',
-    mirageRulesStep1Body: 'نصف اللاعبين يرى الفخاخ المرجانية (تعيدك للزاوية) والنصف الآخر يرى الكنوز الذهبية (تمنحك حركة إضافية). كل 4 جولات تتبدل الرؤية!',
-    mirageRulesStep2Title: '2. تحرك واخدع',
-    mirageRulesStep2Body: 'المس مربعاً مضيئاً مجاوراً لتقترب من التاج. ضع علامة آمن (✓) أو خطر (✕) على أي مربع لمساعدة الأصدقاء أو خداع المنافسين!',
-    mirageRulesStep3Title: '3. الأشعة الذهبية',
-    mirageRulesStep3Body: 'تبدأ بعملتَي حقيقة. افحص أي علامة مشكوك فيها: إذا كانت خدعة يتراجع الكاذب خطوتين وتكسب حركة مجانية، وإذا كانت صادقة يحصل على درع!',
-    mirageGotItBtn: 'هيا نلعب!',
-    mirageShieldBadge: 'درع',
+    mirageRulesTitle: 'قواعد كذبة : ميراج',
+    mirageRulesSubtitle: 'خداع صوتي وحماس متواصل في 3 خطوات سريعة.',
+    mirageRulesStep1Title: '1. الرمز الملكي للجولة',
+    mirageRulesStep1Body: 'في كل جولة يُعلن رمز واحد مطلوب (الشمس الذهبية، القمر الفضي، أو النجمة الزمردية). تتكوّن المجموعة من 20 بطاقة منها بطاقتا تاج ملكي تعملان كجوكر شامل.',
+    mirageRulesStep2Title: '2. العب واخدع بصوتك',
+    mirageRulesStep2Body: 'في دورك، اختر 1 إلى 3 بطاقات وضعها مقلوبة مدّعياً أنها تطابق الرمز المطلوب. استخدم صوتك المباشر لإقناع الطاولة!',
+    mirageRulesStep3Title: '3. اهتف كذبة! وحطّم الأختام',
+    mirageRulesStep3Body: 'هل تشك في صدق اللاعب السابق؟ اضغط كذبة! لتنقلب بطاقاته ثلاثية الأبعاد: بطاقة واحدة مخالفة تحطّم ختماً من المخادع، وإن كان صادقاً يخسر المتّهم ختماً. عند 0 أختام يخرج اللاعب!',
+    mirageGotItBtn: 'لنلعب الآن!',
     roomMenuPoolBadge: 'بلياردو ثلاثي الأبعاد · 60 إطار',
     roomMenuPoolTitle: 'بلياردو 8 كرات',
     roomMenuPoolDesc: 'طاولة فاخرة بخشب البلوط، تحكم بدوران الكرة البيضاء، دليل تصويب اختياري وقواعد 8 كرات الرسمية.',
@@ -1898,8 +1967,15 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     hez2DrawAction: 'اسحب',
     hez2WishBadge: 'تغيير النوع',
     hez2ChooseSuitTitle: 'اختر النوع الجديد',
+    hez2ChooseSuitHeader: 'اختر النوع',
     hez2ChooseSuitSubtitle: 'يجب على اللاعب التالي اتباع هذا النوع.',
     hez2ChoosingSuitWait: 'يختار النوع الجديد…',
+    hez2WishedSuitLabel: 'النوع المطلوب',
+    hez2TablePotLabel: 'المجموع',
+    hez2YourTurnShort: 'دورك',
+    hez2OtherTurnShort: 'دور {name}',
+    hez2StakeLocked: 'تم تأكيد الرهان',
+    hez2CoinsWon: 'العملات المكتسبة',
     hez2WatchingOthersLive: 'تشاهد بقية الجولة مباشرة!',
     hez2YourHandAria: 'أوراقك في اليد',
     hez2RoundOverTitle: 'منصة التتويج!',
@@ -1980,7 +2056,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     lobbyGameShortPool: 'بلياردو 8',
     lobbyGameShortParcheesi: 'بارشيسي',
     lobbyGameShortMonopoly: 'مونوبولي',
-    lobbyGameShortMirage: 'ميراج',
+    lobbyGameShortMirage: 'كذبة : ميراج',
     cueClassicLabel: 'جوز وفيروزي',
     cueGirlyLabel: 'خشب الورد واللؤلؤ',
     cueGoldenLabel: 'أبنوس وذهب 24 قيراط',
@@ -1996,7 +2072,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     bannerTagPool: 'فيزياء 120Hz',
     bannerTagParcheesi: 'لوحة · نرد',
     bannerTagMonopoly: 'إمبراطورية · صفقات',
-    bannerTagMirage: 'جزيرة 3D · خداع',
+    bannerTagMirage: 'خداع صوتي · بطاقات',
   },
 };
 
@@ -2092,67 +2168,78 @@ export function getSoloAiReplies(lang: Language): readonly string[] {
   return ['Nice move! 🎲', 'Your turn!', 'Close match on the board!', 'Great roll!'];
 }
 
-export function getLocalizedMirageLayerName(layer: MirageLayerType, lang: Language): string {
+export function getLocalizedMirageRelicName(cardType: MirageCardType | MirageRelicType, lang: Language): string {
   const dict = TRANSLATIONS[lang];
-  return layer === 'trap' ? dict.mirageLayerTrap : dict.mirageLayerTreasure;
+  if (cardType === 'sun') return dict.mirageRelicSun;
+  if (cardType === 'moon') return dict.mirageRelicMoon;
+  if (cardType === 'star') return dict.mirageRelicStar;
+  return dict.mirageRelicCrown;
+}
+
+export function getLocalizedMirageMaskLabel(mask: MirageMaskId, lang: Language): { name: string; sub: string } {
+  const dict = TRANSLATIONS[lang];
+  if (mask === 'cobra') return { name: dict.mirageMaskCobra, sub: dict.mirageMaskCobraSub };
+  if (mask === 'lion') return { name: dict.mirageMaskLion, sub: dict.mirageMaskLionSub };
+  if (mask === 'phoenix') return { name: dict.mirageMaskPhoenix, sub: dict.mirageMaskPhoenixSub };
+  return { name: dict.mirageMaskFalcon, sub: dict.mirageMaskFalconSub };
 }
 
 export function getLocalizedMirageWaitingText(name: string, lang: Language): string {
-  if (lang === 'fr') return `Au tour de ${name}...`;
-  if (lang === 'ar') return `دور ${name}...`;
-  return `${name}'s turn...`;
+  if (lang === 'fr') return `Au tour de ${name}…`;
+  if (lang === 'ar') return `دور ${name}…`;
+  return `${name}'s turn…`;
 }
 
 export function getMirageQuickBluffChips(lang: Language): readonly string[] {
   if (lang === 'fr') {
     return [
-      'Fais-moi confiance 😇',
-      'Piège devant ! ⚠️',
-      'On échange ? 🤝',
-      'Tu bluffes ! 🤨',
-      'Bien essayé 😈',
+      '100% vrai, promis 😇',
+      'KEDBA ! Tu bluffes 🤨',
+      'Regarde mes cartes 👀',
+      'Ose appuyer sur KEDBA 😈',
+      'C’est une Couronne 👑',
     ];
   }
   if (lang === 'ar') {
     return [
-      'ثق بي 😇',
-      'فخ أمامك! ⚠️',
-      'نتبادل المعلومات؟ 🤝',
-      'أنت تخدعني! 🤨',
-      'محاولة جيدة 😈',
+      'صادق 100% أعدك 😇',
+      'كذبة! أنت تخدعنا 🤨',
+      'راقب حركتي القادمة 👀',
+      'تجرّأ واضغط كذبة 😈',
+      'لدي تاج ملكي 👑',
     ];
   }
   return [
-    'Trust me 😇',
-    'Trap ahead! ⚠️',
-    'Trade info? 🤝',
-    "You're bluffing! 🤨",
-    'Nice try 😈',
+    '100% truth, trust me 😇',
+    'KEDBA! You’re bluffing 🤨',
+    'Watch this move 👀',
+    'Dare to slam KEDBA 😈',
+    'Royal Crown energy 👑',
   ];
 }
 
 export function getMirageAiBluffLines(lang: Language): readonly string[] {
   if (lang === 'fr') {
     return [
-      'Promis, cette case est sûre 😇',
-      'Attention, je vois un piège par là ⚠️',
-      'Tu me fais confiance ou tu scannes ? 🤨',
-      'Intéressant… je pose mon repère ici 😈',
+      'Promis, ce sont les bonnes reliques 😇',
+      'Tu oses vraiment crier KEDBA ? 🤨',
+      'Regarde-moi bien… je ne bluffe jamais 😎',
+      'J’ai un très bon jeu sur cette manche 😈',
     ];
   }
   if (lang === 'ar') {
     return [
-      'أعدك أن هذه الخانة آمنة 😇',
-      'احذر، أرى فخاً في ذلك الاتجاه ⚠️',
-      'هل تثق بي أم ستفحص بالأشعة؟ 🤨',
-      'مثير للاهتمام… سأضع علامتي هنا 😈',
+      'أعدك أنها الرموز الصحيحة تماماً 😇',
+      'هل تجرؤ فعلاً على قول كذبة؟ 🤨',
+      'أنا لا أخدع أبداً في هذه الجولة 😎',
+      'لدي أوراق ممتازة اليوم 😈',
     ];
   }
   return [
-    'Trust me, that tile is totally safe 😇',
-    'Careful, I see trouble over there ⚠️',
-    'Gonna trust my pin or scan it? 🤨',
-    'Interesting… dropping my mark here 😈',
+    'Swear on my Royal Seal, total truth 😇',
+    'Are you really gonna slam KEDBA? 🤨',
+    'Read my poker face… pure truth 😎',
+    'Feeling very lucky this round 😈',
   ];
 }
 
@@ -2175,6 +2262,34 @@ export function getLocalizedHez2SuitName(suit: Hez2Suit, lang: Language): string
       kbas: 'كباس',
       sif: 'سيف',
       zrawet: 'زراوط',
+    },
+  };
+  return map[lang][suit];
+}
+
+/**
+ * Full authentic Moroccan Carta suit labels for the Hez 2 Wish Picker & Wished Suit badge
+ * (Dheb / Hrawa / Syoufa / Koubass in FR/EN and Arabic).
+ */
+export function getLocalizedHez2CartaSuitLabel(suit: Hez2Suit, lang: Language): string {
+  const map: Record<Language, Record<Hez2Suit, string>> = {
+    fr: {
+      dheb: 'Dheb • Or',
+      zrawet: 'Hrawa • Bâtons',
+      sif: 'Syoufa • Épées',
+      kbas: 'Koubass • Coupes',
+    },
+    en: {
+      dheb: 'Dheb • Coins',
+      zrawet: 'Hrawa • Clubs',
+      sif: 'Syoufa • Swords',
+      kbas: 'Koubass • Cups',
+    },
+    ar: {
+      dheb: 'الذهب',
+      zrawet: 'الهراوة',
+      sif: 'السيوف',
+      kbas: 'الكباس',
     },
   };
   return map[lang][suit];

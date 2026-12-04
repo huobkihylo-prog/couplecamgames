@@ -1,6 +1,7 @@
 import type { ParchisiColor, ParchisiState } from '../types/duoplay';
 import type { MonopolyPlayerId, MonopolyState } from './monopolyTypes';
 import type { MirageState } from './mirageTypes';
+import { getMiragePodiumSeats } from './mirageEngine';
 import type { PoolState } from './poolTypes';
 import type { Hez2State } from './hez2Types';
 
@@ -444,13 +445,13 @@ export function extractMatchOutcome(
   if (gameKey === 'mirage') {
     const mr = state as MirageState;
     const participantIds = mr.players.map((p) => seatToPlayerId(p.seat));
-    const isOver = mr.phase === 'GAME_OVER' && mr.winnerSeat !== null;
+    const isOver = mr.phase === 'game_over' && mr.winnerSeat !== null;
     return {
       matchId: mr.matchId,
       gameKey,
       isOver,
       participantIds,
-      rankedWinnerIds: isOver && mr.winnerSeat !== null ? [seatToPlayerId(mr.winnerSeat)] : [],
+      rankedWinnerIds: isOver ? getMiragePodiumSeats(mr).map((seat) => seatToPlayerId(seat)) : [],
     };
   }
 

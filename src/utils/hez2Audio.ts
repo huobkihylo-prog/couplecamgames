@@ -330,16 +330,115 @@ class Hez2AudioEngine {
     });
   }
 
-  /** 8b. Wish Suit Chosen: Crisp warm bell-chime locking in the chosen suit */
-  public playSuitChosen(): void {
+  /** Internal helper: crisp metallic 24K coin clink (dual inharmonic partials + bright transient) */
+  private scheduleCoinClink(
+    ctx: AudioContext,
+    out: AudioNode,
+    startTime: number,
+    baseFreq = 2480,
+    gainPeak = 0.22,
+    duration = 0.14,
+  ): void {
+    const p1 = ctx.createOscillator();
+    p1.type = 'sine';
+    p1.frequency.setValueAtTime(baseFreq, startTime);
+
+    const p2 = ctx.createOscillator();
+    p2.type = 'triangle';
+    p2.frequency.setValueAtTime(baseFreq * 1.414, startTime);
+
+    const env = ctx.createGain();
+    env.gain.setValueAtTime(0.0001, startTime);
+    env.gain.linearRampToValueAtTime(gainPeak, startTime + 0.004);
+    env.gain.exponentialRampToValueAtTime(0.0001, startTime + duration);
+
+    const env2 = ctx.createGain();
+    env2.gain.setValueAtTime(0.0001, startTime);
+    env2.gain.linearRampToValueAtTime(gainPeak * 0.48, startTime + 0.003);
+    env2.gain.exponentialRampToValueAtTime(0.0001, startTime + duration * 0.65);
+
+    p1.connect(env);
+    p2.connect(env2);
+    env.connect(out);
+    env2.connect(out);
+
+    p1.start(startTime);
+    p2.start(startTime);
+    p1.stop(startTime + duration + 0.02);
+    p2.stop(startTime + duration * 0.7 + 0.02);
+  }
+
+  /** 8b. Wish Suit Chosen: Crisp warm royal bell-chime + tactile lock tick */
+  public playWishSelect(): void {
     const graph = this.ensureGraph();
     if (!graph) return;
     const { ctx, out } = graph;
     const now = ctx.currentTime;
     const pitch = this.jitter(0.02);
 
-    this.scheduleAcousticTone(ctx, out, now, 587.33 * pitch, 0.26, 0.34, 'sine', 2.0, 0.32);
-    this.scheduleAcousticTone(ctx, out, now + 0.055, 880.0 * pitch, 0.34, 0.36, 'sine', 2.0, 0.26);
+    this.scheduleFeltSlap(ctx, out, now, 0.34, 1.15 * pitch);
+    this.scheduleAcousticTone(ctx, out, now + 0.01, 587.33 * pitch, 0.28, 0.34, 'sine', 2.0, 0.34);
+    this.scheduleAcousticTone(ctx, out, now + 0.062, 880.0 * pitch, 0.36, 0.38, 'sine', 2.0, 0.28);
+    this.scheduleCoinClink(ctx, out, now + 0.095, 2640 * pitch, 0.14, 0.16);
+  }
+
+  public playSuitChosen(): void {
+    this.playWishSelect();
+  }
+
+  /** 8c. Escalating Penalty Stack (+2/+3/+4/+6/+8): deep felt drum thump + ascending tension chord */
+  public playPenaltyStack(stackCount = 2): void {
+    const graph = this.ensureGraph();
+    if (!graph) return;
+    const { ctx, out } = graph;
+    const now = ctx.currentTime;
+    const tier = Math.min(6, Math.max(1, stackCount));
+    const climb = Math.pow(1.065, tier - 1) * this.jitter(0.02);
+
+    // Weighty bass thump on the felt
+    const bass = ctx.createOscillator();
+    bass.type = 'triangle';
+    bass.frequency.setValueAtTime(128 * climb, now);
+    bass.frequency.exponentialRampToValueAtTime(52, now + 0.14);
+
+    const bEnv = ctx.createGain();
+    bEnv.gain.setValueAtTime(0.0001, now);
+    bEnv.gain.linearRampToValueAtTime(0.56, now + 0.008);
+    bEnv.gain.exponentialRampToValueAtTime(0.0001, now + 0.16);
+
+    bass.connect(bEnv);
+    bEnv.connect(out);
+    bass.start(now);
+    bass.stop(now + 0.18);
+
+    this.scheduleFeltSlap(ctx, out, now, 0.74, climb);
+    this.scheduleAcousticTone(ctx, out, now + 0.055, 246.94 * climb, 0.22, 0.38, 'triangle', 2.0, 0.25);
+    this.scheduleAcousticTone(ctx, out, now + 0.085, 369.99 * climb, 0.26, 0.34, 'triangle', 2.0, 0.22);
+    if (tier >= 3) {
+      this.scheduleAcousticTone(ctx, out, now + 0.11, 493.88 * climb, 0.28, 0.28, 'sine', 1.5, 0.18);
+    }
+  }
+
+  /** 8d. Match-Start Stake Ante-In: staggered chip clinks per player + warm gold pot lock chime */
+  public playStakeAnte(playerCount = 2): void {
+    const graph = this.ensureGraph();
+    if (!graph) return;
+    const { ctx, out } = graph;
+    const now = ctx.currentTime;
+    const players = Math.max(2, Math.min(4, Math.floor(playerCount)));
+    const clinks = players * 2;
+
+    for (let i = 0; i < clinks; i += 1) {
+      const t = now + i * 0.058;
+      const freq = (2120 + (i % 3) * 260 + i * 55) * this.jitter(0.03);
+      this.scheduleCoinClink(ctx, out, t, freq, 0.2, 0.12);
+    }
+
+    // Warm golden pot lock chime as stack lands in center pot
+    const lockTime = now + clinks * 0.058 + 0.08;
+    this.scheduleAcousticTone(ctx, out, lockTime, 523.25, 0.28, 0.28, 'triangle', 2.0, 0.24);
+    this.scheduleAcousticTone(ctx, out, lockTime + 0.05, 783.99, 0.36, 0.32, 'sine', 2.0, 0.26);
+    this.scheduleCoinClink(ctx, out, lockTime + 0.06, 2960, 0.18, 0.2);
   }
 
   /** 9a. Podium Placement: Uplifting arpeggio for 1st, classy two-note warm chime for 2nd/3rd */
@@ -380,6 +479,37 @@ class Hez2AudioEngine {
     });
   }
 
+  /** 9c. Winner Coin Cascade: sparkling 24K coin shower + celebratory royal chord fanfare */
+  public playCoinWinCascade(): void {
+    const graph = this.ensureGraph();
+    if (!graph) return;
+    const { ctx, out } = graph;
+    const now = ctx.currentTime;
+
+    // 14 cascading metallic gold coin clinks accelerating then shimmering out
+    const clinkFreqs = [
+      2217, 2489, 2793, 2349, 2637, 2960, 3136,
+      2489, 2793, 3322, 2960, 3520, 3136, 3951,
+    ];
+    clinkFreqs.forEach((f, idx) => {
+      const t = now + 0.03 + idx * 0.048 + (idx % 2) * 0.012;
+      this.scheduleCoinClink(ctx, out, t, f * this.jitter(0.025), 0.17, 0.16);
+    });
+
+    // Warm celebratory royal major-9th triad fanfare underneath
+    const chord = [
+      { f: 392.0, t: 0.0, d: 0.42, g: 0.28 },
+      { f: 523.25, t: 0.07, d: 0.48, g: 0.34 },
+      { f: 659.25, t: 0.14, d: 0.54, g: 0.36 },
+      { f: 783.99, t: 0.22, d: 0.62, g: 0.38 },
+      { f: 1046.5, t: 0.32, d: 0.78, g: 0.42 },
+      { f: 1174.66, t: 0.42, d: 0.85, g: 0.28 },
+    ];
+    chord.forEach(({ f, t, d, g }) => {
+      this.scheduleAcousticTone(ctx, out, now + t, f, d, g, 'triangle', 2.0, 0.28);
+    });
+  }
+
   // ---- Backwards-compatible aliases ----
   public playAttackStack(stackAmount = 2): void {
     if (stackAmount === 1) {
@@ -394,7 +524,7 @@ class Hez2AudioEngine {
   }
 
   public playSuitWishChime(): void {
-    this.playSuitChosen();
+    this.playWishSelect();
   }
 
   public playPodiumChime(isRoundOver = false): void {

@@ -19,7 +19,7 @@ import {
 import type { PeerMessage, RoomChatMessage } from '../types/duoplay';
 import { rollParchisiDice, startParchisiMatch } from '../game/parchisiLogic';
 import { createInitialPoolState } from '../game/poolRules';
-import { createInitialMirageState } from '../game/mirageLogic';
+import { applyMirageAction, createInitialMirageState } from '../game/mirageEngine';
 
 /**
  * Deterministic in-memory Firestore adapter for testing the complete Host/Guest lifecycle:
@@ -446,7 +446,7 @@ test('Anti-1s-auto-quit: atomic Pool/Mirage launch sets matchId/startedAt/matchE
   hub.emitRoom('P8K9', staleLobbySnapshot, { hasPendingWrites: false });
   assert.equal(state.hostSummary?.activeGame, 'pool');
 
-  // Atomic MIRAGE launch (with bonusMovesQueued 19th key)
+  // Atomic KEDBA : Mirage launch & turnVersion-guarded transaction
   await host.returnToRoomMenu();
   const mirageState = createInitialMirageState(
     [
@@ -459,6 +459,24 @@ test('Anti-1s-auto-quit: atomic Pool/Mirage launch sets matchId/startedAt/matchE
   assert.equal(mirageLaunched, true);
   assert.equal(state.guestSummary?.activeGame, 'mirage');
   assert.equal(state.guestSummary?.mirageState?.matchId, mirageState.matchId);
+  assert.equal(state.guestSummary?.mirageState?.phase, 'pre_match');
+
+  const confirmed = await host.transactMirageState(
+    mirageState.matchId,
+    mirageState.turnVersion,
+    (cur) =>
+      applyMirageAction(cur, 0, { type: 'CONFIRM_PRE_MATCH', mask: 'cobra' }, { isHostOrAi: true, nowMs: 1_700_000_012_000 }),
+  );
+  assert.equal(confirmed?.phase, 'round_intro');
+  assert.equal(state.guestSummary?.mirageState?.phase, 'round_intro');
+
+  // Stale turnVersion transaction is safely rejected without mutating state
+  const staleRes = await host.transactMirageState(
+    mirageState.matchId,
+    mirageState.turnVersion, // stale version 1 (now at 2)
+    (cur) => applyMirageAction(cur, 0, { type: 'ADVANCE_ROUND_INTRO' }, { nowMs: 1_700_000_015_000 }),
+  );
+  assert.equal(staleRes?.phase, 'round_intro');
 
   // syncLatestRoomSnapshot() pulls authoritative state cleanly after reconnect
   const synced = await guest.syncLatestRoomSnapshot();

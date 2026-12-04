@@ -1912,7 +1912,7 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Host-only: persists authoritative MIRAGE `mirageState` (and optional `scores`) onto `rooms/{code}`.
+   * Host-only: persists authoritative KEDBA : Mirage `mirageState` (and optional `scores`) onto `rooms/{code}`.
    */
   public async updateMirageState(
     state: MirageState,
@@ -1923,13 +1923,91 @@ export class FirestoreRoomService {
     const patch: Record<string, unknown> = {
       mirageState: cleanState,
       matchId: cleanState.matchId,
-      matchEnded: cleanState.phase === 'GAME_OVER',
+      matchEnded: cleanState.phase === 'game_over',
       updatedAt: this.adapter.serverNow(),
     };
     if (scores) {
       patch.scores = scores;
     }
     await this.adapter.updateRoom(this.activeRoomCode, patch);
+  }
+
+  /**
+   * Atomic turnVersion-guarded transaction for KEDBA : Mirage state updates.
+   * Prevents concurrent clicks, KEDBA! accusations, or 25s AFK timeouts from double-deducting Royal Seals.
+   */
+  public async transactMirageState(
+    expectedMatchId: string,
+    expectedTurnVersion: number,
+    computeNext: (current: MirageState) => MirageState | null,
+    scores?: Record<string, number>,
+  ): Promise<MirageState | null> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return null;
+    if (this.adapter.runRoomTransaction) {
+      return this.adapter.runRoomTransaction<MirageState | null>(this.activeRoomCode, (current) => {
+        if (!current || current.status === 'closed' || current.activeGame !== 'mirage') {
+          return { abort: true, result: null };
+        }
+        const existingMirage = current.mirageState;
+        if (!existingMirage) {
+          return { abort: true, result: null };
+        }
+        if (
+          existingMirage.matchId !== expectedMatchId ||
+          existingMirage.turnVersion !== expectedTurnVersion
+        ) {
+          return { abort: true, result: existingMirage };
+        }
+        const next = computeNext(existingMirage);
+        if (!next || next === existingMirage) {
+          return { abort: true, result: existingMirage };
+        }
+        const cleanState = stripUndefinedDeep(next);
+        const patch: Record<string, unknown> = {
+          mirageState: cleanState,
+          matchId: cleanState.matchId,
+          matchEnded: cleanState.phase === 'game_over',
+          updatedAt: this.adapter.serverNow(),
+        };
+        if (scores) {
+          patch.scores = scores;
+        }
+        return {
+          abort: false,
+          patch,
+          result: cleanState,
+        };
+      });
+    }
+
+    const current = await this.adapter.getRoom(this.activeRoomCode);
+    if (!current || current.status === 'closed' || current.activeGame !== 'mirage') {
+      return null;
+    }
+    const existingMirage = current.mirageState;
+    if (!existingMirage) return null;
+    if (
+      existingMirage.matchId !== expectedMatchId ||
+      existingMirage.turnVersion !== expectedTurnVersion
+    ) {
+      return existingMirage;
+    }
+    const next = computeNext(existingMirage);
+    if (!next || next === existingMirage) {
+      return existingMirage;
+    }
+    const cleanState = stripUndefinedDeep(next);
+    const patch: Record<string, unknown> = {
+      mirageState: cleanState,
+      matchId: cleanState.matchId,
+      matchEnded: cleanState.phase === 'game_over',
+      updatedAt: this.adapter.serverNow(),
+    };
+    if (scores) {
+      patch.scores = scores;
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, patch);
+    return cleanState;
   }
 
   /**

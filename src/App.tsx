@@ -10,7 +10,7 @@ import { SessionToolbar } from './components/SessionToolbar';
 import { RoomMenuView } from './components/RoomMenuView';
 import { ParchisiDuoGameView } from './components/ParchisiDuoGameView';
 import { MonopolyGameView } from './components/monopoly/MonopolyGameView';
-import { MirageGameView } from './components/mirage/MirageGameView';
+import { MirageGame } from './components/mirage/MirageGame';
 import { PoolGameView } from './components/pool/PoolGameView';
 import { Hez2Game } from './components/hez2/Hez2Game';
 import type { MonopolyTokenId } from './game/monopolyTypes';
@@ -126,6 +126,7 @@ function TitritGamesApp() {
     commitRoomGameState,
     commitMonopolyState,
     commitMirageState,
+    transactMirageState,
     commitPoolState,
     commitHez2State,
     appendSoloBotChatMessage,
@@ -175,8 +176,7 @@ function TitritGamesApp() {
               ? 'hez2'
               : 'room-menu';
 
-  const isBoardGameScreen =
-    screen === 'parcheesi' || screen === 'monopoly' || screen === 'mirage';
+  const isBoardGameScreen = screen === 'parcheesi' || screen === 'monopoly';
 
   const isMultiplayerMatchSyncing =
     !isAIMode &&
@@ -292,8 +292,13 @@ function TitritGamesApp() {
     if (auto === 'hez2') {
       const botsRaw = Number(params.get('bots') ?? '1');
       const bots: 1 | 2 | 3 = botsRaw === 3 ? 3 : botsRaw === 2 ? 2 : 1;
+      const stakeRaw = Number(params.get('stake') ?? '0');
+      const stakeTier =
+        stakeRaw === 50 || stakeRaw === 100 || stakeRaw === 250 || stakeRaw === 500
+          ? stakeRaw
+          : undefined;
       startSoloMode(playerName);
-      void startHez2(bots);
+      void startHez2(bots, stakeTier);
       return;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -437,7 +442,11 @@ function TitritGamesApp() {
         </motion.div>
       ) : (
         <div className="h-[100dvh] overflow-hidden flex flex-col bg-[#FAF7F2] text-[#1F242D]">
-          {screen !== 'room-menu' && screen !== 'pool' && screen !== 'hez2' && !isBoardFullscreen && (
+          {screen !== 'room-menu' &&
+            screen !== 'pool' &&
+            screen !== 'hez2' &&
+            screen !== 'mirage' &&
+            !isBoardFullscreen && (
             <SessionToolbar
               screen={screen}
               connectionMode={connectionMode}
@@ -721,7 +730,7 @@ function TitritGamesApp() {
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
               >
-                <MirageGameView
+                <MirageGame
                   connectionMode={connectionMode}
                   isHost={isHost}
                   isHostOrAi={isHost || isAIMode}
@@ -741,6 +750,7 @@ function TitritGamesApp() {
                   remoteSpeakingBySeat={remoteSpeakingBySeat}
                   onCloseRules={() => setRulesOpen(false)}
                   onCommitMirageState={commitMirageState}
+                  onTransactMirageState={transactMirageState}
                   onSendPeerMessage={sendData}
                   registerPeerHandler={registerPeerHandler}
                   onSendRoomReaction={sendRoomReaction}
@@ -749,8 +759,7 @@ function TitritGamesApp() {
                   onVictory={recordMirageVictory}
                   onBackToRoomMenu={handleReturnToRoomMenu}
                   onRequestLeaveRoom={() => setLeaveModalOpen(true)}
-                  isFullscreen={isBoardFullscreen}
-                  onToggleFullscreen={handleToggleBoardFullscreen}
+                  activeStake={activeStake}
                 />
               </motion.div>
             </GameErrorBoundary>
@@ -846,6 +855,7 @@ function TitritGamesApp() {
                   onReturnToRoomMenu={handleReturnToRoomMenu}
                   onRequestLeaveRoom={() => setLeaveModalOpen(true)}
                   activeStake={activeStake}
+                  walletCoins={walletCoins}
                 />
               </motion.div>
             </GameErrorBoundary>

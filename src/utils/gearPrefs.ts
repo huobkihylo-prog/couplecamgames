@@ -1,16 +1,19 @@
 import type { DiceSkin } from '../types/duoplay';
 import type { PoolTableSkin } from '../game/poolTypes';
+import type { MirageMaskId } from '../game/mirageTypes';
 
 export const GEAR_PREFS_STORAGE_KEY = 'titrit_gear_prefs_v1';
 
 export interface GearPrefs {
   diceSkin: DiceSkin;
   poolCueSkin: PoolTableSkin;
+  mirageMask: MirageMaskId;
 }
 
 export const DEFAULT_GEAR_PREFS: GearPrefs = {
   diceSkin: 'simple',
   poolCueSkin: 'classic',
+  mirageMask: 'falcon',
 };
 
 export function sanitizeDiceSkinPref(value: unknown): DiceSkin {
@@ -19,6 +22,14 @@ export function sanitizeDiceSkinPref(value: unknown): DiceSkin {
 
 export function sanitizePoolCueSkinPref(value: unknown): PoolTableSkin {
   return value === 'girly' || value === 'golden' || value === 'classic' ? value : 'classic';
+}
+
+export function sanitizeMirageMaskPref(value: unknown): MirageMaskId {
+  if (value === 'falcon' || value === 'fennec') return 'falcon';
+  if (value === 'cobra' || value === 'cat') return 'cobra';
+  if (value === 'lion') return 'lion';
+  if (value === 'phoenix' || value === 'owl' || value === 'jackal') return 'phoenix';
+  return 'falcon';
 }
 
 export function parseGearPrefs(raw: string | null): GearPrefs {
@@ -30,6 +41,7 @@ export function parseGearPrefs(raw: string | null): GearPrefs {
     return {
       diceSkin: sanitizeDiceSkinPref(obj.diceSkin),
       poolCueSkin: sanitizePoolCueSkinPref(obj.poolCueSkin),
+      mirageMask: sanitizeMirageMaskPref(obj.mirageMask),
     };
   } catch {
     return { ...DEFAULT_GEAR_PREFS };
@@ -54,6 +66,10 @@ export function saveGearPrefs(partial: Partial<GearPrefs>): GearPrefs {
       partial.poolCueSkin !== undefined
         ? sanitizePoolCueSkinPref(partial.poolCueSkin)
         : current.poolCueSkin,
+    mirageMask:
+      partial.mirageMask !== undefined
+        ? sanitizeMirageMaskPref(partial.mirageMask)
+        : current.mirageMask,
   };
   if (typeof window !== 'undefined') {
     try {

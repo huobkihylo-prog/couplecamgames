@@ -71,7 +71,7 @@
         },
         "mirageState": {
           "type": ["object", "null"],
-          "description": "Authoritative 2-4 player MIRAGE Split-Reality 5x5 board state with monotonic stateVersion, hidden tiles, pins, and events."
+          "description": "Authoritative 2-4 player KEDBA : Mirage Voice Bluffing Card Game state with monotonic stateVersion/turnVersion, 20-card Royal Relic hands, Royal Seals, accusation reveals, and elimination podium."
         },
         "poolState": {
           "type": ["object", "null"],

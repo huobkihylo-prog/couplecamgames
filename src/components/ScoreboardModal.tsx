@@ -66,7 +66,7 @@ function PodiumStep({
           ? {
               opacity: 1,
               y: 0,
-              scale: [0.86, 1.07, 1.03],
+              scale: 1.03,
             }
           : {
               opacity: 1,
@@ -76,9 +76,9 @@ function PodiumStep({
       }
       transition={{
         type: 'spring',
-        stiffness: isFirst ? 340 : 300,
-        damping: isFirst ? 20 : 24,
-        mass: 0.9,
+        stiffness: isFirst ? 380 : 300,
+        damping: isFirst ? 16 : 24,
+        mass: 0.85,
         delay: isFirst ? 0.06 : isSecond ? 0.14 : 0.2,
       }}
       className={`flex flex-col items-center justify-end min-w-0 ${
