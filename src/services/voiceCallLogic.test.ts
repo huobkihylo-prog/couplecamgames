@@ -67,12 +67,14 @@ test('ICE_SERVERS includes Google, Cloudflare & Twilio STUN defaults, pool size 
   // High-quality mic constraints
   assert.deepEqual(getMicAudioConstraints(), {
     channelCount: 1,
+    sampleRate: { ideal: 48000 },
     echoCancellation: true,
     noiseSuppression: true,
     autoGainControl: true,
   });
   assert.deepEqual(getMicAudioConstraints('mic-usb-1'), {
     channelCount: 1,
+    sampleRate: { ideal: 48000 },
     echoCancellation: true,
     noiseSuppression: true,
     autoGainControl: true,

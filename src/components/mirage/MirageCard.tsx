@@ -1,5 +1,11 @@
-import { useId } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import type { MirageCardType } from '../../game/mirageTypes';
+import {
+  MIRAGE_FLIP_STAGE1_MS,
+  MIRAGE_FLIP_STAGE2_MS,
+  resolveMirageCardRenderSide,
+  type MirageCardDisplaySide,
+} from './mirageCardUtils';
 
 export interface RelicIconProps {
   type: MirageCardType;
@@ -143,9 +149,56 @@ const CARD_THEME: Record<
   },
 };
 
+/**
+ * Standalone ornate Moroccan Zellige Emerald & 24K Gold card back.
+ * Rendered exclusively when a Mirage card is face-down so zero front-face symbols,
+ * pips, or suit colors ever enter the DOM on mobile WebKit/Chrome GPUs.
+ */
+export function MirageCardBack() {
+  const uid = useId().replace(/:/g, '');
+  return (
+    <div
+      data-testid="mirage-card-back"
+      className="absolute inset-0 rounded-[13px] sm:rounded-[15px] overflow-hidden"
+      style={{
+        backfaceVisibility: 'hidden',
+        WebkitBackfaceVisibility: 'hidden',
+        transform: 'translateZ(1px)',
+        background: 'linear-gradient(145deg, #0E3D37 0%, #07221F 55%, #0D332F 100%)',
+        border: '1.8px solid #E5B53B',
+      }}
+    >
+      <svg viewBox="0 0 100 140" className="w-full h-full" fill="none" aria-hidden="true">
+        <defs>
+          <pattern id={`zel-${uid}`} width="20" height="20" patternUnits="userSpaceOnUse">
+            <path
+              d="M10 1 L13 7 L19 10 L13 13 L10 19 L7 13 L1 10 L7 7 Z"
+              stroke="#E5B53B"
+              strokeOpacity="0.24"
+              strokeWidth="0.9"
+            />
+          </pattern>
+        </defs>
+        <rect width="100" height="140" fill={`url(#zel-${uid})`} />
+        <rect x="7" y="7" width="86" height="126" rx="9" stroke="#E5B53B" strokeOpacity="0.72" strokeWidth="1.4" />
+        <rect x="12" y="12" width="76" height="116" rx="6" stroke="#FCE59B" strokeOpacity="0.32" strokeWidth="0.9" />
+        {/* Center Royal 8-Point Star Crest */}
+        <g transform="translate(50 70)">
+          <circle r="21" fill="#071C19" stroke="#E5B53B" strokeWidth="1.8" />
+          <rect x="-12" y="-12" width="24" height="24" stroke="#FCE59B" strokeWidth="1.3" />
+          <rect x="-12" y="-12" width="24" height="24" transform="rotate(45)" stroke="#E5B53B" strokeWidth="1.3" />
+          <circle r="5.5" fill="#E5B53B" />
+          <circle r="2.2" fill="#FFF7D6" />
+        </g>
+      </svg>
+    </div>
+  );
+}
+
 export interface MirageCardProps {
-  type: MirageCardType;
-  label: string;
+  /** Optional when `faceDown` is true so hidden pile cards never even receive real suit data. */
+  type?: MirageCardType;
+  label?: string;
   shortLabel?: string;
   wildcardTag?: string;
   faceDown?: boolean;
@@ -169,7 +222,7 @@ const CARD_SIZE_MAP: Record<NonNullable<MirageCardProps['size']>, string> = {
 
 export function MirageCard({
   type,
-  label,
+  label = '',
   shortLabel,
   wildcardTag,
   faceDown = false,
@@ -183,14 +236,90 @@ export function MirageCard({
   testId,
   className = '',
 }: MirageCardProps) {
-  const uid = useId().replace(/:/g, '');
-  const theme = CARD_THEME[type];
   const isCompact = size === 'xs' || size === 'sm';
 
+  // Two-stage mobile-safe 3D flip state:
+  // - Initial mount respects `faceDown` immediately (zero 1-frame flash).
+  // - When `faceDown` flips `true -> false`, rotates back 0deg -> 90deg (200ms),
+  //   swaps DOM cleanly to front face at 90deg, then rotates 90deg -> 0deg (240ms).
+  const [displaySide, setDisplaySide] = useState<MirageCardDisplaySide>(() =>
+    faceDown || !type ? 'back' : 'front',
+  );
+  const [flipDeg, setFlipDeg] = useState<0 | 90>(0);
+  const [flipDurationMs, setFlipDurationMs] = useState<number>(MIRAGE_FLIP_STAGE1_MS);
+  const prevFaceDownRef = useRef<boolean>(faceDown);
+  const stageTimerRef = useRef<number | null>(null);
+  const raf1Ref = useRef<number | null>(null);
+  const raf2Ref = useRef<number | null>(null);
+
+  useEffect(() => {
+    const clearPendingFlip = () => {
+      if (stageTimerRef.current !== null) {
+        window.clearTimeout(stageTimerRef.current);
+        stageTimerRef.current = null;
+      }
+      if (raf1Ref.current !== null) {
+        window.cancelAnimationFrame(raf1Ref.current);
+        raf1Ref.current = null;
+      }
+      if (raf2Ref.current !== null) {
+        window.cancelAnimationFrame(raf2Ref.current);
+        raf2Ref.current = null;
+      }
+    };
+
+    const wasFaceDown = prevFaceDownRef.current;
+    prevFaceDownRef.current = faceDown;
+
+    if (faceDown || !type) {
+      clearPendingFlip();
+      setDisplaySide('back');
+      setFlipDurationMs(0);
+      setFlipDeg(0);
+      return clearPendingFlip;
+    }
+
+    if (wasFaceDown && !faceDown) {
+      // Stage 1: rotate card back from 0deg -> 90deg while front face is STILL absent from DOM
+      clearPendingFlip();
+      setDisplaySide('back');
+      setFlipDurationMs(MIRAGE_FLIP_STAGE1_MS);
+      setFlipDeg(90);
+
+      stageTimerRef.current = window.setTimeout(() => {
+        stageTimerRef.current = null;
+        // Midpoint swap at 90deg edge-on: mount real front face, then open 90deg -> 0deg
+        setDisplaySide('front');
+        setFlipDurationMs(0);
+        setFlipDeg(90);
+
+        raf1Ref.current = window.requestAnimationFrame(() => {
+          raf1Ref.current = null;
+          raf2Ref.current = window.requestAnimationFrame(() => {
+            raf2Ref.current = null;
+            setFlipDurationMs(MIRAGE_FLIP_STAGE2_MS);
+            setFlipDeg(0);
+          });
+        });
+      }, MIRAGE_FLIP_STAGE1_MS);
+    } else {
+      // Already face-up (e.g. player's own hand)
+      clearPendingFlip();
+      setDisplaySide('front');
+      setFlipDurationMs(0);
+      setFlipDeg(0);
+    }
+
+    return clearPendingFlip;
+  }, [faceDown, type]);
+
+  const renderedSide = resolveMirageCardRenderSide(faceDown, displaySide, type);
+  const activeTheme = renderedSide === 'front' && type ? CARD_THEME[type] : null;
+
   const resultRing =
-    highlightResult === 'truth'
+    renderedSide === 'front' && highlightResult === 'truth'
       ? 'ring-2 ring-[#34E89E] shadow-[0_0_24px_rgba(52,232,158,0.65)]'
-      : highlightResult === 'bluff'
+      : renderedSide === 'front' && highlightResult === 'bluff'
         ? 'ring-2 ring-[#FF5E4D] shadow-[0_0_24px_rgba(255,94,77,0.72)]'
         : selected
           ? 'ring-2 ring-[#FCE082] shadow-[0_14px_30px_rgba(229,181,59,0.5)]'
@@ -209,122 +338,103 @@ export function MirageCard({
       className="relative w-full h-full"
       style={{
         perspective: '1000px',
+        WebkitPerspective: '1000px',
       }}
     >
       <div
-        className={`relative w-full h-full rounded-[13px] sm:rounded-[15px] transition-transform duration-[550ms] ease-[cubic-bezier(0.22,1,0.36,1)] ${resultRing}`}
+        className={`relative w-full h-full rounded-[13px] sm:rounded-[15px] ${resultRing}`}
         style={{
-          transformStyle: 'preserve-3d',
-          transform: faceDown ? 'rotateY(180deg)' : 'rotateY(0deg)',
+          transform: `rotateY(${flipDeg}deg)`,
+          transition:
+            flipDurationMs > 0
+              ? `transform ${flipDurationMs}ms ${
+                  flipDeg === 90 ? 'cubic-bezier(0.4, 0, 1, 1)' : 'cubic-bezier(0.22, 1, 0.36, 1)'
+                }`
+              : 'none',
+          willChange: flipDeg !== 0 ? 'transform' : undefined,
         }}
       >
-        {/* FRONT FACE (Luxury Sculpted Relic) */}
-        <div
-          className="absolute inset-0 rounded-[13px] sm:rounded-[15px] overflow-hidden flex flex-col items-center justify-between p-1.5 sm:p-2"
-          style={{
-            backfaceVisibility: 'hidden',
-            backgroundImage: theme.faceBg,
-            border: `1.8px solid ${theme.border}`,
-          }}
-        >
-          {/* Subtle Metallic Diagonal Sheen */}
+        {renderedSide === 'front' && type && activeTheme ? (
+          /* FRONT FACE (Mounted ONLY when revealed or in local player's hand — ZERO mobile DOM leak!) */
           <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-0"
+            data-testid="mirage-card-front"
+            data-relic-type={type}
+            className="absolute inset-0 rounded-[13px] sm:rounded-[15px] overflow-hidden flex flex-col items-center justify-between p-1.5 sm:p-2"
             style={{
-              background:
-                'linear-gradient(128deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 36%, transparent 56%, rgba(229,181,59,0.08) 100%)',
+              backfaceVisibility: 'hidden',
+              WebkitBackfaceVisibility: 'hidden',
+              transform: 'translateZ(1px)',
+              backgroundImage: activeTheme.faceBg,
+              border: `1.8px solid ${activeTheme.border}`,
             }}
-          />
+          >
+            {/* Subtle Metallic Diagonal Sheen */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0"
+              style={{
+                background:
+                  'linear-gradient(128deg, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.03) 36%, transparent 56%, rgba(229,181,59,0.08) 100%)',
+              }}
+            />
 
-          {/* Inner Gold Filigree Frame */}
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-[4px] rounded-[9px] sm:rounded-[11px] border"
-            style={{ borderColor: `${theme.border}55` }}
-          />
+            {/* Inner Gold Filigree Frame */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-[4px] rounded-[9px] sm:rounded-[11px] border"
+              style={{ borderColor: `${activeTheme.border}55` }}
+            />
 
-          {/* Top Row: Mini Corner Pip + Wildcard Badge */}
-          <div className="relative z-10 w-full flex items-center justify-between px-0.5">
-            <RelicIcon type={type} className={isCompact ? 'w-3 h-3' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} />
-            {type === 'crown' && wildcardTag && !isCompact && (
-              <span className="px-1 py-0.5 rounded bg-[#FF5E4D]/90 text-[8px] sm:text-[9px] font-black uppercase tracking-wider text-white leading-none">
-                {wildcardTag}
-              </span>
+            {/* Top Row: Mini Corner Pip + Wildcard Badge */}
+            <div className="relative z-10 w-full flex items-center justify-between px-0.5">
+              <RelicIcon type={type} className={isCompact ? 'w-3 h-3' : 'w-3.5 h-3.5 sm:w-4 sm:h-4'} />
+              {type === 'crown' && wildcardTag && !isCompact && (
+                <span className="px-1 py-0.5 rounded bg-[#FF5E4D]/90 text-[8px] sm:text-[9px] font-black uppercase tracking-wider text-white leading-none">
+                  {wildcardTag}
+                </span>
+              )}
+            </div>
+
+            {/* Center Sculpted Relic Medallion */}
+            <div className="relative z-10 flex-1 flex items-center justify-center">
+              <div
+                className="rounded-full flex items-center justify-center p-1"
+                style={{
+                  background: `radial-gradient(circle, ${activeTheme.glow} 0%, transparent 72%)`,
+                }}
+              >
+                <RelicIcon
+                  type={type}
+                  className={
+                    size === 'xs'
+                      ? 'w-5 h-5'
+                      : size === 'sm'
+                        ? 'w-7 h-7'
+                        : size === 'lg'
+                          ? 'w-11 h-11 sm:w-14 sm:h-14'
+                          : 'w-9 h-9 sm:w-11 sm:h-11'
+                  }
+                />
+              </div>
+            </div>
+
+            {/* Bottom Relic Name Banner */}
+            {!isCompact && (
+              <div
+                className="relative z-10 w-full rounded-md px-1 py-0.5 text-center truncate text-[9.5px] sm:text-[10.5px] font-extrabold tracking-wide leading-tight"
+                style={{
+                  backgroundColor: activeTheme.badgeBg,
+                  color: activeTheme.pipColor,
+                }}
+              >
+                {shortLabel ?? label}
+              </div>
             )}
           </div>
-
-          {/* Center Sculpted Relic Medallion */}
-          <div className="relative z-10 flex-1 flex items-center justify-center">
-            <div
-              className="rounded-full flex items-center justify-center p-1"
-              style={{
-                background: `radial-gradient(circle, ${theme.glow} 0%, transparent 72%)`,
-              }}
-            >
-              <RelicIcon
-                type={type}
-                className={
-                  size === 'xs'
-                    ? 'w-5 h-5'
-                    : size === 'sm'
-                      ? 'w-7 h-7'
-                      : size === 'lg'
-                        ? 'w-11 h-11 sm:w-14 sm:h-14'
-                        : 'w-9 h-9 sm:w-11 sm:h-11'
-                }
-              />
-            </div>
-          </div>
-
-          {/* Bottom Relic Name Banner */}
-          {!isCompact && (
-            <div
-              className="relative z-10 w-full rounded-md px-1 py-0.5 text-center truncate text-[9.5px] sm:text-[10.5px] font-extrabold tracking-wide leading-tight"
-              style={{
-                backgroundColor: theme.badgeBg,
-                color: theme.pipColor,
-              }}
-            >
-              {shortLabel ?? label}
-            </div>
-          )}
-        </div>
-
-        {/* BACK FACE (Ornate Royal Moroccan Zellige Emerald & 24K Gold) */}
-        <div
-          className="absolute inset-0 rounded-[13px] sm:rounded-[15px] overflow-hidden"
-          style={{
-            backfaceVisibility: 'hidden',
-            transform: 'rotateY(180deg)',
-            background: 'linear-gradient(145deg, #0E3D37 0%, #07221F 55%, #0D332F 100%)',
-            border: '1.8px solid #E5B53B',
-          }}
-        >
-          <svg viewBox="0 0 100 140" className="w-full h-full" fill="none" aria-hidden="true">
-            <defs>
-              <pattern id={`zel-${uid}`} width="20" height="20" patternUnits="userSpaceOnUse">
-                <path
-                  d="M10 1 L13 7 L19 10 L13 13 L10 19 L7 13 L1 10 L7 7 Z"
-                  stroke="#E5B53B"
-                  strokeOpacity="0.24"
-                  strokeWidth="0.9"
-                />
-              </pattern>
-            </defs>
-            <rect width="100" height="140" fill={`url(#zel-${uid})`} />
-            <rect x="7" y="7" width="86" height="126" rx="9" stroke="#E5B53B" strokeOpacity="0.72" strokeWidth="1.4" />
-            <rect x="12" y="12" width="76" height="116" rx="6" stroke="#FCE59B" strokeOpacity="0.32" strokeWidth="0.9" />
-            {/* Center Royal 8-Point Star Crest */}
-            <g transform="translate(50 70)">
-              <circle r="21" fill="#071C19" stroke="#E5B53B" strokeWidth="1.8" />
-              <rect x="-12" y="-12" width="24" height="24" stroke="#FCE59B" strokeWidth="1.3" />
-              <rect x="-12" y="-12" width="24" height="24" transform="rotate(45)" stroke="#E5B53B" strokeWidth="1.3" />
-              <circle r="5.5" fill="#E5B53B" />
-              <circle r="2.2" fill="#FFF7D6" />
-            </g>
-          </svg>
-        </div>
+        ) : (
+          /* BACK FACE ONLY — ZERO front-face DOM, ZERO RelicIcon, ZERO real suit colors */
+          <MirageCardBack />
+        )}
       </div>
 
       {/* Tactile Selection Order Badge (1 / 2 / 3) */}

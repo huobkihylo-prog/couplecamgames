@@ -843,9 +843,9 @@ export function MirageGame({
                       transition={{ delay: idx * 0.08, type: 'spring', stiffness: 300, damping: 24 }}
                     >
                       <MirageCard
-                        type={card.type}
-                        label={getLocalizedMirageRelicName(card.type, lang)}
-                        shortLabel={getShortMirageCardLabel(card.type, lang)}
+                        type={isFlipped ? card.type : undefined}
+                        label={isFlipped ? getLocalizedMirageRelicName(card.type, lang) : undefined}
+                        shortLabel={isFlipped ? getShortMirageCardLabel(card.type, lang) : undefined}
                         wildcardTag={t.mirageWildcardTag}
                         faceDown={!isFlipped}
                         highlightResult={isFlipped ? (matches ? 'truth' : 'bluff') : null}
@@ -932,10 +932,9 @@ export function MirageGame({
                             className="absolute"
                           >
                             <MirageCard
-                              type={card.type}
-                              label={targetRelicName}
                               faceDown
                               size="sm"
+                              testId={`mirage-pile-card-${idx}`}
                             />
                           </motion.div>
                         );

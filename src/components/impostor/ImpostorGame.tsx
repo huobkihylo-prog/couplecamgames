@@ -572,7 +572,7 @@ export function ImpostorGame({
 
   const phaseTitle =
     state.phase === 'pre_match'
-      ? 'CHKOUN ?'
+      ? t.impostorTitleShort
       : state.phase === 'role_reveal'
         ? t.impostorPhaseRoleReveal
         : state.phase === 'clue_round'
@@ -657,12 +657,12 @@ export function ImpostorGame({
           )}
 
           <div className="flex items-center gap-1.5 min-w-0">
-            <span className="px-2.5 py-1 rounded-xl bg-gradient-to-r from-[#2DD4BF] via-[#0EA5E9] to-[#EC4899] text-white text-xs sm:text-sm font-black tracking-tight shadow-md whitespace-nowrap">
+            <span className="px-2 sm:px-2.5 py-1 rounded-xl bg-gradient-to-r from-[#2DD4BF] via-[#0EA5E9] to-[#EC4899] text-white text-[11px] sm:text-xs font-black tracking-tight shadow-md whitespace-nowrap">
               {t.impostorTitleShort}
             </span>
             <span
               data-testid="impostor-category-pill"
-              className="px-2.5 py-1 rounded-xl bg-[#FACC15]/18 border border-[#FACC15]/45 text-[#FEF08A] text-[11px] sm:text-xs font-black whitespace-nowrap truncate"
+              className="hidden sm:inline-flex px-2.5 py-1 rounded-xl bg-[#FACC15]/18 border border-[#FACC15]/45 text-[#FEF08A] text-xs font-black whitespace-nowrap truncate"
             >
               {categoryLabel}
             </span>
@@ -731,14 +731,22 @@ export function ImpostorGame({
         </div>
       </header>
 
-      {/* Mobile Compact Phase + Timer Banner */}
+      {/* Mobile Compact Phase + Category + Timer Banner */}
       <div className="md:hidden relative z-10 shrink-0 px-3 pt-1.5 flex items-center justify-between gap-2">
-        <span className="text-xs font-black tracking-wide text-[#7DD3FC] uppercase truncate">
-          {phaseTitle}
-        </span>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className="text-xs font-black tracking-wide text-[#7DD3FC] uppercase truncate">
+            {phaseTitle}
+          </span>
+          <span
+            data-testid="impostor-category-pill-mobile"
+            className="sm:hidden px-2 py-0.5 rounded-lg bg-[#FACC15]/18 border border-[#FACC15]/45 text-[#FEF08A] text-[10.5px] font-black whitespace-nowrap shrink-0"
+          >
+            {categoryLabel}
+          </span>
+        </div>
         {state.phaseDeadline > 0 && (
           <span
-            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black tabular-nums ${
+            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-black tabular-nums shrink-0 ${
               remainingSec <= 4
                 ? 'bg-[#EC4899] text-white animate-pulse'
                 : 'bg-[#FACC15] text-[#1A132B]'
@@ -837,8 +845,8 @@ export function ImpostorGame({
 
                   {localSecret.role === 'impostor' ? (
                     <div className="space-y-2.5">
-                      <span className="inline-block px-3 py-1 rounded-full bg-[#FEF08A] text-[#1A132B] text-[11px] font-black uppercase tracking-widest">
-                        CHKOUN ?
+                      <span className="inline-block px-3 py-1 rounded-full bg-[#FEF08A] text-[#1A132B] text-[11px] font-black uppercase tracking-wider">
+                        {t.impostorTitleShort}
                       </span>
                       <h2 className="text-2xl sm:text-3xl font-black text-white leading-tight drop-shadow">
                         {t.impostorYouAreImpostor}

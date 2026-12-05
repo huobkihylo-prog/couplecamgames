@@ -12,6 +12,7 @@ import type { RoomRole, RoomSeatIndex, VoiceConnectionStatus } from '../types/du
 import {
   aggregateMeshVoiceStatus,
   applyAudioSenderTuning,
+  areSpeakingMapsEqual,
   attachAudioOrRecvOnly,
   AUDIO_MAX_BITRATE_BPS,
   deriveVoiceConnectionStatus,
@@ -688,7 +689,7 @@ export function useVoiceCall({
         voiceEnabledRef.current,
         hasRemotes,
       );
-      setVoiceStatus(nextStatus);
+      setVoiceStatus((prev) => (prev === nextStatus ? prev : nextStatus));
 
       let liveCount = 0;
       for (const e of entries) {
@@ -698,10 +699,10 @@ export function useVoiceCall({
           liveCount += 1;
         }
       }
-      setConnectedPeerCount(liveCount);
+      setConnectedPeerCount((prev) => (prev === liveCount ? prev : liveCount));
 
       const firstStream = entries.find((e) => e.remoteStream !== null)?.remoteStream ?? null;
-      setRemoteStream(firstStream);
+      setRemoteStream((prev) => (prev === firstStream ? prev : firstStream));
 
       const speakingMap: Record<number, boolean> = {};
       let anySpeaking = false;
@@ -709,8 +710,8 @@ export function useVoiceCall({
         speakingMap[e.remoteSeat] = e.speaking;
         if (e.speaking) anySpeaking = true;
       }
-      setRemoteSpeaking(anySpeaking);
-      setRemoteSpeakingBySeat(speakingMap);
+      setRemoteSpeaking((prev) => (prev === anySpeaking ? prev : anySpeaking));
+      setRemoteSpeakingBySeat((prev) => (areSpeakingMapsEqual(prev, speakingMap) ? prev : speakingMap));
     };
 
     const teardownAllPeers = () => {
@@ -1236,7 +1237,8 @@ export function useVoiceCall({
 
         entry.remoteStream = stream;
         const audioEl = getAudioElementForSeat(entry.remoteSeat);
-        if (audioEl) {
+        const attemptAudioPlay = () => {
+          if (!audioEl || cancelled || entry.pc !== pc) return;
           if (audioEl.srcObject !== stream) {
             audioEl.srcObject = stream;
           }
@@ -1254,6 +1256,15 @@ export function useVoiceCall({
             .catch(() => {
               if (!cancelled) setAudioAutoplayBlocked(true);
             });
+        };
+
+        if (audioEl) {
+          attemptAudioPlay();
+        }
+        if (event.track) {
+          event.track.onunmute = () => {
+            attemptAudioPlay();
+          };
         }
         syncAggregateReactState();
       };

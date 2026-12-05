@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   BookOpen,
   Bot,
@@ -8,6 +8,7 @@ import {
   Crown,
   Dices,
   Eye,
+  Loader2,
   Lock,
   LogOut,
   Play,
@@ -194,6 +195,16 @@ export function RoomLobby({
     rect: DOMRect;
   } | null>(null);
   const [presenceNowMs, setPresenceNowMs] = useState<number>(() => Date.now());
+  const [isStarting, setIsStarting] = useState<boolean>(false);
+  const startLockTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (startLockTimerRef.current !== null) {
+        window.clearTimeout(startLockTimerRef.current);
+      }
+    };
+  }, []);
 
   useEffect(() => {
     setScoreboardStore(loadScoreboardStore());
@@ -299,7 +310,15 @@ export function RoomLobby({
   };
 
   const handleStartSelectedGame = () => {
-    if (!canLaunchGame) return;
+    if (!canLaunchGame || isStarting) return;
+    setIsStarting(true);
+    if (startLockTimerRef.current !== null) {
+      window.clearTimeout(startLockTimerRef.current);
+    }
+    startLockTimerRef.current = window.setTimeout(() => {
+      startLockTimerRef.current = null;
+      setIsStarting(false);
+    }, 2400);
     soundFx.click();
     if (selectedGame === 'hez2') {
       onStartHez2();
@@ -522,21 +541,27 @@ export function RoomLobby({
 
   const renderStartCta = (mobileCompact: boolean) => {
     if (canControlGame) {
+      const startDisabled = !canLaunchGame || isStarting;
       return (
         <button
           type="button"
           data-testid={mobileCompact ? 'lobby-start-game-btn-mobile' : 'lobby-start-game-btn'}
-          disabled={!canLaunchGame}
+          disabled={startDisabled}
           onClick={handleStartSelectedGame}
           className={`w-full ${
             mobileCompact ? 'h-[48px] rounded-[16px] text-sm' : 'h-[54px] rounded-[18px] text-[15px]'
           } px-4 font-black tracking-tight inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
-            canLaunchGame
+            !startDisabled
               ? 'btn-shine tactile-btn-coral cursor-pointer shadow-[0_10px_24px_rgba(255,94,77,0.36)]'
               : 'bg-white/15 text-[#DCEBE8]/75 border border-white/15 cursor-not-allowed'
           }`}
         >
-          {canLaunchGame ? (
+          {isStarting ? (
+            <>
+              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+              <span>{t.lobbyStartGameBtn}</span>
+            </>
+          ) : canLaunchGame ? (
             <>
               <Play className="w-4 h-4 fill-current shrink-0" />
               <span>{t.lobbyStartGameBtn}</span>
@@ -946,15 +971,26 @@ export function RoomLobby({
                       </div>
                     )}
 
-                    {!isAIMode && (selectedGame === 'hez2' || selectedGame === 'mirage') && (
-                      <span className="text-xs font-extrabold text-[#143D3B]">
-                        {selectedGame === 'hez2' ? t.lobbyGameShortHez2 : t.lobbyGameShortMirage}
-                        <span className="mx-1.5 text-[#C8B9A2]">·</span>
-                        <span className="text-[#6B7280] font-bold">
-                          {selectedGame === 'hez2' ? t.bannerTagHez2 : t.bannerTagMirage}
+                    {!isAIMode &&
+                      (selectedGame === 'hez2' ||
+                        selectedGame === 'mirage' ||
+                        selectedGame === 'impostor') && (
+                        <span className="text-xs font-extrabold text-[#143D3B]">
+                          {selectedGame === 'hez2'
+                            ? t.lobbyGameShortHez2
+                            : selectedGame === 'mirage'
+                              ? t.lobbyGameShortMirage
+                              : t.lobbyGameShortImpostor}
+                          <span className="mx-1.5 text-[#C8B9A2]">·</span>
+                          <span className="text-[#6B7280] font-bold">
+                            {selectedGame === 'hez2'
+                              ? t.bannerTagHez2
+                              : selectedGame === 'mirage'
+                                ? t.bannerTagMirage
+                                : t.bannerTagImpostor}
+                          </span>
                         </span>
-                      </span>
-                    )}
+                      )}
                   </div>
 
                   <button

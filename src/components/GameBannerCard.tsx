@@ -657,7 +657,13 @@ export function GameBannerCard({
 
         {/* Bottom-Left: Bold Localized Game Title + Ultra-Short Genre Tag */}
         <div className="min-w-0">
-          <h3 className="text-[15px] sm:text-[17px] font-black tracking-tight text-white leading-tight drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] truncate">
+          <h3
+            className={`font-black tracking-tight text-white drop-shadow-[0_2px_6px_rgba(0,0,0,0.45)] ${
+              gameKey === 'impostor'
+                ? 'text-[13px] min-[390px]:text-[14px] sm:text-[15.5px] leading-[1.15] line-clamp-2'
+                : 'text-[15px] sm:text-[17px] leading-tight truncate'
+            }`}
+          >
             {title}
           </h3>
           <p className="mt-0.5 flex items-center gap-1.5 text-[10.5px] sm:text-[11px] font-bold text-white/80 tracking-wide truncate">

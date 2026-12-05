@@ -133,6 +133,7 @@ export interface RoomContextValue {
   isGuest: boolean;
   isAIMode: boolean;
   isRestoringSession: boolean;
+  isOfflineReconnecting: boolean;
 
   // Players & Host-controlled game state
   playerName: string;
@@ -329,11 +330,11 @@ function useLocalAudioMeter(
         const level = Math.min(1, rms * 5.2);
         const speaking = rms > 0.04;
         setMeter((prev) =>
-          prev.speaking === speaking && Math.abs(prev.level - level) < 0.04
+          prev.speaking === speaking && Math.abs(prev.level - level) < 0.06
             ? prev
             : { speaking, level },
         );
-      }, 90);
+      }, 120);
     } catch {
       setMeter({ speaking: false, level: 0 });
     }
@@ -368,6 +369,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [role, setRole] = useState<RoomRole>('host');
   const [localSeat, setLocalSeat] = useState<RoomSeatIndex>(0);
   const [isRestoringSession, setIsRestoringSession] = useState<boolean>(false);
+  const [isOfflineReconnecting, setIsOfflineReconnecting] = useState<boolean>(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine === false : false,
+  );
+  const isStartingMatchRef = useRef<boolean>(false);
 
   const [playerName, setPlayerNameState] = useState<string>(() => loadPersistedPlayerName());
   const [diceSkin, setDiceSkinState] = useState<DiceSkin>(() => {
@@ -1191,15 +1196,19 @@ export function RoomProvider({ children }: { children: ReactNode }) {
    */
   const refreshAudio = useCallback(async (): Promise<void> => {
     await audioManager.refreshAudioContext();
-    await refreshVoiceAudio();
     const curStream = localStreamRef.current;
     const ended =
       curStream !== null &&
       curStream.getAudioTracks().length > 0 &&
       !curStream.getAudioTracks().some((t) => t.readyState === 'live');
     if (ended) {
-      await requestLocalAudio();
+      const revived = await requestLocalAudio();
+      const revivedTrack = revived?.getAudioTracks().find((t) => t.readyState === 'live');
+      if (revived && revivedTrack) {
+        await replaceLocalAudioTrackRef.current(revivedTrack, revived);
+      }
     }
+    await refreshVoiceAudio();
     void refreshMicDevices();
   }, [refreshVoiceAudio, requestLocalAudio, refreshMicDevices]);
 
@@ -1424,23 +1433,29 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       launchFn: () => Promise<boolean | undefined>,
       rollbackFn: () => void,
     ): Promise<void> => {
-      for (let attempt = 0; attempt < 2; attempt += 1) {
-        try {
-          const ok = await launchFn();
-          if (ok !== false) return;
-        } catch (err) {
-          console.warn(
-            `[TitritGames RoomContext] ${gameLabel} launch attempt ${attempt + 1} failed:`,
-            err,
-          );
+      if (isStartingMatchRef.current) return;
+      isStartingMatchRef.current = true;
+      try {
+        for (let attempt = 0; attempt < 2; attempt += 1) {
+          try {
+            const ok = await launchFn();
+            if (ok !== false) return;
+          } catch (err) {
+            console.warn(
+              `[TitritGames RoomContext] ${gameLabel} launch attempt ${attempt + 1} failed:`,
+              err,
+            );
+          }
+          if (attempt === 0) {
+            await new Promise<void>((resolve) => {
+              window.setTimeout(resolve, 350);
+            });
+          }
         }
-        if (attempt === 0) {
-          await new Promise<void>((resolve) => {
-            window.setTimeout(resolve, 350);
-          });
-        }
+        rollbackFn();
+      } finally {
+        isStartingMatchRef.current = false;
       }
-      rollbackFn();
     },
     [],
   );
@@ -2362,8 +2377,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Forgiving 15s presence heartbeat while in a multiplayer room (pauses gently when tab hidden;
-  // refreshes immediately on visibilitychange -> visible or window online; NEVER kicks on blip)
+  // Forgiving 15s presence heartbeat & non-destructive network recovery while in a multiplayer room.
+  // Pauses gently when tab hidden; refreshes snapshot & voice softly on foreground/online; NEVER kicks!
   useEffect(() => {
     if (!inDuoRoom || !roomCode || typeof window === 'undefined') return;
     const pid = stablePlayerIdRef.current;
@@ -2373,6 +2388,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       serviceRef.current?.sendPresenceHeartbeat(pid, Date.now());
     };
 
+    setIsOfflineReconnecting(typeof navigator !== 'undefined' ? navigator.onLine === false : false);
     sendBeat();
     const timerId = window.setInterval(sendBeat, PRESENCE_HEARTBEAT_INTERVAL_MS);
 
@@ -2380,22 +2396,30 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       if (document.visibilityState === 'visible') {
         sendBeat();
         void serviceRef.current?.syncLatestRoomSnapshot();
+        void refreshVoiceAudio();
       }
     };
+    const handleOffline = () => {
+      setIsOfflineReconnecting(true);
+    };
     const handleOnline = () => {
+      setIsOfflineReconnecting(false);
       sendBeat();
       void serviceRef.current?.syncLatestRoomSnapshot();
+      void refreshVoiceAudio();
     };
 
     document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('offline', handleOffline);
     window.addEventListener('online', handleOnline);
 
     return () => {
       window.clearInterval(timerId);
       document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('offline', handleOffline);
       window.removeEventListener('online', handleOnline);
     };
-  }, [inDuoRoom, roomCode]);
+  }, [inDuoRoom, roomCode, refreshVoiceAudio]);
 
   // ============================================================================
   // Luxury VIP Casino Betting Lifecycle (strictly isolated from WebRTC Voice)
@@ -2657,6 +2681,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       isGuest,
       isAIMode,
       isRestoringSession,
+      isOfflineReconnecting,
       playerName,
       setPlayerName,
       hostName,
@@ -2784,6 +2809,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       isGuest,
       isAIMode,
       isRestoringSession,
+      isOfflineReconnecting,
       playerName,
       setPlayerName,
       hostName,

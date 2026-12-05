@@ -36,6 +36,7 @@ export function getMicAudioConstraints(selectedMicId?: string): MediaTrackConstr
   const cleanId = typeof selectedMicId === 'string' ? selectedMicId.trim() : '';
   return {
     channelCount: 1,
+    sampleRate: { ideal: 48000 },
     echoCancellation: true,
     noiseSuppression: true,
     autoGainControl: true,
@@ -939,6 +940,24 @@ export function isFreshVoiceSignal(
 ): boolean {
   if (!Number.isFinite(ts) || !Number.isFinite(minSessionTs)) return false;
   return ts >= minSessionTs - Math.max(0, skewToleranceMs);
+}
+
+/**
+ * Shallow equality check for per-seat speaking maps so WebRTC stats polling
+ * only updates React state when a peer's speaking boolean actually changes.
+ */
+export function areSpeakingMapsEqual(
+  prev: Readonly<Record<number, boolean>>,
+  next: Readonly<Record<number, boolean>>,
+): boolean {
+  const prevKeys = Object.keys(prev);
+  const nextKeys = Object.keys(next);
+  if (prevKeys.length !== nextKeys.length) return false;
+  for (const key of nextKeys) {
+    const k = Number(key);
+    if (Boolean(prev[k]) !== Boolean(next[k])) return false;
+  }
+  return true;
 }
 
 

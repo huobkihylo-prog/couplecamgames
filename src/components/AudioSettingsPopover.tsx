@@ -119,7 +119,6 @@ export function AudioSettingsPopover({
     selectMicDevice,
     refreshMicDevices,
     refreshAudio,
-    reconnectVoice,
   } = useRoom();
 
   const [open, setOpen] = useState(false);
@@ -214,9 +213,6 @@ export function AudioSettingsPopover({
     if (refreshing) return;
     setRefreshing(true);
     try {
-      if (isMultiplayerVoice) {
-        await reconnectVoice();
-      }
       await refreshAudio();
       audioManager.playTestTick();
     } finally {

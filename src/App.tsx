@@ -57,6 +57,7 @@ function TitritGamesApp() {
     isGuest,
     isAIMode,
     isRestoringSession,
+    isOfflineReconnecting,
     playerName,
     setPlayerName,
     hostName,
@@ -964,6 +965,20 @@ function TitritGamesApp() {
             event={casinoAnimEvent}
             onComplete={dismissCasinoAnimEvent}
           />
+        </div>
+      )}
+
+      {/* Subtle Non-Blocking Network Reconnect Pill (NEVER kicks players on transient offline blips) */}
+      {inRoom && !isAIMode && isOfflineReconnecting && (
+        <div
+          role="status"
+          data-testid="network-reconnecting-pill"
+          className="fixed top-3 left-1/2 -translate-x-1/2 z-[65] pointer-events-none px-3"
+        >
+          <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#143D3B]/95 border border-[#E5B53B]/75 text-[#FFE699] text-xs font-extrabold shadow-[0_8px_24px_rgba(20,61,59,0.45)] backdrop-blur-md">
+            <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E5B53B]" />
+            <span>{t.voiceStatusReconnecting}</span>
+          </div>
         </div>
       )}
 
