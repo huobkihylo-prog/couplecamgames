@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState, type CSSProperties } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
-import { Crown, RotateCcw, Sparkles, Trophy } from 'lucide-react';
+import { Crown, RotateCcw, Trophy } from 'lucide-react';
 import { ROOM_SEAT_HEX, type Language } from '../../types/duoplay';
 import type { Hez2PlayerInfo, Hez2Suit } from '../../game/hez2Types';
 import {
-  getLocalizedHez2CartaSuitLabel,
   getLocalizedHez2PlaceBadge,
   type TranslationDictionary,
 } from '../../i18n/i18n';
@@ -17,6 +16,7 @@ import {
   type Hez2PotSummary,
   type Hez2SeatAnchor,
 } from './hez2CoinFx';
+import { getHez2WishSuitShortLabel } from './hez2TableLayout';
 
 const WISH_SUIT_ORDER: readonly Hez2Suit[] = ['dheb', 'zrawet', 'sif', 'kbas'];
 
@@ -104,9 +104,9 @@ export function Hez2RollingCounter({
 }
 
 /**
- * Full-Card Moroccan Carta Wish Picker (triggered when playing Card 11).
- * Renders all 4 FULL cropped `#F4F1EA` Ace cards (Dheb, Hrawa, Syoufa, Koubass)
- * inside a luxury Riad Royal glass overlay with tactile spring hover/tap lift.
+ * Floating Center 4-Card Moroccan Carta Wish Picker (never dims or covers the bottom hand).
+ * Renders all 4 FULL cropped `#F4F1EA` Ace cards (Dheb, Hrawa, Syoufa, Koubass) in a single
+ * horizontal `grid-cols-4` row inside a translucent emerald-glass panel right over the center felt.
  */
 export function Hez2FullCardWishPicker({
   open,
@@ -122,54 +122,44 @@ export function Hez2FullCardWishPicker({
   return (
     <AnimatePresence>
       {open && (
-        <motion.div
+        <div
           role="dialog"
-          aria-modal="true"
+          aria-modal="false"
+          aria-label={t.hez2ChooseSuitHeader}
           data-testid="hez2-suit-picker"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-[70] flex items-center justify-center p-3 bg-[#041111]/72 backdrop-blur-sm"
+          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center px-3"
         >
           <motion.div
             dir={t.dir}
-            initial={{ scale: 0.9, y: 14, opacity: 0 }}
+            initial={{ scale: 0.92, y: 10, opacity: 0 }}
             animate={{ scale: 1, y: 0, opacity: 1 }}
-            exit={{ scale: 0.93, y: 8, opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 420, damping: 28 }}
-            className="w-[calc(100%-8px)] max-w-[420px] sm:max-w-[500px] rounded-[28px] bg-[#0B2423]/95 backdrop-blur-xl border border-[#E5B53B]/60 shadow-[0_28px_72px_rgba(2,12,12,0.75),inset_0_1px_0_rgba(255,235,170,0.22)] p-4 sm:p-5 space-y-4 text-center"
+            exit={{ scale: 0.94, y: 6, opacity: 0 }}
+            transition={{ type: 'spring', stiffness: 440, damping: 28 }}
+            className="pointer-events-auto w-[calc(100%-24px)] max-w-[440px] rounded-2xl bg-[#06241C]/94 backdrop-blur-md border border-[#E5B53B]/80 shadow-[0_20px_48px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,235,170,0.2)] px-2.5 py-3 sm:px-4 sm:py-3.5 text-center"
           >
-            <div className="space-y-1">
-              <span className="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-[#E5B53B]/18 border border-[#E5B53B]/50 text-[11px] font-extrabold tracking-tight text-[#F6D576]">
-                <Sparkles className="w-3 h-3 shrink-0" />
-                <span>11 · {t.hez2WishBadge}</span>
-              </span>
-              <h2 className="text-lg sm:text-xl font-extrabold tracking-tight text-[#FAF7F2]">
-                {t.hez2ChooseSuitHeader}
-              </h2>
-              <p className="text-xs font-medium text-[#C8DFDC]/85">{t.hez2ChooseSuitSubtitle}</p>
-            </div>
+            <h2 className="text-xs sm:text-sm font-extrabold tracking-wide text-[#F6D576] mb-2.5 whitespace-nowrap truncate">
+              {t.hez2ChooseSuitHeader}
+            </h2>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3">
+            <div className="grid grid-cols-4 gap-2 sm:gap-3">
               {WISH_SUIT_ORDER.map((suit) => {
-                const label = getLocalizedHez2CartaSuitLabel(suit, lang);
+                const label = getHez2WishSuitShortLabel(suit, lang);
                 return (
                   <button
                     key={suit}
                     type="button"
                     data-testid={`hez2-pick-suit-${suit}`}
                     onClick={() => onSelectSuit(suit)}
-                    className="group relative rounded-2xl bg-[#103331]/85 hover:bg-[#15413E] border border-[#E5B53B]/35 hover:border-[#F6D576] p-2.5 flex flex-col items-center justify-between gap-2 shadow-[0_10px_24px_rgba(2,10,10,0.4)] hover:shadow-[0_14px_28px_rgba(229,181,59,0.28)] hover:-translate-y-1.5 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F6D576]"
+                    className="group relative rounded-xl bg-[#0B3529]/80 hover:bg-[#104737] border border-[#E5B53B]/30 hover:border-[#F6D576] p-1.5 sm:p-2 flex flex-col items-center justify-between gap-1.5 shadow-[0_8px_18px_rgba(0,0,0,0.38)] hover:shadow-[0_12px_24px_rgba(229,181,59,0.32)] hover:-translate-y-1 active:scale-95 transition-all duration-150 cursor-pointer touch-manipulation focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F6D576]"
                   >
-                    <div className="relative rounded-[9px] ring-1 ring-transparent group-hover:ring-[#F6D576]/75 transition-all">
+                    <div className="w-full rounded-[8px] ring-1 ring-transparent group-hover:ring-[#F6D576]/85 transition-all">
                       <CartaCard
                         card={{ id: `${suit}-1`, suit, rank: 1 }}
                         showPowerBadge={false}
-                        className="w-[74px] sm:w-[78px]"
+                        className="w-full !aspect-[2.5/3.5]"
                       />
                     </div>
-                    <span className="text-[11px] font-bold tracking-tight text-[#FAF7F2] group-hover:text-[#FFE494] leading-tight whitespace-nowrap">
+                    <span className="text-[10.5px] sm:text-xs font-extrabold tracking-tight text-[#FAF7F2] group-hover:text-[#FFE494] leading-none whitespace-nowrap">
                       {label}
                     </span>
                   </button>
@@ -177,7 +167,7 @@ export function Hez2FullCardWishPicker({
               })}
             </div>
           </motion.div>
-        </motion.div>
+        </div>
       )}
     </AnimatePresence>
   );
@@ -185,7 +175,7 @@ export function Hez2FullCardWishPicker({
 
 /**
  * Miniature Moroccan Carta Ace Badge anchored cleanly beside the Discard Pile
- * showing the active / wished suit with golden pulse halo on suit change.
+ * ONLY while a Wish suit is actively demanded.
  */
 export function Hez2WishedSuitMiniBadge({
   activeSuit,
@@ -198,7 +188,7 @@ export function Hez2WishedSuitMiniBadge({
   lang: Language;
   t: TranslationDictionary;
 }) {
-  const label = getLocalizedHez2CartaSuitLabel(activeSuit, lang);
+  const label = getHez2WishSuitShortLabel(activeSuit, lang);
 
   return (
     <motion.div
@@ -206,16 +196,17 @@ export function Hez2WishedSuitMiniBadge({
       data-testid="hez2-active-suit-pill"
       data-active-suit={activeSuit}
       dir={t.dir}
-      initial={{ scale: 0.9, opacity: 0.85 }}
+      initial={{ scale: 0.88, opacity: 0 }}
       animate={{ scale: 1, opacity: 1 }}
+      exit={{ scale: 0.88, opacity: 0 }}
       transition={{ type: 'spring', stiffness: 440, damping: 24 }}
-      className="relative inline-flex items-center gap-2 px-2 sm:px-2.5 py-1.5 rounded-2xl bg-[#0B2221]/88 backdrop-blur-md border border-[#E5B53B]/55 shadow-[0_10px_24px_rgba(2,12,12,0.5),inset_0_1px_0_rgba(255,235,170,0.18)]"
+      className="relative inline-flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-[#06221B]/92 backdrop-blur-md border border-[#E5B53B]/70 shadow-[0_10px_24px_rgba(0,0,0,0.48),inset_0_1px_0_rgba(255,235,170,0.18)]"
     >
       {suitPulseKey > 0 && (
         <span
           key={`halo-${suitPulseKey}`}
           aria-hidden="true"
-          className="hez2-wish-halo pointer-events-none absolute -inset-1 rounded-[18px] border-2 border-[#F6D576]"
+          className="hez2-wish-halo pointer-events-none absolute -inset-1 rounded-[14px] border-2 border-[#F6D576]"
         />
       )}
 
@@ -223,18 +214,13 @@ export function Hez2WishedSuitMiniBadge({
         <CartaCard
           card={{ id: `${activeSuit}-1`, suit: activeSuit, rank: 1 }}
           showPowerBadge={false}
-          className="w-[30px] sm:w-[36px]"
+          className="w-[26px] sm:w-[32px] !aspect-[2.5/3.5]"
         />
       </div>
 
-      <div className="flex flex-col items-start min-w-0 leading-tight">
-        <span className="text-[9px] font-bold uppercase tracking-wider text-[#E5B53B]/85 whitespace-nowrap">
-          {t.hez2WishedSuitLabel}
-        </span>
-        <span className="text-[11px] sm:text-xs font-extrabold tracking-tight text-[#FAF7F2] whitespace-nowrap">
-          {label}
-        </span>
-      </div>
+      <span className="text-[11px] sm:text-xs font-extrabold tracking-tight text-[#FFE494] whitespace-nowrap pe-0.5">
+        {label}
+      </span>
     </motion.div>
   );
 }

@@ -3,6 +3,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   BookOpen,
+  ChevronLeft,
+  ChevronRight,
   Mic,
   MicOff,
   RefreshCw,
@@ -19,7 +21,6 @@ import {
 } from '../../types/duoplay';
 import type {
   Hez2Action,
-  Hez2ActionToast,
   Hez2Card,
   Hez2PlayerInfo,
   Hez2State,
@@ -39,7 +40,6 @@ import { hez2Audio } from '../../utils/hez2Audio';
 import { AudioSettingsPopover } from '../AudioSettingsPopover';
 import { useI18n } from '../../i18n/LanguageContext';
 import {
-  formatHez2ActionToast,
   getLocalizedHez2CartaSuitLabel,
   getLocalizedHez2PlaceBadge,
 } from '../../i18n/i18n';
@@ -59,11 +59,17 @@ import {
   type Hez2SeatAnchor,
 } from './hez2CoinFx';
 import {
+  canTapHez2HandCard,
+  computeHandOverflowState,
+  isHez2WishSuitActive,
+  shouldShowHez2PotPill,
+  type HandScrollOverflowState,
+} from './hez2TableLayout';
+import {
   Hez2AnteCoinFlightOverlay,
   Hez2FullCardWishPicker,
   Hez2GoldCoinIcon,
   Hez2PodiumVictoryModal,
-  Hez2RollingCounter,
   Hez2TablePotBadge,
   Hez2WinnerCoinShowerOverlay,
   Hez2WishedSuitMiniBadge,
@@ -103,21 +109,18 @@ const DISCARD_PEEK_ROTATIONS = [-6, 4.5, -2.5];
 const FELT_CLOTH_GRAIN_SVG =
   "url(\"data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='64' viewBox='0 0 64 64'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.88' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='64' height='64' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E\")";
 
-function GoldRailStud({ className }: { className: string }) {
+/** Crisp mini Moroccan card-back icon paired with opponent exact card count (`×4`) */
+function MiniCardBackIcon() {
   return (
     <svg
-      viewBox="0 0 14 14"
+      viewBox="0 0 14 20"
       aria-hidden="true"
-      className={`pointer-events-none absolute w-2.5 h-2.5 sm:w-3 sm:h-3 drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] ${className}`}
+      className="w-3 h-[17px] shrink-0 drop-shadow-[0_1px_2px_rgba(0,0,0,0.5)]"
       fill="none"
     >
-      <path
-        d="M7 1 L8.5 5.5 L13 7 L8.5 8.5 L7 13 L5.5 8.5 L1 7 L5.5 5.5 Z"
-        fill="#F6D576"
-        stroke="#8E5F14"
-        strokeWidth="0.7"
-      />
-      <circle cx="7" cy="7" r="1.3" fill="#FFF8D8" />
+      <rect x="0.6" y="0.6" width="12.8" height="18.8" rx="2.2" fill="#F4F1EA" stroke="#E5B53B" strokeWidth="0.8" />
+      <rect x="2.1" y="2.1" width="9.8" height="15.8" rx="1.2" fill="#2E6470" />
+      <path d="M7 5.6 L9.3 10 L7 14.4 L4.7 10 Z" fill="#F6D576" />
     </svg>
   );
 }
@@ -196,7 +199,6 @@ export function Hez2Game({
   stateRef.current = state;
 
   const [rulesOpen, setRulesOpen] = useState(false);
-  const [activeToast, setActiveToast] = useState<Hez2ActionToast | null>(null);
   const [suitPulseKey, setSuitPulseKey] = useState(0);
   const [skippedPlayerId, setSkippedPlayerId] = useState<string | null>(null);
   const [rejectedShake, setRejectedShake] = useState<{ cardId: string; nonce: number } | null>(
@@ -208,6 +210,14 @@ export function Hez2Game({
     rect: DOMRect;
   } | null>(null);
 
+  // Smart horizontal-scroll hand overflow detection
+  const handScrollRef = useRef<HTMLDivElement | null>(null);
+  const [handOverflow, setHandOverflow] = useState<HandScrollOverflowState>({
+    isOverflowing: false,
+    canScrollLeft: false,
+    canScrollRight: false,
+  });
+
   // Coin Ante-In & Winner Payout FX states (strictly guarded once per matchId)
   const [anteFlightActive, setAnteFlightActive] = useState(false);
   const [potPopKey, setPotPopKey] = useState(0);
@@ -218,7 +228,6 @@ export function Hez2Game({
 
   const rejectedShakeTimerRef = useRef<number | null>(null);
   const lastAudioSeqRef = useRef<number>(state.lastMove?.seq ?? 0);
-  const lastToastSeqRef = useRef<number>(state.lastActionToast?.seq ?? 0);
   const victoryRecordedMatchRef = useRef<string>('');
   const anteTriggeredMatchRef = useRef<string>('');
   const payoutCelebratedMatchRef = useRef<string>('');
@@ -486,18 +495,6 @@ export function Hez2Game({
     state.awaitingSuitPlayerId,
   ]);
 
-  // Floating non-blocking action micro-toast
-  useEffect(() => {
-    const toast = state.lastActionToast;
-    if (!toast || toast.seq <= lastToastSeqRef.current) return;
-    lastToastSeqRef.current = toast.seq;
-    setActiveToast(toast);
-    const timer = window.setTimeout(() => {
-      setActiveToast((cur) => (cur?.seq === toast.seq ? null : cur));
-    }, 2200);
-    return () => window.clearTimeout(timer);
-  }, [state.lastActionToast]);
-
   // Record victory once per match when local player finishes 1st
   useEffect(() => {
     if (
@@ -536,7 +533,6 @@ export function Hez2Game({
           Date.now(),
         );
         lastAudioSeqRef.current = 0;
-        lastToastSeqRef.current = 0;
         commitNextState(fresh);
         return;
       }
@@ -640,6 +636,8 @@ export function Hez2Game({
   const localHand = state.hands[localPlayerId] ?? [];
   const localFinishIdx = state.finishedOrder.indexOf(localPlayerId);
   const isLocalFinished = localFinishIdx >= 0;
+  const showWishSuitBadge = isHez2WishSuitActive(state);
+  const showPotPill = shouldShowHez2PotPill(potSummary);
 
   const topDiscard = getTopDiscardCard(state);
   const peekDiscards = useMemo(() => {
@@ -648,10 +646,68 @@ export function Hez2Game({
     return state.discardPile.slice(start, state.discardPile.length - 1);
   }, [state.discardPile]);
 
-  // Handle tapping a card in the local hand (zero-hint rule preserved: illegal card briefly shakes ~220ms)
+  // Observe hand strip width, scroll position, and mouse wheel (converts vertical wheel -> horizontal scroll when overflowing)
+  const syncHandOverflow = useCallback(() => {
+    const el = handScrollRef.current;
+    if (!el) return;
+    const next = computeHandOverflowState({
+      scrollWidth: el.scrollWidth,
+      clientWidth: el.clientWidth,
+      scrollLeft: el.scrollLeft,
+    });
+    setHandOverflow((prev) =>
+      prev.isOverflowing === next.isOverflowing &&
+      prev.canScrollLeft === next.canScrollLeft &&
+      prev.canScrollRight === next.canScrollRight
+        ? prev
+        : next,
+    );
+  }, []);
+
+  useEffect(() => {
+    const el = handScrollRef.current;
+    if (!el) return;
+
+    syncHandOverflow();
+    const rafId = window.requestAnimationFrame(syncHandOverflow);
+
+    const handleScroll = () => syncHandOverflow();
+    const handleWheel = (e: WheelEvent) => {
+      if (el.scrollWidth <= el.clientWidth + 2) return;
+      if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+        e.preventDefault();
+        el.scrollLeft += e.deltaY;
+        syncHandOverflow();
+      }
+    };
+
+    el.addEventListener('scroll', handleScroll, { passive: true });
+    el.addEventListener('wheel', handleWheel, { passive: false });
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(syncHandOverflow);
+      ro.observe(el);
+      if (el.firstElementChild) {
+        ro.observe(el.firstElementChild);
+      }
+    } else {
+      window.addEventListener('resize', syncHandOverflow);
+    }
+
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      el.removeEventListener('scroll', handleScroll);
+      el.removeEventListener('wheel', handleWheel);
+      ro?.disconnect();
+      window.removeEventListener('resize', syncHandOverflow);
+    };
+  }, [localHand.length, isLocalFinished, syncHandOverflow]);
+
+  // Handle tapping a card in the local hand (zero-hint rule preserved + strategy-safe ignore while Wish Picker is open)
   const handleHandCardTap = useCallback(
     (card: Hez2Card) => {
-      if (!isMyTurn) return;
+      if (!canTapHez2HandCard({ isMyTurn, isAwaitingMySuit })) return;
       if (isHez2CardPlayable(stateRef.current, localPlayerId, card)) {
         dispatchLocalAction({ type: 'PLAY_CARD', cardId: card.id });
         return;
@@ -665,34 +721,10 @@ export function Hez2Game({
         rejectedShakeTimerRef.current = null;
       }, 240);
     },
-    [isMyTurn, localPlayerId, dispatchLocalAction],
+    [isMyTurn, isAwaitingMySuit, localPlayerId, dispatchLocalAction],
   );
 
-  // Voice status helpers for Top HUD Bar
-  const showDuoVoiceStatus = connectionMode !== 'solo' && voiceStatus !== 'idle';
-  const isVoiceBlocked = voiceStatus === 'blocked-failed';
-  const isVoiceLive = voiceStatus === 'voice-live' || voiceStatus === 'voice-live-relay';
-  const voiceDot = isVoiceBlocked ? '🔴' : isVoiceLive ? '🟢' : '🟡';
-  const voiceShortText = isVoiceBlocked
-    ? t.voiceStatusRetryShort
-    : voiceStatus === 'voice-live-relay'
-      ? t.voiceStatusLive4g
-      : isVoiceLive
-        ? t.voiceStatusLive
-        : t.voiceStatusConnecting;
-
-  // Dynamic card overlap for local bottom hand so 4..12+ cards stay ergonomic on 360px–390px phones
-  const handCount = localHand.length;
-  const cardOverlapPx =
-    handCount <= 4
-      ? -6
-      : handCount <= 6
-        ? -14
-        : handCount <= 8
-          ? -24
-          : handCount <= 10
-            ? -32
-            : -38;
+  const isVoiceBlocked = connectionMode !== 'solo' && voiceStatus === 'blocked-failed';
 
   // Determine primary winner anchor & payout amount for the flying coin shower
   const winnerPlayerId = state.finishedOrder[0] ?? localPlayerId;
@@ -705,31 +737,8 @@ export function Hez2Game({
     potSummary.payoutsByPlayerId[winnerPlayerId] ||
     0;
 
-  // Compact floating Turn Indicator Banner copy
-  const turnBannerText = useMemo(() => {
-    if (state.isRoundOver) return t.hez2RoundOverTitle;
-    if (isAwaitingMySuit) return t.hez2ChooseSuitHeader;
-    if (state.awaitingSuitPlayerId) {
-      const chooser = state.players.find((p) => p.id === state.awaitingSuitPlayerId);
-      return `${chooser?.name ?? ''} · ${t.hez2ChoosingSuitWait}`;
-    }
-    if (isMyTurn) return t.hez2YourTurnShort;
-    return t.hez2OtherTurnShort.replace('{name}', currentPlayer?.name ?? '');
-  }, [
-    state.isRoundOver,
-    state.awaitingSuitPlayerId,
-    state.players,
-    isAwaitingMySuit,
-    isMyTurn,
-    currentPlayer,
-    t,
-  ]);
-
-  // Render opponent seat (Avatar + Speaking green ring + Golden turn halo + Truncated name + Card count pill)
-  const renderOpponentSeat = (
-    opp: Hez2PlayerInfo,
-    position: 'top' | 'top-left' | 'top-right' | 'left' | 'right',
-  ) => {
+  // Compact essentials-only opponent seat: Avatar (speaking ring + turn glow) + short Name + Mini Card-Back ×N
+  const renderOpponentSeat = (opp: Hez2PlayerInfo) => {
     const oppHandCount = state.hands[opp.id]?.length ?? 0;
     const finishIdx = state.finishedOrder.indexOf(opp.id);
     const finished = finishIdx >= 0;
@@ -738,8 +747,6 @@ export function Hez2Game({
       (state.awaitingSuitPlayerId === opp.id ||
         (state.awaitingSuitPlayerId === null && currentPlayer?.id === opp.id));
     const isSpeaking = Boolean(remoteSpeakingBySeat[opp.seat]);
-    const isSide = position === 'left' || position === 'right';
-    const visibleBacks = Math.min(oppHandCount, isSide ? 5 : 7);
     const hex = ROOM_SEAT_HEX[opp.color];
     const isSkippedNow = skippedPlayerId === opp.id;
     const initials = opp.name.trim().slice(0, 2).toUpperCase() || `P${opp.seat + 1}`;
@@ -749,9 +756,7 @@ export function Hez2Game({
       <div
         key={opp.id}
         data-testid={`hez2-opponent-${opp.seat}`}
-        className={`relative flex flex-col items-center gap-1 select-none ${
-          isSide ? 'max-w-[98px] sm:max-w-[132px]' : 'max-w-[168px] sm:max-w-[224px]'
-        }`}
+        className="relative flex flex-col items-center select-none shrink-0"
       >
         {/* Floating +Coins reward above winning opponent seat */}
         <AnimatePresence>
@@ -769,7 +774,6 @@ export function Hez2Game({
           )}
         </AnimatePresence>
 
-        {/* Opponent Frosted Obsidian-Gold Seat Pill (Click to Throw Reaction) */}
         <div className="relative">
           <AnimatePresence>
             {isSkippedNow && (
@@ -797,279 +801,95 @@ export function Hez2Game({
                 rect: e.currentTarget.getBoundingClientRect(),
               });
             }}
-            className={`relative inline-flex items-center gap-1.5 ps-1 pe-2 py-0.5 sm:py-1 rounded-full bg-[#0B2221]/88 backdrop-blur-md border text-[11px] font-bold tracking-tight text-[#FAF7F2] shadow-[0_6px_16px_rgba(0,0,0,0.42)] transition-all cursor-pointer touch-manipulation ${
+            className={`relative inline-flex items-center gap-1.5 ps-1 pe-2 py-1 rounded-full bg-[#051B14]/86 backdrop-blur-md border text-[11px] sm:text-xs font-bold tracking-tight text-[#FAF7F2] shadow-[0_8px_20px_rgba(0,0,0,0.42)] transition-all cursor-pointer touch-manipulation ${
               isSkippedNow
                 ? 'border-[#67B2F0] ring-2 ring-[#67B2F0]/75'
                 : isTurn
-                  ? 'border-[#F6D576] ring-2 ring-[#E5B53B]/75 shadow-[0_0_20px_rgba(229,181,59,0.42)] scale-[1.03]'
-                  : 'border-[#E5B53B]/38 hover:border-[#F6D576]/80'
+                  ? 'border-[#F6D576] ring-2 ring-[#E5B53B]/75 shadow-[0_0_22px_rgba(229,181,59,0.44)]'
+                  : 'border-[#E5B53B]/32 hover:border-[#F6D576]/75'
             }`}
           >
-            {/* Avatar with speaking green ring + subtle golden rim */}
+            {/* Avatar with live voice-speaking emerald ring + subtle gold glow on active turn */}
             <span
               style={{ backgroundColor: hex.dot }}
-              className={`w-5 h-5 sm:w-6 sm:h-6 rounded-full text-white text-[9.5px] sm:text-[10px] font-black flex items-center justify-center shrink-0 transition-shadow ${
+              className={`w-6 h-6 sm:w-7 sm:h-7 rounded-full text-white text-[10px] sm:text-[11px] font-black flex items-center justify-center shrink-0 transition-shadow ${
                 isSpeaking
-                  ? 'ring-2 ring-[#22C55E] shadow-[0_0_10px_rgba(34,197,94,0.85)]'
+                  ? 'ring-2 ring-[#22C55E] shadow-[0_0_12px_rgba(34,197,94,0.9)]'
                   : isTurn
-                    ? 'ring-1.5 ring-[#FFE38E]'
+                    ? 'ring-2 ring-[#FFE38E] shadow-[0_0_10px_rgba(229,181,59,0.65)]'
                     : 'ring-1 ring-white/25'
               }`}
             >
               {initials}
             </span>
 
-            <span className="max-w-[66px] sm:max-w-[96px] truncate font-bold text-[#FAF7F2]">
+            <span className="max-w-[84px] truncate font-bold text-[#FAF7F2]">
               {opp.name}
             </span>
 
             {finished ? (
-              <span className="px-1.5 py-0.2 rounded-full bg-gradient-to-b from-[#FCE181] to-[#D9A226] text-[9.5px] font-black text-[#1B1304] whitespace-nowrap shrink-0">
+              <span className="px-1.5 py-0.5 rounded-full bg-gradient-to-b from-[#FCE181] to-[#D9A226] text-[9.5px] font-black text-[#1B1304] whitespace-nowrap shrink-0">
                 {getLocalizedHez2PlaceBadge(finishIdx + 1, lang)}
               </span>
             ) : (
-              <span className="px-1.5 py-0.2 rounded-full bg-[#061818]/90 border border-[#E5B53B]/35 text-[10px] font-black text-[#F6D576] tabular-nums whitespace-nowrap shrink-0">
-                {oppHandCount}
+              <span className="inline-flex items-center gap-1 ps-1 text-[11px] font-black text-[#F6D576] tabular-nums whitespace-nowrap shrink-0">
+                <MiniCardBackIcon />
+                <span>×{oppHandCount}</span>
               </span>
             )}
           </button>
         </div>
-
-        {/* Fanned Face-Down Carta Arc OR Gold Podium Medallion */}
-        {finished ? (
-          <div className="px-3 py-1 rounded-xl bg-gradient-to-b from-[#FCE181] to-[#D49A22] border border-[#FFF8D2] shadow-[0_6px_16px_rgba(0,0,0,0.45)] text-[11px] font-black text-[#1A1305]">
-            {getLocalizedHez2PlaceBadge(finishIdx + 1, lang)}
-          </div>
-        ) : (
-          <div
-            className="relative flex items-center justify-center pt-0.5"
-            style={{ height: isSide ? 42 : 46 }}
-          >
-            {Array.from({ length: visibleBacks }).map((_, idx) => {
-              const mid = (visibleBacks - 1) / 2;
-              const offset = idx - mid;
-              const rot = offset * (isSide ? 5.5 : 5);
-              const lift = Math.abs(offset) * 1.4;
-              return (
-                <div
-                  key={idx}
-                  style={{
-                    marginLeft: idx === 0 ? 0 : isSide ? -20 : -18,
-                    transform: `translateY(${lift}px) rotate(${rot}deg)`,
-                  }}
-                  className="transition-transform duration-200"
-                >
-                  <CartaCard
-                    faceDown
-                    className={isSide ? 'w-[28px] sm:w-[33px]' : 'w-[30px] sm:w-[36px]'}
-                  />
-                </div>
-              );
-            })}
-            {oppHandCount > visibleBacks && (
-              <span className="ms-1 px-1.5 py-0.5 rounded-full bg-[#071919]/92 border border-[#E5B53B]/45 text-[#F6D576] text-[9px] font-black tabular-nums">
-                +{oppHandCount - visibleBacks}
-              </span>
-            )}
-          </div>
-        )}
       </div>
     );
   };
-
-  const localHex = ROOM_SEAT_HEX[localPlayer?.color ?? 'coral'];
-  const localInitials =
-    localPlayer?.name.trim().slice(0, 2).toUpperCase() || `P${localSeat + 1}`;
-  const localEarned = state.isRoundOver
-    ? (potSummary.payoutsByPlayerId[localPlayerId] ?? 0)
-    : 0;
 
   return (
     <div
       data-testid="hez2-game-view"
       onPointerDown={() => hez2Audio.unlock()}
-      className="relative h-[100dvh] w-full overflow-hidden flex flex-col justify-between select-none overscroll-none bg-[#051414] text-[#FAF7F2]"
+      className="relative h-[100dvh] w-full overflow-hidden flex flex-col justify-between select-none overscroll-none bg-[#040B09] text-[#FAF7F2]"
       style={{
         backgroundImage:
-          'radial-gradient(ellipse at 50% 0%, rgba(229,181,59,0.11) 0%, rgba(12,46,44,0.45) 45%, rgba(5,20,20,1) 100%)',
+          'radial-gradient(ellipse at 50% 34%, rgba(19,78,60,0.28) 0%, rgba(5,16,12,0.95) 56%, #030806 100%)',
       }}
     >
       {/* ================================================================
-          TOP RIAD ROYAL OBSIDIAN-GOLD HUD BAR
+          VERTICAL FRAMED RIAD ROYAL TABLETOP
+          (Mobile: Full-Bleed Vertical | Desktop: Centered max-w-[920px] Luxury Frame)
          ================================================================ */}
-      <header
-        data-testid="hez2-top-hud"
-        className="pwa-safe-top relative z-30 shrink-0 w-full border-b border-[#E5B53B]/28 bg-[#071B1B]/90 backdrop-blur-md px-2 sm:px-4 py-1.5"
-      >
-        <div className="max-w-6xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
-          {/* Left: Lobby Return Pill */}
-          <button
-            type="button"
-            data-testid="hez2-back-lobby"
-            onClick={isHostOrAi ? onReturnToRoomMenu : onRequestLeaveRoom}
-            title={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
-            className="min-h-[34px] inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#0B2221]/85 hover:bg-[#113331] backdrop-blur-md border border-[#E5B53B]/40 text-xs font-bold tracking-tight text-[#FAF7F2] transition-colors cursor-pointer shrink-0 touch-manipulation"
-          >
-            <ArrowLeft className="w-3.5 h-3.5 text-[#F6D576] shrink-0 rtl:rotate-180" />
-            <span className="hidden xs:inline sm:inline">{t.lobbyShort}</span>
-          </button>
-
-          {/* Center: Sculpted Brand Pill + Live Wallet Coin Balance */}
-          <div className="flex items-center justify-center gap-1.5 min-w-0">
-            <div
-              data-testid="hez2-brand-pill"
-              className="inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1 rounded-full bg-[#0B2221]/85 backdrop-blur-md border border-[#E5B53B]/40 shadow-xs min-w-0"
-            >
-              <span className="hidden sm:inline font-extrabold tracking-tight text-xs sm:text-sm text-[#FAF7F2] whitespace-nowrap">
-                Titrit<span className="text-[#F6D576]">Games</span>
-              </span>
-              <span className="px-2 py-0.5 rounded-full bg-[#E5B53B]/20 border border-[#E5B53B]/55 text-[10px] font-black tracking-tight text-[#FFE38E] whitespace-nowrap">
-                {t.hez2ShortTitle}
-              </span>
-            </div>
-
-            {/* Live Wallet Coin Counter Pill (rolls up on win!) */}
-            <div
-              data-testid="hez2-wallet-pill"
-              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#0B2221]/85 backdrop-blur-md border border-[#E5B53B]/45 text-[11px] sm:text-xs font-extrabold text-[#FFE38E] tabular-nums shadow-xs shrink-0"
-            >
-              <Hez2GoldCoinIcon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
-              {state.isRoundOver && balanceBeforeWin !== null && localEarned > 0 ? (
-                <Hez2RollingCounter from={balanceBeforeWin} to={walletCoins} durationMs={850} />
-              ) : (
-                <span>{walletCoins.toLocaleString()}</span>
-              )}
-            </div>
-          </div>
-
-          {/* Right: Rules + Mic/Voice + Audio Settings + Fullscreen */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <button
-              type="button"
-              data-testid="hez2-rules-btn"
-              onClick={() => setRulesOpen(true)}
-              title={t.rulesShort}
-              aria-label={t.rulesShort}
-              className="min-h-[34px] inline-flex items-center justify-center gap-1 px-2 sm:px-2.5 py-1 rounded-full bg-[#0B2221]/85 hover:bg-[#113331] backdrop-blur-md border border-[#E5B53B]/40 text-xs font-bold tracking-tight text-[#FAF7F2] transition-colors cursor-pointer touch-manipulation"
-            >
-              <BookOpen className="w-3.5 h-3.5 text-[#F6D576] shrink-0" />
-              <span className="hidden md:inline">{t.rulesShort}</span>
-            </button>
-
-            <div className="inline-flex items-center gap-1 px-2 py-0.5 min-h-[34px] rounded-full bg-[#0B2221]/85 backdrop-blur-md border border-[#E5B53B]/40 text-[11px] font-bold text-[#FAF7F2]">
-              {showDuoVoiceStatus && (
-                <>
-                  {isVoiceBlocked ? (
-                    <button
-                      type="button"
-                      onClick={onRetryVoiceCall}
-                      className="inline-flex items-center gap-1 text-[#FCA5A5] hover:underline cursor-pointer"
-                    >
-                      <span>{voiceDot}</span>
-                      <span className="hidden sm:inline">{voiceShortText}</span>
-                      <RefreshCw className="w-3 h-3" />
-                    </button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[#86EFAC]">
-                      <span>{voiceDot}</span>
-                      <span className="hidden md:inline">{voiceShortText}</span>
-                    </span>
-                  )}
-                  <span className="text-[#E5B53B]/35">·</span>
-                </>
-              )}
-              <button
-                type="button"
-                data-testid="hez2-mic-btn"
-                onClick={onToggleMic}
-                title={micMuted ? t.micMuted : t.micActive}
-                aria-label={micMuted ? t.micMuted : t.micActive}
-                aria-pressed={micMuted}
-                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full transition-all cursor-pointer touch-manipulation ${
-                  micMuted
-                    ? 'bg-[#EF4444]/20 text-[#FCA5A5]'
-                    : localAudioLevel > 0.12
-                      ? 'bg-[#22C55E]/20 text-[#86EFAC] ring-2 ring-[#22C55E]/45'
-                      : 'text-[#FAF7F2] hover:bg-white/10'
-                }`}
-              >
-                {micMuted ? (
-                  <MicOff className="w-3.5 h-3.5 shrink-0" />
-                ) : (
-                  <Mic className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
-                )}
-                <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
-              </button>
-            </div>
-
-            <AudioSettingsPopover triggerTestId="hez2-audio-btn" size="sm" />
-
-            <GameFullscreenButton
-              isFullscreen={isFullscreen}
-              onToggle={() => {
-                void toggleFullscreen();
-              }}
-              testId="hez2-fullscreen-btn"
-              size="sm"
-            />
-          </div>
-        </div>
-      </header>
-
-      {/* ================================================================
-          MAIN LUXURY RIAD ROYAL CARD TABLE (Carved Walnut + Emerald Felt)
-         ================================================================ */}
-      <main
-        dir="ltr"
-        className="relative z-10 flex-1 min-h-0 w-full max-w-6xl mx-auto px-2 sm:px-5 pt-2 pb-1 flex flex-col justify-between gap-1.5 sm:gap-2"
-      >
-        {/* Dark Carved Walnut & Brushed 24K Gold Beveled Frame */}
+      <div className="relative flex-1 min-h-0 w-full md:max-w-[920px] md:mx-auto md:py-3 md:px-4 flex flex-col">
+        {/* Beveled Dark Walnut Wood Outer Rail */}
         <div
           data-testid="hez2-card-table"
-          className="relative flex-1 min-h-0 rounded-[28px] sm:rounded-[42px] p-2 sm:p-3.5 bg-gradient-to-b from-[#452B1A] via-[#2B190E] to-[#1A0E08] border border-[#E5B53B]/45 shadow-[0_24px_56px_rgba(0,0,0,0.62),inset_0_1px_1px_rgba(246,213,118,0.34),inset_0_-3px_8px_rgba(0,0,0,0.6)] flex flex-col"
+          className="relative flex-1 min-h-0 p-[6px] sm:p-[8px] md:rounded-[30px] bg-gradient-to-b from-[#4A301D] via-[#2B1A0F] to-[#170D07] shadow-[0_28px_70px_rgba(0,0,0,0.78),inset_0_1px_1px_rgba(246,213,118,0.28)] flex flex-col"
         >
-          {/* Subtle inner brushed-gold filigree bevel */}
+          {/* Deep Emerald Velvet Felt + Brushed 24K Gold Inner Trim */}
           <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-[2px] rounded-[26px] sm:rounded-[40px] border border-[#E5B53B]/25"
-          />
-
-          {/* 8 Inlaid Brushed-Gold 4-Point Rail Studs */}
-          <GoldRailStud className="top-[2px] sm:top-[4px] left-1/2 -translate-x-1/2" />
-          <GoldRailStud className="bottom-[2px] sm:bottom-[4px] left-1/2 -translate-x-1/2" />
-          <GoldRailStud className="left-[2px] sm:left-[4px] top-1/2 -translate-y-1/2" />
-          <GoldRailStud className="right-[2px] sm:right-[4px] top-1/2 -translate-y-1/2" />
-          <GoldRailStud className="top-[2px] sm:top-[4px] left-[22%]" />
-          <GoldRailStud className="top-[2px] sm:top-[4px] right-[22%]" />
-          <GoldRailStud className="bottom-[2px] sm:bottom-[4px] left-[22%]" />
-          <GoldRailStud className="bottom-[2px] sm:bottom-[4px] right-[22%]" />
-
-          {/* Deep Royal Emerald Velvet Felt */}
-          <div
-            className="relative flex-1 min-h-0 rounded-[20px] sm:rounded-[32px] overflow-hidden border border-[#E5B53B]/45 shadow-[inset_0_0_60px_rgba(0,0,0,0.55)] flex flex-col justify-between p-2 sm:p-4"
+            dir="ltr"
+            className="relative flex-1 min-h-0 rounded-[24px] overflow-hidden ring-1 ring-[#E5B53B]/75 shadow-[inset_0_0_50px_rgba(0,0,0,0.6)] flex flex-col justify-between"
             style={{
               background:
-                'radial-gradient(ellipse at 50% 45%, #164E49 0%, #0C2E2C 56%, #061818 100%)',
+                'radial-gradient(ellipse at 50% 42%, #134E3C 0%, #0A2E24 58%, #041812 100%)',
             }}
           >
+            {/* Overhead warm studio lighting sheen along the top bevel */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b from-[#FFE699]/[0.1] via-white/[0.025] to-transparent"
+            />
+
             {/* Subtle fine felt cloth grain */}
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 opacity-[0.045] mix-blend-overlay"
+              className="pointer-events-none absolute inset-0 opacity-[0.04] mix-blend-overlay"
               style={{ backgroundImage: FELT_CLOTH_GRAIN_SVG }}
             />
 
-            {/* Delicate Gold Stitched Felt Frame */}
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-2 sm:inset-3.5 rounded-[14px] sm:rounded-[24px] border border-dashed border-[#E5B53B]/22"
-            />
-
-            {/* Low-opacity Moroccan 8-Point Zellige Star Watermark centered beneath piles */}
+            {/* Ultra-subtle (opacity 0.07) Moroccan 8-Point Star Watermark centered behind piles */}
             <svg
               viewBox="0 0 220 220"
               aria-hidden="true"
-              className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-48 h-48 sm:w-72 sm:h-72 opacity-[0.06] text-[#F6D576]"
+              className="pointer-events-none absolute left-1/2 top-[47%] -translate-x-1/2 -translate-y-1/2 w-52 h-52 sm:w-72 sm:h-72 opacity-[0.07] text-[#F6D576]"
               fill="none"
             >
               <g transform="translate(110, 110)">
@@ -1111,333 +931,396 @@ export function Hez2Game({
               earnedAmount={primaryWinEarned}
             />
 
-            {/* TOP OPPONENT ZONE */}
-            <div className="relative z-10 flex flex-col items-center w-full gap-1 min-h-[60px] sm:min-h-[76px]">
-              {arrangedOpponents.length === 1 && renderOpponentSeat(arrangedOpponents[0], 'top')}
-              {arrangedOpponents.length === 2 && (
-                <div className="w-full flex items-start justify-between px-1 sm:px-8 gap-2">
-                  {renderOpponentSeat(arrangedOpponents[0], 'top-left')}
-                  {renderOpponentSeat(arrangedOpponents[1], 'top-right')}
-                </div>
-              )}
-              {arrangedOpponents.length >= 3 && (
-                <>
-                  {renderOpponentSeat(arrangedOpponents[1], 'top')}
-                  {/* Mobile Portrait (< sm): Left & Right opponents sit cleanly in upper arc */}
-                  <div className="w-full flex sm:hidden items-start justify-between px-0.5 pt-0.5 gap-2">
-                    {renderOpponentSeat(arrangedOpponents[0], 'top-left')}
-                    {renderOpponentSeat(arrangedOpponents[2], 'top-right')}
-                  </div>
-                </>
-              )}
-            </div>
-
-            {/* MIDDLE ROW: Desktop Left Opponent (4P) + CENTER PLAY ZONE + Desktop Right Opponent (4P) */}
-            <div className="relative z-10 flex-1 min-h-0 flex items-center justify-between gap-1 sm:gap-3 px-0.5 sm:px-2">
-              {/* Left Opponent in 4-Player Mode (Tablet / Desktop) */}
-              <div className="hidden sm:flex shrink-0 items-center justify-start">
-                {arrangedOpponents.length >= 3 && renderOpponentSeat(arrangedOpponents[0], 'left')}
-              </div>
-
-              {/* CENTER PLAY ZONE: Pot Badge + Action Toast + Draw Pile (+ Penalty Pill) + Discard Pile + Wished Suit Mini-Card */}
-              <div className="relative flex-1 flex flex-col items-center justify-center gap-2 sm:gap-3">
-                {/* Sculpted 24K Table Pot Badge & Non-Blocking Action Toast */}
-                <div className="min-h-[28px] flex flex-wrap items-center justify-center gap-2">
-                  <Hez2TablePotBadge
-                    potSummary={potSummary}
-                    potPopKey={potPopKey}
-                    rollingFromZero={potRollingFromZero}
-                    t={t}
-                  />
-                  <AnimatePresence mode="wait">
-                    {activeToast && (
-                      <motion.div
-                        key={activeToast.seq}
-                        data-testid="hez2-action-toast"
-                        dir={t.dir}
-                        initial={{ opacity: 0, y: 6, scale: 0.92 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: -6, scale: 0.94 }}
-                        transition={{ duration: 0.18 }}
-                        className="px-3 py-1 rounded-full bg-[#0B2221]/90 backdrop-blur-md border border-[#E5B53B]/45 shadow-[0_8px_20px_rgba(0,0,0,0.42)] text-[11px] sm:text-xs font-bold tracking-tight text-[#FAF7F2] whitespace-nowrap"
-                      >
-                        {formatHez2ActionToast(activeToast, lang)}
-                      </motion.div>
-                    )}
-                  </AnimatePresence>
-                </div>
-
-                {/* CENTER CARD ROW: (Draw Pile + Penalty Pill + Discard Pile) + Wished Suit Mini-Card */}
-                <div className="relative flex flex-col sm:flex-row items-center justify-center gap-2.5 sm:gap-6">
-                  <div className="relative flex items-center justify-center gap-4 sm:gap-7">
-                    {/* 3D STACKED DRAW PILE (Strictly Neutral — Zero Hints) */}
-                    <div className="relative flex flex-col items-center">
-                      <button
-                        type="button"
-                        data-testid="hez2-draw-pile"
-                        disabled={!isMyTurn}
-                        onClick={() => dispatchLocalAction({ type: 'DRAW_CARD' })}
-                        aria-label={t.hez2DrawAction}
-                        className={`group relative transition-transform duration-200 touch-manipulation ${
-                          isMyTurn
-                            ? 'cursor-pointer hover:-translate-y-1 active:translate-y-0.5'
-                            : 'cursor-default'
-                        }`}
-                      >
-                        {/* Physical 3D stacked ivory card-edge thickness layers */}
-                        {state.deck.length > 10 && (
-                          <div className="absolute inset-0 translate-x-[5px] translate-y-[6px] rounded-[10px] bg-[#C6B89C] border border-[#9E8F73] shadow-[0_12px_24px_rgba(0,0,0,0.48)]" />
-                        )}
-                        {state.deck.length > 5 && (
-                          <div className="absolute inset-0 translate-x-[3.2px] translate-y-[4px] rounded-[10px] bg-[#E2D6C0] border border-[#B9AA8F]" />
-                        )}
-                        {state.deck.length > 1 && (
-                          <div className="absolute inset-0 translate-x-[1.6px] translate-y-[2px] rounded-[10px] bg-[#F4ECE0] border border-[#D4C7B0]" />
-                        )}
-
-                        <div className="relative">
-                          <CartaCard faceDown className="w-[62px] sm:w-[82px]" />
-                        </div>
-
-                        {/* Remaining Deck Count Pill */}
-                        <span
-                          data-testid="hez2-deck-count"
-                          className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#0B2221]/95 border border-[#E5B53B]/60 text-[10px] font-black text-[#FFE38E] tabular-nums shadow-md whitespace-nowrap"
-                        >
-                          {state.deck.length}
-                        </span>
-                      </button>
-
-                      {/* VIVID PULSING CORAL-GOLD ACTIVE PENALTY PILL RIGHT BESIDE DRAW PILE */}
-                      <AnimatePresence>
-                        {state.pendingDrawCount > 0 && state.pendingAttackRank !== null && (
-                          <motion.div
-                            key={`atk-${state.pendingAttackRank}-${state.pendingDrawCount}`}
-                            data-testid="hez2-attack-badge"
-                            initial={{ scale: 0.55, opacity: 0 }}
-                            animate={{ scale: 1, opacity: 1 }}
-                            exit={{ scale: 0.6, opacity: 0 }}
-                            transition={{ type: 'spring', stiffness: 430, damping: 20 }}
-                            className={`hez2-penalty-pulse absolute -top-3.5 -right-4 sm:-right-5 z-30 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full border-2 border-[#FFF8D8] shadow-[0_8px_22px_rgba(220,56,42,0.58)] flex items-center gap-1 ${
-                              state.pendingAttackRank === 7
-                                ? 'bg-gradient-to-b from-[#FF6E5A] via-[#E53E2F] to-[#B92216] text-white'
-                                : 'bg-gradient-to-b from-[#FCE181] via-[#E5B53B] to-[#C28612] text-[#1C1405]'
-                            }`}
-                          >
-                            <span className="text-xs sm:text-sm font-black tracking-tight tabular-nums">
-                              +{state.pendingDrawCount}
-                            </span>
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-
-                    {/* ORGANIC ANGLED FACE-UP DISCARD PILE */}
-                    <div
-                      data-testid="hez2-discard-pile"
-                      className="relative w-[64px] sm:w-[84px] aspect-[2/3.25] flex items-center justify-center"
-                    >
-                      {/* 2–3 prior discarded cards peeking underneath (-6°, +4.5°, -2.5°) */}
-                      {peekDiscards.map((card, idx) => (
-                        <div
-                          key={card.id}
-                          style={{
-                            transform: `rotate(${DISCARD_PEEK_ROTATIONS[idx % DISCARD_PEEK_ROTATIONS.length]}deg) translate(${(idx - 1) * 2.5}px, ${(idx - 1) * 2}px)`,
-                          }}
-                          className="absolute inset-0 flex items-center justify-center opacity-90 pointer-events-none"
-                        >
-                          <CartaCard
-                            card={card}
-                            showPowerBadge={false}
-                            className="w-[62px] sm:w-[82px]"
-                          />
-                        </div>
-                      ))}
-
-                      {/* Current Top Face-Up Card with soft drop shadow & smooth 240ms landing */}
-                      <AnimatePresence mode="popLayout">
-                        {topDiscard && (
-                          <motion.div
-                            key={`${topDiscard.id}-${state.discardPile.length}`}
-                            data-testid="hez2-top-discard-card"
-                            data-card-id={topDiscard.id}
-                            initial={{ opacity: 0, y: 32, scale: 0.86, rotate: -7 }}
-                            animate={{ opacity: 1, y: 0, scale: 1, rotate: 1.5 }}
-                            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
-                            className="relative z-10 drop-shadow-[0_14px_24px_rgba(0,0,0,0.48)]"
-                          >
-                            <CartaCard card={topDiscard} className="w-[62px] sm:w-[82px]" />
-                          </motion.div>
-                        )}
-                      </AnimatePresence>
-                    </div>
-                  </div>
-
-                  {/* SINGLE ACTIVE WISHED SUIT MINI-CARD BADGE (Beside discard on desktop/tablet, cleanly below on mobile) */}
-                  <Hez2WishedSuitMiniBadge
-                    activeSuit={state.activeSuit}
-                    suitPulseKey={suitPulseKey}
-                    lang={lang}
-                    t={t}
-                  />
-                </div>
-              </div>
-
-              {/* Right Opponent in 4-Player Mode (Tablet / Desktop) */}
-              <div className="hidden sm:flex shrink-0 items-center justify-end">
-                {arrangedOpponents.length >= 3 && renderOpponentSeat(arrangedOpponents[2], 'right')}
-              </div>
-            </div>
-
-            {/* BOTTOM FELT BAR: Centered Local Player Seat Chip + Compact Floating Turn Indicator Banner (clear of chat head) */}
-            <div className="relative z-10 flex flex-wrap items-center justify-center gap-2 pt-1 px-2">
-              {/* Local Player Seat Pill (Avatar + Speaking Ring + Golden Turn Halo + Card Count) */}
-              <div
-                data-testid={`hez2-pill-seat-${localSeat}`}
-                data-reaction-target={`seat-${localSeat}`}
-                className={`relative inline-flex items-center gap-1.5 ps-1 pe-2.5 py-0.5 rounded-full bg-[#0B2221]/88 backdrop-blur-md border text-[11px] font-bold tracking-tight text-[#FAF7F2] shadow-sm transition-all ${
-                  isMyTurn || isAwaitingMySuit
-                    ? 'border-[#F6D576] ring-2 ring-[#E5B53B]/70 shadow-[0_0_16px_rgba(229,181,59,0.35)]'
-                    : 'border-[#E5B53B]/35'
-                }`}
-              >
-                <span
-                  style={{ backgroundColor: localHex.dot }}
-                  className={`w-5 h-5 rounded-full text-white text-[9.5px] font-black flex items-center justify-center shrink-0 ${
-                    localSpeaking
-                      ? 'ring-2 ring-[#22C55E] shadow-[0_0_10px_rgba(34,197,94,0.85)]'
-                      : 'ring-1 ring-white/25'
-                  }`}
-                >
-                  {localInitials}
-                </span>
-                <span className="max-w-[76px] sm:max-w-[96px] truncate">
-                  {localPlayer?.name ?? t.youTag}
-                </span>
-                {isLocalFinished ? (
-                  <span className="px-1.5 py-0.2 rounded-full bg-gradient-to-b from-[#FCE181] to-[#D9A226] text-[9.5px] font-black text-[#1A1305]">
-                    {getLocalizedHez2PlaceBadge(localFinishIdx + 1, lang)}
-                  </span>
-                ) : (
-                  <span className="px-1.5 py-0.2 rounded-full bg-[#061818]/90 border border-[#E5B53B]/35 text-[10px] font-black text-[#F6D576] tabular-nums">
-                    {localHand.length}
-                  </span>
-                )}
-              </div>
-
-              {/* Compact Floating Turn Indicator Banner (Glowing Gold for Your Turn / Calm Ivory for Opponent) */}
-              <div
-                data-testid="hez2-turn-banner"
-                dir={t.dir}
-                className={`inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-1 rounded-full text-[11px] sm:text-xs font-bold tracking-tight backdrop-blur-md border transition-all ${
-                  isMyTurn || isAwaitingMySuit
-                    ? 'bg-gradient-to-r from-[#2D220A]/95 via-[#3B2B0D]/95 to-[#2D220A]/95 text-[#FFE38E] border-[#F6D576]/85 shadow-[0_0_20px_rgba(229,181,59,0.34)]'
-                    : 'bg-[#0B2221]/85 text-[#FAF7F2]/92 border-[#E5B53B]/35'
-                }`}
-              >
-                {(isMyTurn || isAwaitingMySuit) && (
-                  <span className="w-2 h-2 rounded-full bg-[#F6D576] animate-pulse shrink-0 shadow-[0_0_8px_#F6D576]" />
-                )}
-                <span className="truncate max-w-[180px] sm:max-w-[300px]">{turnBannerText}</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ================================================================
-            LOCAL PLAYER BOTTOM HAND FAN (Zero-Hint, Clear of Floating Chat Head)
-           ================================================================ */}
-        <section
-          aria-label={t.hez2YourHandAria}
-          className="pwa-safe-bottom relative z-20 shrink-0 w-full ps-3 pe-16 sm:px-20 pt-2 pb-1.5 flex items-end justify-center min-h-[118px] sm:min-h-[148px]"
-        >
-          {isLocalFinished && !state.isRoundOver ? (
+            {/* ================================================================
+                TOP ZONE: Minimal Corner Controls + Pot Pill (Staked Only) + Opponents
+               ================================================================ */}
             <div
-              data-testid="hez2-local-finished-banner"
-              dir={t.dir}
-              className="mb-3 px-4 py-2.5 rounded-2xl bg-[#0B2221]/92 backdrop-blur-md border border-[#E5B53B]/65 shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex items-center gap-2.5 text-xs sm:text-sm font-extrabold text-[#FFE38E]"
+              data-testid="hez2-top-hud"
+              className="pwa-safe-top relative z-20 shrink-0 w-full px-2.5 sm:px-4 pt-2 sm:pt-3 flex flex-col items-center gap-2"
             >
-              <Trophy className="w-4 h-4 text-[#F6D576] shrink-0" />
-              <span>
-                {getLocalizedHez2PlaceBadge(localFinishIdx + 1, lang)} · {t.hez2WatchingOthersLive}
-              </span>
-            </div>
-          ) : (
-            <div
-              data-testid="hez2-local-hand"
-              className="flex items-end justify-center max-w-full overflow-visible"
-            >
-              {localHand.map((card, idx) => {
-                const mid = (localHand.length - 1) / 2;
-                const offset = idx - mid;
-                const angle = Math.max(
-                  -10,
-                  Math.min(10, offset * (localHand.length > 7 ? 2.0 : 3.1)),
-                );
-                const archDrop = Math.abs(offset) * (localHand.length > 7 ? 1.4 : 2.2);
-                const isShaking = rejectedShake?.cardId === card.id;
-                const shakeKeyframes =
-                  isShaking && rejectedShake
-                    ? rejectedShake.nonce % 2 === 0
-                      ? [0, -6, 6, -4, 3, 0]
-                      : [0, 6, -6, 4, -3, 0]
-                    : 0;
-
-                return (
-                  <motion.button
-                    key={card.id}
+              {/* Slim Top Corner Row (Exit + Rules | Optional Pot Pill | Mic + Audio + Fullscreen) */}
+              <div className="w-full flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
                     type="button"
-                    layout
-                    data-testid={`hez2-hand-card-${card.id}`}
-                    data-shaking={isShaking ? 'true' : 'false'}
-                    disabled={!isMyTurn}
-                    onClick={() => handleHandCardTap(card)}
-                    style={{
-                      marginLeft: idx === 0 ? 0 : cardOverlapPx,
-                      zIndex: idx + 1,
-                    }}
-                    initial={{ opacity: 0, y: 28, scale: 0.88 }}
-                    animate={{
-                      opacity: 1,
-                      y: archDrop,
-                      rotate: angle,
-                      scale: 1,
-                    }}
-                    whileHover={
-                      isMyTurn ? { y: archDrop - 12, scale: 1.04, zIndex: 40 } : undefined
-                    }
-                    whileTap={isMyTurn ? { y: archDrop - 6, scale: 0.98, zIndex: 40 } : undefined}
-                    transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
-                    aria-label={`${card.rank} ${getLocalizedHez2CartaSuitLabel(card.suit, lang)}`}
-                    className={`relative rounded-[11px] opacity-100 focus:outline-none touch-manipulation ${
-                      isMyTurn ? 'cursor-pointer' : 'cursor-default'
+                    data-testid="hez2-back-lobby"
+                    onClick={isHostOrAi ? onReturnToRoomMenu : onRequestLeaveRoom}
+                    title={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+                    aria-label={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
+                    className="w-8 h-8 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full bg-[#051B14]/72 hover:bg-[#0B3226]/90 backdrop-blur-md border border-[#E5B53B]/35 text-[#F6D576] transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="hez2-rules-btn"
+                    onClick={() => setRulesOpen(true)}
+                    title={t.rulesShort}
+                    aria-label={t.rulesShort}
+                    className="w-8 h-8 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full bg-[#051B14]/72 hover:bg-[#0B3226]/90 backdrop-blur-md border border-[#E5B53B]/35 text-[#F6D576] transition-colors cursor-pointer touch-manipulation"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                {/* Single Glowing Gold Pot Pill — strictly hidden on Free matches */}
+                <div className="flex-1 flex items-center justify-center min-w-0">
+                  {showPotPill && (
+                    <Hez2TablePotBadge
+                      potSummary={potSummary}
+                      potPopKey={potPopKey}
+                      rollingFromZero={potRollingFromZero}
+                      t={t}
+                    />
+                  )}
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {isVoiceBlocked && (
+                    <button
+                      type="button"
+                      onClick={onRetryVoiceCall}
+                      title={t.voiceStatusRetryShort}
+                      aria-label={t.voiceStatusRetryShort}
+                      className="w-8 h-8 sm:w-9 sm:h-9 inline-flex items-center justify-center rounded-full bg-[#3A1414]/80 border border-[#FCA5A5]/50 text-[#FCA5A5] cursor-pointer touch-manipulation"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    data-testid="hez2-mic-btn"
+                    onClick={onToggleMic}
+                    title={micMuted ? t.micMuted : t.micActive}
+                    aria-label={micMuted ? t.micMuted : t.micActive}
+                    aria-pressed={micMuted}
+                    className={`min-h-[32px] sm:min-h-[36px] inline-flex items-center gap-1 px-2 rounded-full backdrop-blur-md border transition-all cursor-pointer touch-manipulation ${
+                      micMuted
+                        ? 'bg-[#3A1414]/75 border-[#EF4444]/50 text-[#FCA5A5]'
+                        : localSpeaking || localAudioLevel > 0.12
+                          ? 'bg-[#093221]/88 border-[#22C55E]/75 text-[#86EFAC] ring-2 ring-[#22C55E]/40'
+                          : 'bg-[#051B14]/72 border-[#E5B53B]/35 text-[#FAF7F2] hover:bg-[#0B3226]/90'
                     }`}
                   >
-                    <motion.div
-                      animate={{ x: shakeKeyframes }}
-                      transition={{ duration: 0.22, ease: 'easeInOut' }}
-                    >
-                      <CartaCard card={card} className="w-[66px] sm:w-[86px]" />
-                    </motion.div>
-                  </motion.button>
-                );
-              })}
-            </div>
-          )}
-        </section>
-      </main>
+                    {micMuted ? (
+                      <MicOff className="w-3.5 h-3.5 shrink-0" />
+                    ) : (
+                      <Mic className="w-3.5 h-3.5 text-[#4ADE80] shrink-0" />
+                    )}
+                    <LocalSpeakingBars level={localAudioLevel} muted={micMuted} hasMic={hasLocalMic} />
+                  </button>
 
-      {/* ================================================================
-          FULL-CARD MOROCCAN CARTA WISH PICKER (Card 11 — Dheb/Hrawa/Syoufa/Koubass)
-         ================================================================ */}
-      <Hez2FullCardWishPicker
-        open={isAwaitingMySuit}
-        lang={lang}
-        t={t}
-        onSelectSuit={(suit: Hez2Suit) => {
-          dispatchLocalAction({ type: 'CHOOSE_SUIT', suit });
-        }}
-      />
+                  <AudioSettingsPopover triggerTestId="hez2-audio-btn" size="sm" />
+
+                  <GameFullscreenButton
+                    isFullscreen={isFullscreen}
+                    onToggle={() => {
+                      void toggleFullscreen();
+                    }}
+                    testId="hez2-fullscreen-btn"
+                    size="sm"
+                  />
+                </div>
+              </div>
+
+              {/* Compact Opponent Seats (Cleanly clear of corner buttons) */}
+              <div className="w-full flex flex-wrap items-center justify-center gap-2 sm:gap-4 px-1">
+                {arrangedOpponents.length === 1 && renderOpponentSeat(arrangedOpponents[0])}
+                {arrangedOpponents.length === 2 && (
+                  <>
+                    {renderOpponentSeat(arrangedOpponents[0])}
+                    {renderOpponentSeat(arrangedOpponents[1])}
+                  </>
+                )}
+                {arrangedOpponents.length >= 3 && (
+                  <>
+                    {renderOpponentSeat(arrangedOpponents[1])}
+                    <div className="w-full flex sm:hidden items-center justify-between px-1 gap-2">
+                      {renderOpponentSeat(arrangedOpponents[0])}
+                      {renderOpponentSeat(arrangedOpponents[2])}
+                    </div>
+                  </>
+                )}
+              </div>
+            </div>
+
+            {/* ================================================================
+                CENTER PLAY ZONE: Draw Deck + Discard Pile + Conditional Badges
+                + Floating 4-Card Wish Picker (Never covers bottom hand!)
+               ================================================================ */}
+            <div className="relative z-10 flex-1 min-h-0 w-full flex items-center justify-between px-2 sm:px-5">
+              {/* Desktop 4-Player Left Opponent */}
+              <div className="hidden sm:flex shrink-0 items-center justify-start">
+                {arrangedOpponents.length >= 3 && renderOpponentSeat(arrangedOpponents[0])}
+              </div>
+
+              {/* Center Piles + Conditional Penalty & Wished Suit Badges */}
+              <div className="relative flex-1 flex flex-col items-center justify-center gap-3">
+                <div className="relative flex items-center justify-center gap-5 sm:gap-8">
+                  {/* 3D STACKED DRAW DECK (Tap-to-Draw Golden Glow ONLY on Your Turn) */}
+                  <div className="relative flex flex-col items-center">
+                    <button
+                      type="button"
+                      data-testid="hez2-draw-pile"
+                      disabled={!isMyTurn}
+                      onClick={() => dispatchLocalAction({ type: 'DRAW_CARD' })}
+                      aria-label={t.hez2DrawAction}
+                      className={`group relative rounded-[11px] transition-all duration-200 touch-manipulation ${
+                        isMyTurn
+                          ? 'cursor-pointer hover:-translate-y-1 active:translate-y-0.5 ring-2 ring-[#E5B53B]/80 shadow-[0_0_26px_rgba(229,181,59,0.42)]'
+                          : 'cursor-default'
+                      }`}
+                    >
+                      {/* Physical 3D stacked ivory card-edge thickness */}
+                      {state.deck.length > 10 && (
+                        <div className="absolute inset-0 translate-x-[5px] translate-y-[6px] rounded-[10px] bg-[#C6B89C] border border-[#9E8F73] shadow-[0_12px_24px_rgba(0,0,0,0.48)]" />
+                      )}
+                      {state.deck.length > 5 && (
+                        <div className="absolute inset-0 translate-x-[3.2px] translate-y-[4px] rounded-[10px] bg-[#E2D6C0] border border-[#B9AA8F]" />
+                      )}
+                      {state.deck.length > 1 && (
+                        <div className="absolute inset-0 translate-x-[1.6px] translate-y-[2px] rounded-[10px] bg-[#F4ECE0] border border-[#D4C7B0]" />
+                      )}
+
+                      <div className="relative">
+                        <CartaCard faceDown className="w-[70px] sm:w-[90px] !aspect-[2.5/3.5]" />
+                      </div>
+
+                      {/* Remaining Deck Count */}
+                      <span
+                        data-testid="hez2-deck-count"
+                        className="absolute -bottom-2.5 left-1/2 -translate-x-1/2 px-2 py-0.5 rounded-full bg-[#051B14]/95 border border-[#E5B53B]/60 text-[10px] font-black text-[#FFE38E] tabular-nums shadow-md whitespace-nowrap"
+                      >
+                        {state.deck.length}
+                      </span>
+                    </button>
+
+                    {/* Active Penalty Pill (+2, +4, +6, +1) — shown ONLY when penalty is active */}
+                    <AnimatePresence>
+                      {state.pendingDrawCount > 0 && state.pendingAttackRank !== null && (
+                        <motion.div
+                          key={`atk-${state.pendingAttackRank}-${state.pendingDrawCount}`}
+                          data-testid="hez2-attack-badge"
+                          initial={{ scale: 0.55, opacity: 0 }}
+                          animate={{ scale: 1, opacity: 1 }}
+                          exit={{ scale: 0.6, opacity: 0 }}
+                          transition={{ type: 'spring', stiffness: 430, damping: 20 }}
+                          className={`hez2-penalty-pulse absolute -top-3.5 -right-4 sm:-right-5 z-30 px-2.5 sm:px-3 py-0.5 sm:py-1 rounded-full border-2 border-[#FFF8D8] shadow-[0_8px_22px_rgba(220,56,42,0.58)] flex items-center gap-1 ${
+                            state.pendingAttackRank === 7
+                              ? 'bg-gradient-to-b from-[#FF6E5A] via-[#E53E2F] to-[#B92216] text-white'
+                              : 'bg-gradient-to-b from-[#FCE181] via-[#E5B53B] to-[#C28612] text-[#1C1405]'
+                          }`}
+                        >
+                          <span className="text-xs sm:text-sm font-black tracking-tight tabular-nums">
+                            +{state.pendingDrawCount}
+                          </span>
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+
+                  {/* ORGANIC ANGLED FACE-UP DISCARD PILE */}
+                  <div
+                    data-testid="hez2-discard-pile"
+                    className="relative w-[72px] sm:w-[92px] aspect-[2.5/3.5] flex items-center justify-center"
+                  >
+                    {peekDiscards.map((card, idx) => (
+                      <div
+                        key={card.id}
+                        style={{
+                          transform: `rotate(${DISCARD_PEEK_ROTATIONS[idx % DISCARD_PEEK_ROTATIONS.length]}deg) translate(${(idx - 1) * 2.5}px, ${(idx - 1) * 2}px)`,
+                        }}
+                        className="absolute inset-0 flex items-center justify-center opacity-90 pointer-events-none"
+                      >
+                        <CartaCard
+                          card={card}
+                          showPowerBadge={false}
+                          className="w-[70px] sm:w-[90px] !aspect-[2.5/3.5]"
+                        />
+                      </div>
+                    ))}
+
+                    <AnimatePresence mode="popLayout">
+                      {topDiscard && (
+                        <motion.div
+                          key={`${topDiscard.id}-${state.discardPile.length}`}
+                          data-testid="hez2-top-discard-card"
+                          data-card-id={topDiscard.id}
+                          initial={{ opacity: 0, y: 28, scale: 0.88, rotate: -6 }}
+                          animate={{ opacity: 1, y: 0, scale: 1, rotate: 1.5 }}
+                          transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+                          className="relative z-10 drop-shadow-[0_14px_26px_rgba(0,0,0,0.52)]"
+                        >
+                          <CartaCard
+                            card={topDiscard}
+                            className="w-[70px] sm:w-[90px] !aspect-[2.5/3.5]"
+                          />
+                        </motion.div>
+                      )}
+                    </AnimatePresence>
+                  </div>
+                </div>
+
+                {/* Active Wished Suit Mini-Card — shown ONLY while a Wish suit is active */}
+                <AnimatePresence>
+                  {showWishSuitBadge && (
+                    <Hez2WishedSuitMiniBadge
+                      activeSuit={state.activeSuit}
+                      suitPulseKey={suitPulseKey}
+                      lang={lang}
+                      t={t}
+                    />
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {/* Desktop 4-Player Right Opponent */}
+              <div className="hidden sm:flex shrink-0 items-center justify-end">
+                {arrangedOpponents.length >= 3 && renderOpponentSeat(arrangedOpponents[2])}
+              </div>
+
+              {/* FLOATING CENTER 4-CARD WISH PICKER (Strictly inside center felt — NEVER covers bottom hand!) */}
+              <Hez2FullCardWishPicker
+                open={isAwaitingMySuit}
+                lang={lang}
+                t={t}
+                onSelectSuit={(suit: Hez2Suit) => {
+                  dispatchLocalAction({ type: 'CHOOSE_SUIT', suit });
+                }}
+              />
+            </div>
+
+            {/* ================================================================
+                BOTTOM PLAYER HAND DOCK: Minimal Turn Indicator + Smart Horizontal-Scroll Hand
+               ================================================================ */}
+            <section
+              aria-label={t.hez2YourHandAria}
+              data-reaction-target={`seat-${localSeat}`}
+              data-testid="hez2-hand-dock"
+              className={`pwa-safe-bottom relative z-20 shrink-0 w-full flex flex-col items-center opacity-100 transition-colors duration-200 ${
+                isMyTurn || isAwaitingMySuit
+                  ? 'border-t border-[#E5B53B]/55 bg-gradient-to-t from-[#03110C]/86 via-[#051B14]/45 to-transparent shadow-[inset_0_1px_18px_rgba(229,181,59,0.16)]'
+                  : 'border-t border-[#E5B53B]/15 bg-gradient-to-t from-[#03110C]/75 via-[#041610]/30 to-transparent'
+              }`}
+            >
+              {/* Minimal Turn Pill — shown ONLY when it is the local player's turn */}
+              <div className="pointer-events-none h-0 relative w-full flex justify-center">
+                <AnimatePresence>
+                  {isMyTurn && (
+                    <motion.div
+                      key="hez2-your-turn-pill"
+                      data-testid="hez2-turn-banner"
+                      dir={t.dir}
+                      initial={{ opacity: 0, y: 4, scale: 0.92 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: 4, scale: 0.92 }}
+                      transition={{ duration: 0.16 }}
+                      className="absolute -top-3 z-30 px-3 py-0.5 rounded-full bg-gradient-to-b from-[#3A2B0E]/96 to-[#211807]/96 border border-[#F6D576]/85 text-[#FFE494] text-[10.5px] sm:text-[11px] font-extrabold tracking-tight shadow-[0_4px_14px_rgba(229,181,59,0.34)] whitespace-nowrap"
+                    >
+                      {t.hez2YourTurnShort}
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </div>
+
+              {isLocalFinished && !state.isRoundOver ? (
+                <div className="py-5 px-4 flex items-center justify-center">
+                  <div
+                    data-testid="hez2-local-finished-banner"
+                    dir={t.dir}
+                    className="px-4 py-2 rounded-2xl bg-[#06221B]/92 backdrop-blur-md border border-[#E5B53B]/65 shadow-[0_10px_28px_rgba(0,0,0,0.45)] flex items-center gap-2 text-xs sm:text-sm font-extrabold text-[#FFE38E]"
+                  >
+                    <Trophy className="w-4 h-4 text-[#F6D576] shrink-0" />
+                    <span>
+                      {getLocalizedHez2PlaceBadge(localFinishIdx + 1, lang)} ·{' '}
+                      {t.hez2WatchingOthersLive}
+                    </span>
+                  </div>
+                </div>
+              ) : (
+                <div className="relative w-full">
+                  {/* Subtle Golden Edge Fade & Non-Blocking Chevron Cues (ONLY when overflowing) */}
+                  {handOverflow.isOverflowing && handOverflow.canScrollLeft && (
+                    <div
+                      aria-hidden="true"
+                      data-testid="hez2-hand-overflow-left"
+                      className="pointer-events-none absolute inset-y-0 left-0 z-30 w-9 bg-gradient-to-r from-[#041812]/90 via-[#041812]/45 to-transparent flex items-center justify-start ps-1"
+                    >
+                      <ChevronLeft className="w-4 h-4 text-[#F6D576]/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]" />
+                    </div>
+                  )}
+                  {handOverflow.isOverflowing && handOverflow.canScrollRight && (
+                    <div
+                      aria-hidden="true"
+                      data-testid="hez2-hand-overflow-right"
+                      className="pointer-events-none absolute inset-y-0 right-0 z-30 w-9 bg-gradient-to-l from-[#041812]/90 via-[#041812]/45 to-transparent flex items-center justify-end pe-1"
+                    >
+                      <ChevronRight className="w-4 h-4 text-[#F6D576]/85 drop-shadow-[0_1px_4px_rgba(0,0,0,0.8)]" />
+                    </div>
+                  )}
+
+                  {/* Smooth Horizontal Scroll Viewport (Auto-centered via w-max mx-auto, NEVER clips left cards) */}
+                  <div
+                    ref={handScrollRef}
+                    data-testid="hez2-hand-scroll"
+                    data-overflowing={handOverflow.isOverflowing ? 'true' : 'false'}
+                    className="w-full overflow-x-auto overflow-y-visible touch-pan-x scroll-smooth px-4 pt-5 pb-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                  >
+                    <div
+                      data-testid="hez2-local-hand"
+                      className="flex flex-nowrap items-end w-max mx-auto"
+                    >
+                      {localHand.map((card, idx) => {
+                        const isShaking = rejectedShake?.cardId === card.id;
+                        const shakeKeyframes =
+                          isShaking && rejectedShake
+                            ? rejectedShake.nonce % 2 === 0
+                              ? [0, -6, 6, -4, 3, 0]
+                              : [0, 6, -6, 4, -3, 0]
+                            : 0;
+                        const canPlayTap = canTapHez2HandCard({ isMyTurn, isAwaitingMySuit });
+
+                        return (
+                          <button
+                            key={card.id}
+                            type="button"
+                            data-testid={`hez2-hand-card-${card.id}`}
+                            data-shaking={isShaking ? 'true' : 'false'}
+                            aria-disabled={!canPlayTap}
+                            onClick={() => handleHandCardTap(card)}
+                            style={{ zIndex: idx + 1 }}
+                            aria-label={`${card.rank} ${getLocalizedHez2CartaSuitLabel(card.suit, lang)}`}
+                            className={`relative min-w-[64px] w-[68px] sm:min-w-[82px] sm:w-[86px] aspect-[2.5/3.5] shrink-0 rounded-[10px] opacity-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#F6D576] touch-pan-x transition-transform duration-150 ${
+                              idx === 0 ? 'ml-0' : '-ml-4 sm:-ml-5'
+                            } ${
+                              canPlayTap
+                                ? 'cursor-pointer hover:-translate-y-3 hover:z-30 active:-translate-y-1.5'
+                                : 'cursor-default'
+                            }`}
+                          >
+                            <motion.div
+                              animate={{ x: shakeKeyframes }}
+                              transition={{ duration: 0.22, ease: 'easeInOut' }}
+                              className="w-full h-full"
+                            >
+                              <CartaCard
+                                card={card}
+                                className="w-full h-full !aspect-[2.5/3.5]"
+                              />
+                            </motion.div>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+          </div>
+        </div>
+      </div>
 
       {/* ================================================================
           LUXURY RIAD ROYAL PODIUM & COIN PAYOUT MODAL (Round Over)
