@@ -97,9 +97,10 @@ export function buildAdsterraIframeSrcDoc(variant: AdsterraBannerVariant): strin
 /**
  * Default fallback HTTPS Smartlink URL when `VITE_ADSTERRA_SMARTLINK_URL` is not configured.
  * Replace this value (or set `VITE_ADSTERRA_SMARTLINK_URL` in your environment) with your live
- * Adsterra Direct Link / Smartlink HTTPS URL.
+ * Direct Link / Smartlink HTTPS URL.
  */
-export const DEFAULT_REWARD_SMARTLINK_URL = 'https://adsterra.com/';
+export const DEFAULT_REWARD_SMARTLINK_URL =
+  'https://araplhn.org/4/070c24c833351f4870e3b505f3a51f03';
 
 /**
  * Strictly validates that a candidate Smartlink URL is a real, non-empty `https://` URL.
@@ -147,8 +148,8 @@ function readEnvSmartlinkUrl(): string | undefined {
 }
 
 /**
- * Single centralized, validated Adsterra Smartlink URL used exclusively by explicit user-clicked
- * `+500 Free` native `<a target="_blank" rel="noopener noreferrer">` reward links.
+ * Single centralized, validated Reward Smartlink URL used exclusively by explicit user-clicked
+ * `+100 Free` native `<a target="_blank" rel="noopener noreferrer">` reward links.
  */
 export const REWARD_SMARTLINK_URL: string = resolveRewardSmartlinkUrl(readEnvSmartlinkUrl());
 

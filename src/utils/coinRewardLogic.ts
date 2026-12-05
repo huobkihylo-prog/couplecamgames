@@ -1,15 +1,18 @@
-import { REFILL_AMOUNT } from '../game/coinsEngine';
-import { isValidSmartlinkUrl } from './adConfig';
+import {
+  REWARD_COIN_AMOUNT,
+  REWARD_COOLDOWN_MS,
+  isValidSmartlinkUrl,
+} from './adConfig';
+
+export { REWARD_COIN_AMOUNT, REWARD_COOLDOWN_MS };
 
 export const REWARD_COOLDOWN_STORAGE_KEY = 'titrit_reward_cooldown_until';
-export const REWARD_COOLDOWN_MS = 60_000;
 /** Delay before swapping the native `<a>` into a disabled claiming button so iOS/Android launch the tab cleanly. */
 export const REWARD_UI_SWITCH_DELAY_MS = 150;
 /** Minimum elapsed time before a `window.focus` event alone counts as returning from the Smartlink tab. */
 export const REWARD_RETURN_MIN_DELAY_MS = 500;
 /** Safety fallback timer for desktop background tabs or split-screen browsing. */
 export const REWARD_FALLBACK_TIMEOUT_MS = 4_000;
-export const REWARD_COIN_AMOUNT = REFILL_AMOUNT;
 
 export interface RewardStorageLike {
   getItem(key: string): string | null;
@@ -82,6 +85,17 @@ export function getRewardCooldownRemainingSeconds(untilMs: number, nowMs = Date.
 }
 
 /**
+ * Formats a remaining cooldown duration in seconds as clean zero-padded `MM:SS`
+ * (e.g. `300` -> `05:00`, `299` -> `04:59`, `65` -> `01:05`, `9` -> `00:09`).
+ */
+export function formatRewardCooldownMMSS(totalSeconds: number): string {
+  const safe = Number.isFinite(totalSeconds) ? Math.max(0, Math.floor(totalSeconds)) : 0;
+  const minutes = Math.floor(safe / 60);
+  const seconds = safe % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
+}
+
+/**
  * Determines whether a tab-return event (`visibilitychange` -> `visible` or `window.focus`)
  * should finalize and credit the pending Smartlink reward.
  */
@@ -97,7 +111,7 @@ export function shouldCreditOnReturnEvent(params: {
 }
 
 /**
- * Pure UI mode resolver for the `+500 Free` reward control.
+ * Pure UI mode resolver for the `+100 Free` reward control.
  * Ensures a native `<a>` is ONLY rendered when eligible, not claiming, not on cooldown,
  * and backed by a validated `https://` Smartlink URL.
  */

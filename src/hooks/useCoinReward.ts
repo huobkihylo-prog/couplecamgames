@@ -21,7 +21,7 @@ interface SharedRewardSnapshot {
 type SnapshotListener = (snapshot: SharedRewardSnapshot) => void;
 
 /**
- * Module-level singleton controller so every `+500 Free` button across Home & Room Lobby stays
+ * Module-level singleton controller so every `+100 Free` button across Home & Room Lobby stays
  * perfectly synchronized, and switching screens mid-claim never leaks, cancels, or double-credits.
  */
 class CoinRewardController {
@@ -202,7 +202,7 @@ export interface UseCoinRewardResult {
 
 /**
  * Bulletproof native `<a>` Smartlink reward hook with 150ms DOM-swap safety delay,
- * one-time tab-return + 4000ms fallback credit, and persisted 60s cooldown.
+ * one-time tab-return + 4000ms fallback credit, and persisted 5-minute cooldown.
  */
 export function useCoinReward({
   onCreditReward,

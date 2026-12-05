@@ -9,6 +9,7 @@ import {
 } from '../game/coinsEngine';
 import { useCoinReward } from '../hooks/useCoinReward';
 import { useI18n } from '../i18n/LanguageContext';
+import { formatRewardCooldownMMSS } from '../utils/coinRewardLogic';
 
 interface ChipTheme {
   rim: string;
@@ -284,12 +285,12 @@ export function AnimatedCoinCount({
 }
 
 /**
- * Bulletproof native `<a>` Smartlink reward CTA (`+500 Free` / `+500 Gratuit` / `+500 مجاناً`).
+ * Bulletproof native `<a>` Smartlink reward CTA (`+100 Free` / `+100 Gratuit` / `+100 مجاناً`).
  *
  * - Renders a genuine HTML `<a href={REWARD_SMARTLINK_URL} target="_blank" rel="noopener noreferrer">`
  *   when eligible and not on cooldown (ZERO `e.preventDefault()`, ZERO `window.open()`).
- * - Renders a disabled `<button disabled>` while claiming (`Claiming +500…`) or during the 60s
- *   persisted cooldown (`59s`) so clicking never opens an unrewarded tab.
+ * - Renders a disabled `<button disabled>` while claiming (`Claiming +100…`) or during the 5-minute
+ *   persisted cooldown (`04:59`) so clicking never opens an unrewarded tab.
  */
 export function RewardSmartlinkButton({
   onClaimRefill,
@@ -360,9 +361,10 @@ export function RewardSmartlinkButton({
     );
   }
 
+  const formattedCooldown = cooldownSeconds > 0 ? formatRewardCooldownMMSS(cooldownSeconds) : '';
   const cooldownAria =
     cooldownSeconds > 0
-      ? `${t.casinoRefillAvailableIn} ${cooldownSeconds}s`
+      ? `${t.casinoRefillAvailableIn} ${formattedCooldown}`
       : t.casinoFreeRefillBtn;
 
   return (
@@ -377,7 +379,7 @@ export function RewardSmartlinkButton({
     >
       <Clock className="w-3 h-3 text-[#9B8970] shrink-0" />
       <span dir="ltr" className="tabular-nums">
-        {cooldownSeconds > 0 ? `${cooldownSeconds}s` : '—'}
+        {cooldownSeconds > 0 ? formattedCooldown : '—'}
       </span>
       {!compact && cooldownSeconds > 0 && (
         <span className="hidden sm:inline text-[10px] font-bold text-[#8A7961]">
@@ -389,7 +391,7 @@ export function RewardSmartlinkButton({
 }
 
 /**
- * Glossy burnished-gold Wallet Pill paired with the native `<a>` `+500 Free` Smartlink reward CTA.
+ * Glossy burnished-gold Wallet Pill paired with the native `<a>` `+100 Free` Smartlink reward CTA.
  */
 export function WalletBadge({
   coins,

@@ -87,6 +87,7 @@ import {
   type PersistedWalletState,
   type StakeTier,
 } from '../game/coinsEngine';
+import { REWARD_COIN_AMOUNT } from '../utils/adConfig';
 import { casinoAudio } from '../utils/casinoAudio';
 import { soundFx } from '../utils/soundFx';
 import { hez2Audio } from '../utils/hez2Audio';
@@ -651,7 +652,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const claimFreeRefill = useCallback((): boolean => {
-    const res = creditSmartlinkReward(walletStateRef.current);
+    const res = creditSmartlinkReward(walletStateRef.current, REWARD_COIN_AMOUNT);
     if (!res.credited) return false;
     walletStateRef.current = res.wallet;
     setWalletState(res.wallet);

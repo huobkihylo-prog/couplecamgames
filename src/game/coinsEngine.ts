@@ -158,12 +158,12 @@ export function claimFreeRefill(wallet: PersistedWalletState): {
 }
 
 /**
- * Atomically credits `+500` reward coins from the explicit user-clicked Smartlink refill flow.
+ * Atomically credits `+100` reward coins from the explicit user-clicked Smartlink refill flow.
  * Safe across all balances while preserving existing `claimFreeRefill` emergency-threshold rules.
  */
 export function creditSmartlinkReward(
   wallet: PersistedWalletState,
-  amount = REFILL_AMOUNT,
+  amount = 100,
 ): {
   wallet: PersistedWalletState;
   credited: boolean;
