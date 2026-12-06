@@ -8,7 +8,7 @@ export type Language = 'fr' | 'en' | 'ar';
 export type DiceSkin = 'simple' | 'girly' | 'golden';
 export type RoomSeatIndex = 0 | 1 | 2 | 3;
 export type AiOpponentCount = 1 | 2 | 3;
-export type ActiveGame = 'parcheesi' | 'monopoly' | 'mirage' | 'pool' | 'hez2' | 'impostor' | null;
+export type ActiveGame = 'parcheesi' | 'monopoly' | 'mirage' | 'pool' | 'hez2' | 'impostor' | 'onebody' | null;
 export type ScreenView =
   | 'lobby'
   | 'room-menu'
@@ -17,7 +17,8 @@ export type ScreenView =
   | 'mirage'
   | 'pool'
   | 'hez2'
-  | 'impostor';
+  | 'impostor'
+  | 'onebody';
 export type ConnectionMode = 'idle' | 'p2p-host' | 'p2p-guest' | 'solo';
 export type ConnectionStatus = 'disconnected' | 'creating' | 'waiting' | 'connecting' | 'connected' | 'error';
 export type RoomRole = 'host' | 'guest';

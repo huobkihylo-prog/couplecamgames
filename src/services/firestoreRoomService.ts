@@ -32,6 +32,10 @@ import type { MirageState } from '../game/mirageTypes';
 import type { PoolState } from '../game/poolTypes';
 import type { Hez2State } from '../game/hez2Types';
 import type { ImpostorState } from '../game/impostorTypes';
+import type {
+  OneBodyAgentLiveDoc,
+  OneBodyMultiplayerState,
+} from '../games/onebody/oneBodySync';
 import {
   INITIAL_WALLET_COINS,
   normalizeStakeTier,
@@ -83,6 +87,7 @@ export interface FirestoreRoomDoc {
   poolState?: PoolState | null;
   hez2State?: Hez2State | null;
   impostorState?: ImpostorState | null;
+  onebodyState?: OneBodyMultiplayerState | null;
   selectedStake?: StakeTier;
   activeStake?: ActiveMatchStake | null;
   latestReaction?: RoomReactionEvent | null;
@@ -144,6 +149,7 @@ export interface RoomStateSummary {
   poolState: PoolState | null;
   hez2State: Hez2State | null;
   impostorState: ImpostorState | null;
+  onebodyState: OneBodyMultiplayerState | null;
   selectedStake: StakeTier;
   activeStake: ActiveMatchStake | null;
   latestReaction: RoomReactionEvent | null;
@@ -598,7 +604,9 @@ export class FirestoreRoomService {
                     ? 'hez2'
                     : room.activeGame === 'impostor'
                       ? 'impostor'
-                      : null,
+                      : room.activeGame === 'onebody'
+                        ? 'onebody'
+                        : null,
       matchId: typeof room.matchId === 'string' && room.matchId.trim() ? room.matchId : null,
       startedAt: typeof room.startedAt === 'number' && Number.isFinite(room.startedAt) ? room.startedAt : null,
       matchEnded: Boolean(room.matchEnded),
@@ -610,6 +618,7 @@ export class FirestoreRoomService {
       poolState: room.poolState ?? null,
       hez2State: room.hez2State ?? null,
       impostorState: room.impostorState ?? null,
+      onebodyState: room.onebodyState ?? null,
       selectedStake: normalizeStakeTier(room.selectedStake, 0),
       activeStake: parseActiveMatchStake(room.activeStake),
       latestReaction: parseLatestReaction(room.latestReaction),
@@ -787,6 +796,7 @@ export class FirestoreRoomService {
         poolState: null,
         hez2State: null,
         impostorState: null,
+        onebodyState: null,
         selectedStake: safeStake,
         activeStake: null,
         offer: null,
@@ -900,7 +910,9 @@ export class FirestoreRoomService {
           room.activeGame === 'monopoly' ||
           room.activeGame === 'mirage' ||
           room.activeGame === 'pool' ||
-          room.activeGame === 'hez2'
+          room.activeGame === 'hez2' ||
+          room.activeGame === 'impostor' ||
+          room.activeGame === 'onebody'
             ? 'playing'
             : 'connected';
 
@@ -1065,7 +1077,9 @@ export class FirestoreRoomService {
           room.activeGame === 'monopoly' ||
           room.activeGame === 'mirage' ||
           room.activeGame === 'pool' ||
-          room.activeGame === 'hez2'
+          room.activeGame === 'hez2' ||
+          room.activeGame === 'impostor' ||
+          room.activeGame === 'onebody'
             ? 'playing'
             : 'connected';
 
@@ -2035,6 +2049,76 @@ export class FirestoreRoomService {
   }
 
   /**
+   * Host-only: atomically launches La Galère / Agent 404 for all seated players in a single transaction
+   * and initializes the isolated `rooms/{code}/liveSync/onebodyAgent` spawn document.
+   */
+  public async startOneBody(
+    initialOneBodyState?: OneBodyMultiplayerState | null,
+    initialAgentDoc?: OneBodyAgentLiveDoc | null,
+    activeStake?: ActiveMatchStake | null,
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    const cleanState = initialOneBodyState ? stripUndefinedDeep(initialOneBodyState) : null;
+    const cleanStake = activeStake ? stripUndefinedDeep(activeStake) : null;
+    const matchId = cleanState?.matchId || `onebody-${Date.now()}`;
+    const committed = await this.atomicLaunchMatch('onebody', matchId, {
+      ...(cleanState ? { onebodyState: cleanState } : {}),
+      activeStake: cleanStake,
+    });
+    if (committed && initialAgentDoc && this.activeRoomCode) {
+      void writeOneBodyAgentLive(this.activeRoomCode, initialAgentDoc).catch(() => {});
+    }
+    return committed;
+  }
+
+  /**
+   * Any seated room member (Eyes Cough, Hands Mini-Game solves, Host alerts/swaps/victory):
+   * writes granular dot-notation fields directly into `rooms/{code}.onebodyState.*`
+   * without touching player slots, voice signaling, or unrelated game keys.
+   */
+  public async patchOneBodyState(
+    fields: Record<string, unknown>,
+    matchEnded?: boolean,
+  ): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return;
+    const dotPatch: Record<string, unknown> = {
+      'onebodyState.updatedAt': Date.now(),
+      updatedAt: this.adapter.serverNow(),
+    };
+    for (const [key, value] of Object.entries(fields)) {
+      if (value === undefined) continue;
+      dotPatch[`onebodyState.${key}`] = stripUndefinedDeep(value);
+    }
+    if (typeof matchEnded === 'boolean') {
+      dotPatch.matchEnded = matchEnded;
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, dotPatch);
+  }
+
+  /**
+   * Host-only: atomically starts a fresh La Galère / Agent 404 rematch for all players
+   * and resets `rooms/{code}/liveSync/onebodyAgent` back to spawn.
+   */
+  public async rematchOneBody(
+    nextState: OneBodyMultiplayerState,
+    initialAgentDoc: OneBodyAgentLiveDoc,
+    activeStake?: ActiveMatchStake | null,
+  ): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanState = stripUndefinedDeep(nextState);
+    const cleanStake = activeStake ? stripUndefinedDeep(activeStake) : null;
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      onebodyState: cleanState,
+      activeStake: cleanStake,
+      matchId: cleanState.matchId,
+      startedAt: cleanState.startedAt,
+      matchEnded: false,
+      updatedAt: this.adapter.serverNow(),
+    });
+    void writeOneBodyAgentLive(this.activeRoomCode, initialAgentDoc).catch(() => {});
+  }
+
+  /**
    * Host-only: persists authoritative CHKOUN ? `impostorState` (and optional `scores`) onto `rooms/{code}`.
    */
   public async updateImpostorState(
@@ -2229,6 +2313,7 @@ export class FirestoreRoomService {
         poolState: null,
         hez2State: null,
         impostorState: null,
+        onebodyState: null,
         activeStake: null,
         status: hasGuest ? 'connected' : 'waiting',
       };
@@ -2244,6 +2329,7 @@ export class FirestoreRoomService {
       poolState: null,
       hez2State: null,
       impostorState: null,
+      onebodyState: null,
       activeStake: null,
       status: hasGuest ? 'connected' : 'waiting',
       updatedAt: this.adapter.serverNow(),
@@ -2373,6 +2459,7 @@ export class FirestoreRoomService {
           poolState: null,
           hez2State: null,
           impostorState: null,
+          onebodyState: null,
           activeStake: null,
           updatedAt: this.adapter.serverNow(),
         })
@@ -2380,3 +2467,72 @@ export class FirestoreRoomService {
     }
   }
 }
+
+/**
+ * Isolated high-frequency movement writer for La Galère / Agent 404.
+ * Targets ONLY `rooms/{roomCode}/liveSync/onebodyAgent` (never touches `rooms/{roomCode}`).
+ */
+export async function writeOneBodyAgentLive(
+  roomCode: string,
+  agentDoc: OneBodyAgentLiveDoc,
+): Promise<void> {
+  const cleanCode = normalizeRoomCode(roomCode);
+  if (!cleanCode) return;
+  const ref = doc(db, 'rooms', cleanCode, 'liveSync', 'onebodyAgent');
+  await setDoc(ref, stripUndefinedDeep(agentDoc), { merge: false });
+}
+
+/**
+ * Isolated high-frequency movement subscriber for La Galère / Agent 404.
+ * Subscribes ONLY to `rooms/{roomCode}/liveSync/onebodyAgent` and returns its unsubscribe handle.
+ */
+export function subscribeOneBodyAgentLive(
+  roomCode: string,
+  onData: (agentDoc: OneBodyAgentLiveDoc | null) => void,
+): Unsubscribe {
+  const cleanCode = normalizeRoomCode(roomCode);
+  if (!cleanCode) {
+    return () => {};
+  }
+  const ref = doc(db, 'rooms', cleanCode, 'liveSync', 'onebodyAgent');
+  return onSnapshot(
+    ref,
+    (snap) => {
+      if (!snap.exists()) {
+        onData(null);
+        return;
+      }
+      const data = snap.data() as Partial<OneBodyAgentLiveDoc> | undefined;
+      if (
+        !data ||
+        typeof data.matchId !== 'string' ||
+        typeof data.x !== 'number' ||
+        typeof data.z !== 'number' ||
+        typeof data.rotY !== 'number'
+      ) {
+        return;
+      }
+      onData({
+        matchId: data.matchId,
+        x: data.x,
+        z: data.z,
+        rotY: data.rotY,
+        moving: Boolean(data.moving),
+        bumpDir:
+          data.bumpDir === 'N' ||
+          data.bumpDir === 'S' ||
+          data.bumpDir === 'E' ||
+          data.bumpDir === 'W'
+            ? data.bumpDir
+            : null,
+        bumpAt: typeof data.bumpAt === 'number' ? data.bumpAt : 0,
+        updatedBy: typeof data.updatedBy === 'string' ? data.updatedBy : '',
+        updatedAt: typeof data.updatedAt === 'number' ? data.updatedAt : Date.now(),
+      });
+    },
+    (err) => {
+      console.warn('[OneBody LiveSync] agent listener error:', err);
+    },
+  );
+}
+

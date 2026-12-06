@@ -2,8 +2,10 @@ import { useId } from 'react';
 import { Check } from 'lucide-react';
 import type { ScoreboardGameKey } from '../game/scoreboard';
 
+export type LobbyGameKey = ScoreboardGameKey | 'onebody';
+
 export interface GameBannerCardProps {
-  gameKey: ScoreboardGameKey;
+  gameKey: LobbyGameKey;
   title: string;
   genreTag: string;
   playersBadge: string;
@@ -20,7 +22,7 @@ interface BannerTheme {
   accentDot: string;
 }
 
-const BANNER_THEMES: Record<ScoreboardGameKey, BannerTheme> = {
+const BANNER_THEMES: Record<LobbyGameKey, BannerTheme> = {
   hez2: {
     bgStyle: 'linear-gradient(135deg, #0D3530 0%, #134A42 52%, #185D52 100%)',
     glowStyle:
@@ -56,6 +58,12 @@ const BANNER_THEMES: Record<ScoreboardGameKey, BannerTheme> = {
     glowStyle:
       'radial-gradient(circle at 80% 24%, rgba(45, 212, 191, 0.42) 0%, rgba(250, 204, 21, 0.24) 44%, rgba(236, 72, 153, 0.14) 72%, transparent 88%)',
     accentDot: '#2DD4BF',
+  },
+  onebody: {
+    bgStyle: 'linear-gradient(135deg, #050914 0%, #0C1B33 52%, #1E113A 100%)',
+    glowStyle:
+      'radial-gradient(circle at 78% 28%, rgba(34, 211, 238, 0.42) 0%, rgba(232, 121, 249, 0.22) 44%, rgba(229, 181, 59, 0.14) 70%, transparent 88%)',
+    accentDot: '#22D3EE',
   },
 };
 
@@ -567,6 +575,92 @@ function ImpostorBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
   );
 }
 
+function OneBodyBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
+  const rtlShift = isRtl ? 'translate(-156 0)' : undefined;
+  return (
+    <svg
+      viewBox="0 0 360 220"
+      preserveAspectRatio="xMidYMid slice"
+      className="w-full h-full"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <linearGradient id={`obDiamond-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#E0F2FE" />
+          <stop offset="45%" stopColor="#38BDF8" />
+          <stop offset="100%" stopColor="#818CF8" />
+        </linearGradient>
+        <linearGradient id={`obDiamondDark-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#0EA5E9" />
+          <stop offset="100%" stopColor="#312E81" />
+        </linearGradient>
+        <linearGradient id={`obGold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="50%" stopColor="#E5B53B" />
+          <stop offset="100%" stopColor="#B45309" />
+        </linearGradient>
+        <radialGradient id={`obGlow-${uid}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.52" />
+          <stop offset="55%" stopColor="#E879F9" stopOpacity="0.18" />
+          <stop offset="100%" stopColor="#22D3EE" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      {/* Architectural Neon Museum Perspective Floor Grid */}
+      <g stroke="#22D3EE" strokeOpacity="0.15" strokeWidth="1">
+        <line x1="0" y1="145" x2="360" y2="145" />
+        <line x1="0" y1="172" x2="360" y2="172" />
+        <line x1="0" y1="202" x2="360" y2="202" />
+        <line x1="60" y1="120" x2="10" y2="220" />
+        <line x1="130" y1="120" x2="110" y2="220" />
+        <line x1="210" y1="120" x2="220" y2="220" />
+        <line x1="290" y1="120" x2="335" y2="220" />
+      </g>
+
+      {/* Diagonal Magenta & Cyan Heist Laser Beams */}
+      <line x1="138" y1="12" x2="355" y2="132" stroke="#F43F5E" strokeOpacity="0.55" strokeWidth="1.6" />
+      <line x1="158" y1="196" x2="352" y2="48" stroke="#E879F9" strokeOpacity="0.5" strokeWidth="1.5" />
+      <line x1="115" y1="74" x2="356" y2="174" stroke="#22D3EE" strokeOpacity="0.38" strokeWidth="1.2" strokeDasharray="6 5" />
+
+      <g transform={rtlShift}>
+        {/* Vault Radial Holographic Halo */}
+        <circle cx="268" cy="98" r="78" fill={`url(#obGlow-${uid})`} />
+        <circle cx="268" cy="98" r="64" stroke="#22D3EE" strokeOpacity="0.32" strokeWidth="1.3" strokeDasharray="5 5" />
+        <circle cx="268" cy="98" r="48" stroke={`url(#obGold-${uid})`} strokeOpacity="0.45" strokeWidth="1.2" />
+
+        {/* Octagonal Pedestal Base under Glass Case */}
+        <polygon points="228,154 246,144 290,144 308,154 292,166 244,166" fill="#0B1528" stroke={`url(#obGold-${uid})`} strokeWidth="1.6" />
+        <line x1="238" y1="154" x2="298" y2="154" stroke="#22D3EE" strokeWidth="2.2" strokeLinecap="round" />
+
+        {/* Faceted Glass Vitrine Frame */}
+        <path d="M234 148 L234 52 L268 38 L302 52 L302 148" stroke="#7DD3FC" strokeOpacity="0.4" strokeWidth="1.4" fill="#38BDF8" fillOpacity="0.06" />
+
+        {/* Hero Multifaceted Floating Cyan Diamond */}
+        <g transform="translate(268 92)">
+          <polygon points="0,-42 32,-6 0,42 -32,-6" fill={`url(#obDiamond-${uid})`} stroke="#E0F2FE" strokeWidth="1.8" />
+          <polygon points="0,-42 14,-6 0,42 -14,-6" fill="#E0F2FE" fillOpacity="0.32" />
+          <polygon points="-32,-6 0,-12 32,-6 0,42" fill={`url(#obDiamondDark-${uid})`} fillOpacity="0.52" />
+          <line x1="-32" y1="-6" x2="32" y2="-6" stroke="#E0F2FE" strokeOpacity="0.7" strokeWidth="1.2" />
+          <line x1="0" y1="-42" x2="0" y2="42" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="1.1" />
+        </g>
+
+        {/* Agent Tri-Lens NVG Silhouette Accent */}
+        <g transform="translate(206 118)">
+          <circle cx="0" cy="0" r="18" fill="#081224" stroke="#22D3EE" strokeWidth="1.8" />
+          <circle cx="-5.5" cy="1" r="3.4" fill="#22D3EE" />
+          <circle cx="5.5" cy="1" r="3.4" fill="#22D3EE" />
+          <circle cx="0" cy="-5.5" r="3.2" fill="#67E8F9" />
+        </g>
+
+        {/* Crisp Golden-Cyan Sparkles */}
+        <path d="M222 44 L224.5 37 L227 44 L234 46.5 L227 49 L224.5 56 L222 49 L215 46.5 Z" fill="#FDE047" />
+        <path d="M320 56 L322 51 L324 56 L329 58 L324 60 L322 65 L320 60 L315 58 Z" fill="#22D3EE" />
+      </g>
+    </svg>
+  );
+}
+
 export function GameBannerCard({
   gameKey,
   title,
@@ -614,6 +708,7 @@ export function GameBannerCard({
         {gameKey === 'monopoly' && <MonopolyBannerArt uid={uid} isRtl={isRtl} />}
         {gameKey === 'mirage' && <MirageBannerArt uid={uid} isRtl={isRtl} />}
         {gameKey === 'impostor' && <ImpostorBannerArt uid={uid} isRtl={isRtl} />}
+        {gameKey === 'onebody' && <OneBodyBannerArt uid={uid} isRtl={isRtl} />}
       </div>
 
       {/* GPU Diagonal Glass Sheen Sweep on Hover */}

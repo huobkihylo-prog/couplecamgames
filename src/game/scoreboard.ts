@@ -1,5 +1,13 @@
-export type ScoreboardGameKey = 'hez2' | 'pool' | 'parcheesi' | 'monopoly' | 'mirage' | 'impostor';
+export type ScoreboardGameKey =
+  | 'hez2'
+  | 'pool'
+  | 'parcheesi'
+  | 'monopoly'
+  | 'mirage'
+  | 'impostor'
+  | 'onebody';
 export type ScoreboardTab = 'overall' | ScoreboardGameKey;
+export type ScoreboardHeistGrade = 'S' | 'A' | 'B' | 'C';
 
 export const SCOREBOARD_GAMES: readonly ScoreboardGameKey[] = [
   'hez2',
@@ -8,6 +16,7 @@ export const SCOREBOARD_GAMES: readonly ScoreboardGameKey[] = [
   'monopoly',
   'mirage',
   'impostor',
+  'onebody',
 ];
 
 export const SCOREBOARD_STORAGE_KEY = 'titrit_scoreboard_v1';
@@ -15,10 +24,19 @@ export const POINTS_PER_WIN = 10;
 export const POINTS_PER_PLAY = 2;
 const MAX_RECORDED_MATCH_IDS = 120;
 
+const GRADE_RANK: Record<ScoreboardHeistGrade, number> = {
+  S: 4,
+  A: 3,
+  B: 2,
+  C: 1,
+};
+
 export interface GameStatEntry {
   wins: number;
   played: number;
   points: number;
+  bestGrade?: ScoreboardHeistGrade;
+  bestTimeLeftSec?: number;
 }
 
 export interface PlayerScoreRecord {
@@ -53,6 +71,8 @@ export interface LeaderboardRow {
   winRate: number;
   coins?: number;
   isBot?: boolean;
+  bestGrade?: ScoreboardHeistGrade;
+  bestTimeLeftSec?: number;
   breakdown: Record<ScoreboardGameKey, GameStatEntry>;
 }
 
@@ -70,6 +90,7 @@ export function createEmptyGamesMap(): Record<ScoreboardGameKey, GameStatEntry> 
     monopoly: { wins: 0, played: 0, points: 0 },
     mirage: { wins: 0, played: 0, points: 0 },
     impostor: { wins: 0, played: 0, points: 0 },
+    onebody: { wins: 0, played: 0, points: 0 },
   };
 }
 
@@ -86,6 +107,38 @@ function sanitizeCount(value: unknown): number {
   return Math.max(0, Math.round(value));
 }
 
+function sanitizeHeistGrade(value: unknown): ScoreboardHeistGrade | undefined {
+  if (value === 'S' || value === 'A' || value === 'B' || value === 'C') {
+    return value;
+  }
+  return undefined;
+}
+
+export function pickBetterHeistGrade(
+  prev: ScoreboardHeistGrade | undefined,
+  next: ScoreboardHeistGrade | null | undefined,
+): ScoreboardHeistGrade | undefined {
+  const cleanNext = sanitizeHeistGrade(next);
+  if (!cleanNext) return prev;
+  if (!prev) return cleanNext;
+  return GRADE_RANK[cleanNext] > GRADE_RANK[prev] ? cleanNext : prev;
+}
+
+function sanitizeTimeLeft(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return undefined;
+  return Math.min(600, Math.round(value));
+}
+
+function pickBetterTimeLeft(
+  prev: number | undefined,
+  next: number | null | undefined,
+): number | undefined {
+  const cleanNext = sanitizeTimeLeft(next);
+  if (cleanNext === undefined) return prev;
+  if (prev === undefined) return cleanNext;
+  return Math.max(prev, cleanNext);
+}
+
 function sanitizeGameEntry(raw: unknown): GameStatEntry {
   if (!raw || typeof raw !== 'object') {
     return { wins: 0, played: 0, points: 0 };
@@ -95,7 +148,15 @@ function sanitizeGameEntry(raw: unknown): GameStatEntry {
   const played = Math.max(wins, sanitizeCount(obj.played));
   const computedMin = wins * POINTS_PER_WIN + played * POINTS_PER_PLAY;
   const points = Math.max(computedMin, sanitizeCount(obj.points));
-  return { wins, played, points };
+  const bestGrade = sanitizeHeistGrade(obj.bestGrade);
+  const bestTimeLeftSec = sanitizeTimeLeft(obj.bestTimeLeftSec);
+  return {
+    wins,
+    played,
+    points,
+    ...(bestGrade ? { bestGrade } : {}),
+    ...(bestTimeLeftSec !== undefined ? { bestTimeLeftSec } : {}),
+  };
 }
 
 export function parseScoreboardStore(raw: string | null): ScoreboardStore {
@@ -182,6 +243,10 @@ export function recordMatchScoreboardResult(
     gameKey: ScoreboardGameKey;
     participants: readonly { id: string; seat: number; name: string }[];
     winnerIds: readonly string[];
+    heistMeta?: {
+      grade?: ScoreboardHeistGrade | null;
+      timeLeftSec?: number | null;
+    };
   },
 ): { store: ScoreboardStore; recorded: boolean } {
   const matchId = params.matchId.trim();
@@ -207,15 +272,26 @@ export function recordMatchScoreboardResult(
     const existing = nextPlayers[p.id];
     const games = existing ? existing.games : createEmptyGamesMap();
     const isWinner =
-      params.gameKey === 'impostor'
+      params.gameKey === 'impostor' || params.gameKey === 'onebody'
         ? params.winnerIds.includes(p.id)
         : primaryWinnerId === p.id;
     const prev = games[params.gameKey];
+
+    const bestGrade =
+      params.gameKey === 'onebody' && isWinner
+        ? pickBetterHeistGrade(prev.bestGrade, params.heistMeta?.grade)
+        : prev.bestGrade;
+    const bestTimeLeftSec =
+      params.gameKey === 'onebody' && isWinner
+        ? pickBetterTimeLeft(prev.bestTimeLeftSec, params.heistMeta?.timeLeftSec)
+        : prev.bestTimeLeftSec;
 
     games[params.gameKey] = {
       wins: prev.wins + (isWinner ? 1 : 0),
       played: prev.played + 1,
       points: prev.points + POINTS_PER_PLAY + (isWinner ? POINTS_PER_WIN : 0),
+      ...(bestGrade ? { bestGrade } : {}),
+      ...(bestTimeLeftSec !== undefined ? { bestTimeLeftSec } : {}),
     };
 
     nextPlayers[p.id] = {
@@ -278,6 +354,8 @@ export function buildLeaderboardRows(
     let wins = 0;
     let played = 0;
     let points = 0;
+    let bestGrade: ScoreboardHeistGrade | undefined;
+    let bestTimeLeftSec: number | undefined;
 
     if (tab === 'overall') {
       for (const gk of SCOREBOARD_GAMES) {
@@ -289,6 +367,10 @@ export function buildLeaderboardRows(
       wins = rec.games[tab].wins;
       played = rec.games[tab].played;
       points = rec.games[tab].points;
+      if (tab === 'onebody') {
+        bestGrade = rec.games.onebody.bestGrade;
+        bestTimeLeftSec = rec.games.onebody.bestTimeLeftSec;
+      }
     }
 
     rows.push({
@@ -301,6 +383,8 @@ export function buildLeaderboardRows(
       winRate: calculateWinRate(wins, played),
       coins,
       isBot,
+      ...(bestGrade ? { bestGrade } : {}),
+      ...(bestTimeLeftSec !== undefined ? { bestTimeLeftSec } : {}),
       breakdown: rec.games,
     });
   }

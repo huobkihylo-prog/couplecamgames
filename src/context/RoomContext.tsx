@@ -48,6 +48,12 @@ import { createInitialHez2State } from '../game/hez2Rules';
 import type { Hez2State } from '../game/hez2Types';
 import { createInitialImpostorState } from '../game/impostorEngine';
 import type { ImpostorState } from '../game/impostorTypes';
+import {
+  createInitialAgentLiveDoc,
+  createInitialOneBodyState,
+  getOneBodySeatKey,
+  type OneBodyMultiplayerState,
+} from '../games/onebody/oneBodySync';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
   clearPersistedRoomSession,
@@ -152,6 +158,7 @@ export interface RoomContextValue {
   roomPoolState: PoolState | null;
   roomHez2State: Hez2State | null;
   roomImpostorState: ImpostorState | null;
+  roomOneBodyState: OneBodyMultiplayerState | null;
   parcheesiWins: number;
   monopolyWins: number;
   mirageWins: number;
@@ -232,6 +239,7 @@ export interface RoomContextValue {
   startPool: (options?: Partial<PoolLaunchOptions>) => Promise<void>;
   startHez2: (soloBotsOverride?: AiOpponentCount, stakeOverride?: StakeTier) => Promise<void>;
   startImpostor: () => Promise<void>;
+  startOneBody: () => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
   setGameMode: (mode: ParchisiMode) => void;
@@ -253,6 +261,14 @@ export interface RoomContextValue {
     computeNext: (current: ImpostorState) => ImpostorState | null,
     scores?: Record<string, number>,
   ) => Promise<ImpostorState | null>;
+  patchOneBodyState: (fields: Record<string, unknown>, matchEnded?: boolean) => Promise<void>;
+  rematchOneBody: () => Promise<void>;
+  reportSoloOneBodyOutcome: (params: {
+    matchId: string;
+    outcome: 'victory' | 'defeat';
+    grade: 'S' | 'A' | 'B' | 'C' | null;
+    timeLeftSec: number;
+  }) => void;
   appendSoloBotChatMessage: (seat: RoomSeatIndex, senderName: string, text: string) => void;
   requestLocalAudio: () => Promise<MediaStream | null>;
   toggleMic: () => void;
@@ -396,6 +412,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [roomPoolState, setRoomPoolState] = useState<PoolState | null>(null);
   const [roomHez2State, setRoomHez2State] = useState<Hez2State | null>(null);
   const [roomImpostorState, setRoomImpostorState] = useState<ImpostorState | null>(null);
+  const [roomOneBodyState, setRoomOneBodyState] = useState<OneBodyMultiplayerState | null>(null);
   const [parcheesiWins, setParcheesiWins] = useState<number>(0);
   const [monopolyWins, setMonopolyWins] = useState<number>(0);
   const [mirageWins, setMirageWins] = useState<number>(0);
@@ -917,6 +934,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setRoomPoolState(summary.poolState);
           setRoomHez2State(summary.hez2State);
           setRoomImpostorState(summary.impostorState);
+          setRoomOneBodyState(summary.onebodyState);
           setSelectedStakeState(summary.selectedStake);
           selectedStakeRef.current = summary.selectedStake;
           setActiveStakeState(summary.activeStake);
@@ -1716,6 +1734,159 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, [buildInitialStakeForMatch, commitMultiplayerLaunch]);
 
   /**
+   * Host-only (or Solo) launch of La Galère / Agent 404 (Step 5 real-time Duo & Trio multiplayer sync).
+   */
+  const startOneBody = useCallback(async (): Promise<void> => {
+    const isSolo = connectionModeRef.current === 'solo';
+    if (isSolo) {
+      const soloMatchId = `onebody-solo-${Date.now()}`;
+      const initialStake = buildInitialStakeForMatch('onebody', soloMatchId, [getOneBodySeatKey(0)]);
+      setRoomOneBodyState(null);
+      setActiveStakeState(initialStake);
+      activeStakeRef.current = initialStake;
+      setActiveGame('onebody');
+      return;
+    }
+    if (connectionModeRef.current !== 'p2p-host') return;
+    const seatedIds = [...roomPlayersRef.current]
+      .sort((a, b) => a.seat - b.seat)
+      .map((slot) => getOneBodySeatKey(slot.seat));
+    const playerIds = seatedIds.length > 0 ? seatedIds : [getOneBodySeatKey(0)];
+    const nowMs = Date.now();
+    const initialState = createInitialOneBodyState(playerIds, nowMs);
+    const initialAgent = createInitialAgentLiveDoc(
+      initialState.matchId,
+      getOneBodySeatKey(0),
+      nowMs,
+    );
+    const initialStake = buildInitialStakeForMatch('onebody', initialState.matchId, playerIds);
+
+    setRoomOneBodyState(initialState);
+    setActiveStakeState(initialStake);
+    activeStakeRef.current = initialStake;
+    setActiveGame('onebody');
+    await commitMultiplayerLaunch(
+      'startOneBody',
+      () =>
+        serviceRef.current?.startOneBody(initialState, initialAgent, initialStake) ??
+        Promise.resolve(false),
+      () => {
+        setRoomOneBodyState(null);
+        setActiveStakeState(null);
+        activeStakeRef.current = null;
+        setActiveGame(null);
+      },
+    );
+  }, [buildInitialStakeForMatch, commitMultiplayerLaunch]);
+
+  const patchOneBodyState = useCallback(
+    async (fields: Record<string, unknown>, matchEnded?: boolean): Promise<void> => {
+      if (connectionModeRef.current === 'solo') return;
+      try {
+        await serviceRef.current?.patchOneBodyState(fields, matchEnded);
+      } catch (err) {
+        console.warn('[TitritGames RoomContext] patchOneBodyState failed:', err);
+      }
+    },
+    [],
+  );
+
+  const rematchOneBody = useCallback(async (): Promise<void> => {
+    if (connectionModeRef.current === 'solo') {
+      const soloMatchId = `onebody-solo-${Date.now()}`;
+      const nextStake = buildInitialStakeForMatch('onebody', soloMatchId, [getOneBodySeatKey(0)]);
+      setActiveStakeState(nextStake);
+      activeStakeRef.current = nextStake;
+      return;
+    }
+    if (connectionModeRef.current !== 'p2p-host') return;
+    const seatedIds = [...roomPlayersRef.current]
+      .sort((a, b) => a.seat - b.seat)
+      .map((slot) => getOneBodySeatKey(slot.seat));
+    const playerIds = seatedIds.length > 0 ? seatedIds : [getOneBodySeatKey(0)];
+    const nowMs = Date.now();
+    const nextState = createInitialOneBodyState(playerIds, nowMs);
+    const nextAgent = createInitialAgentLiveDoc(nextState.matchId, getOneBodySeatKey(0), nowMs);
+    const nextStake = buildInitialStakeForMatch('onebody', nextState.matchId, playerIds);
+    setRoomOneBodyState(nextState);
+    setActiveStakeState(nextStake);
+    activeStakeRef.current = nextStake;
+    try {
+      await serviceRef.current?.rematchOneBody(nextState, nextAgent, nextStake);
+    } catch (err) {
+      console.warn('[TitritGames RoomContext] rematchOneBody failed:', err);
+    }
+  }, [buildInitialStakeForMatch]);
+
+  const reportSoloOneBodyOutcome = useCallback(
+    (params: {
+      matchId: string;
+      outcome: 'victory' | 'defeat';
+      grade: 'S' | 'A' | 'B' | 'C' | null;
+      timeLeftSec: number;
+    }): void => {
+      if (connectionModeRef.current !== 'solo') return;
+      const localPlayerId = getOneBodySeatKey(0);
+      const isVictory = params.outcome === 'victory';
+
+      // 1. Settle local stake/reward idempotently once per matchId
+      const currentStake = activeStakeRef.current;
+      if (currentStake && currentStake.gameKey === 'onebody') {
+        const stakeToSettle =
+          currentStake.matchId === params.matchId
+            ? currentStake
+            : { ...currentStake, matchId: params.matchId };
+        const settled = settleActiveMatchStake(
+          stakeToSettle,
+          isVictory ? [localPlayerId] : [],
+          { heistGrade: params.grade },
+        );
+        if (settled.settledNow) {
+          activeStakeRef.current = settled.stake;
+          setActiveStakeState(settled.stake);
+        }
+        const res = creditMatchPayoutForPlayer(
+          walletStateRef.current,
+          settled.stake,
+          localPlayerId,
+        );
+        if (res.wallet !== walletStateRef.current) {
+          walletStateRef.current = res.wallet;
+          setWalletState(res.wallet);
+          savePersistedWallet(res.wallet);
+        }
+        if (res.credited && res.amount > 0) {
+          casinoAudio.playPotWinCascade(res.amount);
+        }
+      }
+
+      // 2. Record Solo heist into local Scoreboard idempotently once per matchId
+      const hostSlot = roomPlayersRef.current.find((p) => p.seat === 0);
+      const currentStore = loadScoreboardStore();
+      const recorded = recordMatchScoreboardResult(currentStore, {
+        matchId: params.matchId,
+        gameKey: 'onebody',
+        participants: [
+          {
+            id: localPlayerId,
+            seat: 0,
+            name: hostSlot?.name ?? 'Player 1',
+          },
+        ],
+        winnerIds: isVictory ? [localPlayerId] : [],
+        heistMeta: {
+          grade: isVictory ? params.grade : null,
+          timeLeftSec: isVictory ? Math.max(0, Math.round(params.timeLeftSec)) : 0,
+        },
+      });
+      if (recorded.recorded) {
+        saveScoreboardStore(recorded.store);
+      }
+    },
+    [],
+  );
+
+  /**
    * Host-only launch of 8-Ball Pool (2 active seats; seats 2 & 3 spectate live & can swap on rematch).
    */
   const startPool = useCallback(async (options?: Partial<PoolLaunchOptions>): Promise<void> => {
@@ -1910,6 +2081,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setRoomPoolState(null);
       setRoomHez2State(null);
       setRoomImpostorState(null);
+      setRoomOneBodyState(null);
       setActiveStakeState(null);
       activeStakeRef.current = null;
       setActiveGame(null);
@@ -1922,6 +2094,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomPoolState(null);
     setRoomHez2State(null);
     setRoomImpostorState(null);
+    setRoomOneBodyState(null);
     setActiveStakeState(null);
     activeStakeRef.current = null;
     setActiveGame(null);
@@ -2456,7 +2629,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
               ? roomPoolState
               : activeGame === 'impostor'
                 ? roomImpostorState
-                : roomHez2State;
+                : activeGame === 'onebody'
+                  ? roomOneBodyState
+                  : roomHez2State;
 
     const outcome = extractMatchOutcome(activeGame, currentState);
     if (!outcome || !outcome.matchId) return;
@@ -2483,6 +2658,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     roomPoolState,
     roomHez2State,
     roomImpostorState,
+    roomOneBodyState,
     buildInitialStakeForMatch,
   ]);
 
@@ -2516,10 +2692,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     }
   }, [activeStake, localSeat, connectionMode, triggerCasinoAnim]);
 
-  // 4. Idempotent Host/Solo match settlement + local payout credit across all 5 games
+  // 4. Idempotent Host/Solo match settlement + local payout credit across all 7 games
   useEffect(() => {
     if (connectionMode === 'idle') return;
-    if (!activeStake || activeStake.entryBet <= 0) return;
+    if (!activeStake || (activeStake.entryBet <= 0 && activeStake.gameKey !== 'onebody')) return;
 
     let effectiveStake = activeStake;
 
@@ -2536,7 +2712,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
                 ? roomPoolState
                 : activeGame === 'impostor'
                   ? roomImpostorState
-                  : roomHez2State;
+                  : activeGame === 'onebody'
+                    ? roomOneBodyState
+                    : roomHez2State;
 
       const outcome = extractMatchOutcome(activeGame, currentState);
       if (
@@ -2545,7 +2723,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         outcome.matchId === activeStake.matchId &&
         !activeStake.settledMatchIds.includes(activeStake.matchId)
       ) {
-        const settled = settleActiveMatchStake(activeStake, outcome.rankedWinnerIds);
+        const settled = settleActiveMatchStake(activeStake, outcome.rankedWinnerIds, {
+          heistGrade: outcome.heistGrade,
+        });
         if (settled.settledNow) {
           effectiveStake = settled.stake;
           activeStakeRef.current = settled.stake;
@@ -2575,13 +2755,15 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       }
       if (res.credited && res.amount > 0 && effectiveStake.gameKey !== 'hez2') {
         casinoAudio.playPotWinCascade(res.amount);
-        triggerCasinoAnim({
-          kind: 'payout',
-          entryBet: effectiveStake.entryBet,
-          potTotal: effectiveStake.potTotal,
-          payoutAmount: res.amount,
-          participantCount: effectiveStake.participantIds.length,
-        });
+        if (effectiveStake.gameKey !== 'onebody') {
+          triggerCasinoAnim({
+            kind: 'payout',
+            entryBet: effectiveStake.entryBet,
+            potTotal: effectiveStake.potTotal,
+            payoutAmount: res.amount,
+            participantCount: effectiveStake.participantIds.length,
+          });
+        }
       }
     }
   }, [
@@ -2595,10 +2777,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     roomPoolState,
     roomHez2State,
     roomImpostorState,
+    roomOneBodyState,
     triggerCasinoAnim,
   ]);
 
-  // 5. Persistent Multi-Game Scoreboard recording across ALL 6 games (Free & Paid matches, idempotent per matchId)
+  // 5. Persistent Multi-Game Scoreboard recording across ALL 7 games (Free & Paid matches, idempotent per matchId)
   useEffect(() => {
     if (connectionMode === 'idle' || !activeGame) return;
     const currentState =
@@ -2612,10 +2795,15 @@ export function RoomProvider({ children }: { children: ReactNode }) {
               ? roomPoolState
               : activeGame === 'impostor'
                 ? roomImpostorState
-                : roomHez2State;
+                : activeGame === 'onebody'
+                  ? roomOneBodyState
+                  : roomHez2State;
 
     const outcome = extractMatchOutcome(activeGame, currentState);
-    if (!outcome || !outcome.isOver || !outcome.matchId || outcome.rankedWinnerIds.length === 0) {
+    if (!outcome || !outcome.isOver || !outcome.matchId) {
+      return;
+    }
+    if (activeGame !== 'onebody' && outcome.rankedWinnerIds.length === 0) {
       return;
     }
 
@@ -2641,6 +2829,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       gameKey: activeGame,
       participants,
       winnerIds: outcome.rankedWinnerIds,
+      ...(activeGame === 'onebody'
+        ? {
+            heistMeta: {
+              grade: outcome.heistGrade ?? null,
+              timeLeftSec: outcome.heistTimeLeftSec ?? null,
+            },
+          }
+        : {}),
     });
     if (res.recorded) {
       saveScoreboardStore(res.store);
@@ -2653,6 +2849,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     roomMirageState,
     roomPoolState,
     roomHez2State,
+    roomImpostorState,
+    roomOneBodyState,
   ]);
 
   // Cleanup local audio tracks ONLY on full provider unmount
@@ -2698,6 +2896,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomPoolState,
       roomHez2State,
       roomImpostorState,
+      roomOneBodyState,
       parcheesiWins,
       monopolyWins,
       mirageWins,
@@ -2768,6 +2967,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startPool,
       startHez2,
       startImpostor,
+      startOneBody,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
@@ -2779,6 +2979,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       commitHez2State,
       commitImpostorState,
       transactImpostorState,
+      patchOneBodyState,
+      rematchOneBody,
+      reportSoloOneBodyOutcome,
       appendSoloBotChatMessage,
       requestLocalAudio,
       toggleMic,
@@ -2826,6 +3029,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomPoolState,
       roomHez2State,
       roomImpostorState,
+      roomOneBodyState,
       parcheesiWins,
       monopolyWins,
       mirageWins,
@@ -2892,6 +3096,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startPool,
       startHez2,
       startImpostor,
+      startOneBody,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
@@ -2903,6 +3108,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       commitHez2State,
       commitImpostorState,
       transactImpostorState,
+      patchOneBodyState,
+      rematchOneBody,
+      reportSoloOneBodyOutcome,
       appendSoloBotChatMessage,
       requestLocalAudio,
       toggleMic,

@@ -14,6 +14,8 @@ import { MirageGame } from './components/mirage/MirageGame';
 import { PoolGameView } from './components/pool/PoolGameView';
 import { Hez2Game } from './components/hez2/Hez2Game';
 import { ImpostorGame } from './components/impostor/ImpostorGame';
+import { OneBodyGame } from './games/onebody/OneBodyGame';
+import { getOneBodySeatKey } from './games/onebody/oneBodySync';
 import type { MonopolyTokenId } from './game/monopolyTypes';
 import type { PoolLaunchOptions, PoolTableSkin } from './game/poolTypes';
 import { FloatingChatHead } from './components/FloatingChatHead';
@@ -73,6 +75,7 @@ function TitritGamesApp() {
     roomPoolState,
     roomHez2State,
     roomImpostorState,
+    roomOneBodyState,
     parcheesiWins,
     monopolyWins,
     mirageWins,
@@ -126,6 +129,7 @@ function TitritGamesApp() {
     startPool,
     startHez2,
     startImpostor,
+    startOneBody,
     returnToRoomMenu,
     setDiceCount,
     setGameMode,
@@ -137,6 +141,9 @@ function TitritGamesApp() {
     commitHez2State,
     commitImpostorState,
     transactImpostorState,
+    patchOneBodyState,
+    rematchOneBody,
+    reportSoloOneBodyOutcome,
     appendSoloBotChatMessage,
     toggleMic,
     sendData,
@@ -184,7 +191,9 @@ function TitritGamesApp() {
               ? 'hez2'
               : activeGame === 'impostor'
                 ? 'impostor'
-                : 'room-menu';
+                : activeGame === 'onebody'
+                  ? 'onebody'
+                  : 'room-menu';
 
   const isBoardGameScreen = screen === 'parcheesi' || screen === 'monopoly';
 
@@ -317,6 +326,11 @@ function TitritGamesApp() {
       void startImpostor();
       return;
     }
+    if (auto === 'onebody') {
+      startSoloMode(playerName);
+      void startOneBody();
+      return;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -391,6 +405,12 @@ function TitritGamesApp() {
     pendingGameMessagesRef.current = [];
     void startImpostor();
   }, [startImpostor]);
+
+  const handleStartOneBody = useCallback(() => {
+    soundFx.click();
+    pendingGameMessagesRef.current = [];
+    void startOneBody();
+  }, [startOneBody]);
 
   const handleReturnToRoomMenu = useCallback(() => {
     soundFx.click();
@@ -469,6 +489,7 @@ function TitritGamesApp() {
             screen !== 'hez2' &&
             screen !== 'mirage' &&
             screen !== 'impostor' &&
+            screen !== 'onebody' &&
             !isBoardFullscreen && (
             <SessionToolbar
               screen={screen}
@@ -549,6 +570,7 @@ function TitritGamesApp() {
                 onStartPool={handleStartPool}
                 onStartHez2={handleStartHez2}
                 onStartImpostor={handleStartImpostor}
+                onStartOneBody={handleStartOneBody}
                 onToggleMic={toggleMic}
                 onRetryVoiceCall={retryVoiceCall}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
@@ -931,6 +953,40 @@ function TitritGamesApp() {
                   walletCoins={walletCoins}
                 />
               </motion.div>
+            </GameErrorBoundary>
+          )}
+
+          {screen === 'onebody' && (
+            <GameErrorBoundary
+              resetKey={`${roomCode}-${screen}`}
+              canReturnToRoomMenu={isHost || isAIMode}
+              onReturnToRoomMenu={handleReturnToRoomMenu}
+              title={t.errorBoundaryTitle}
+              subtitle={t.errorBoundarySub}
+              returnLabel={t.backToRoomMenu}
+            >
+              <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+                <OneBodyGame
+                  isSoloMode={isAIMode}
+                  isHost={isHost || isAIMode}
+                  roomCode={roomCode}
+                  localPlayerId={getOneBodySeatKey(localSeat)}
+                  roomPlayers={roomPlayers}
+                  syncedState={roomOneBodyState}
+                  speakingPeerIds={[
+                    ...(localSpeaking ? [getOneBodySeatKey(localSeat)] : []),
+                    ...Object.entries(remoteSpeakingBySeat)
+                      .filter(([, speaking]) => Boolean(speaking))
+                      .map(([seatKey]) => getOneBodySeatKey(Number(seatKey))),
+                  ]}
+                  onPatchOneBodyState={patchOneBodyState}
+                  onRematchOneBody={rematchOneBody}
+                  onReportSoloOutcome={reportSoloOneBodyOutcome}
+                  activeStake={activeStake}
+                  onReturnToRoomMenu={handleReturnToRoomMenu}
+                  onLeaveRoom={() => setLeaveModalOpen(true)}
+                />
+              </div>
             </GameErrorBoundary>
           )}
 

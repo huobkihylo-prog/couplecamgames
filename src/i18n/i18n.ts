@@ -612,6 +612,91 @@ export interface TranslationDictionary {
   impostorRuleStep3Desc: string;
   impostorRuleStep4Title: string;
   impostorRuleStep4Desc: string;
+  lobbyGameShortOneBody: string;
+  bannerTagOneBody: string;
+  lobbyPlayersRange2to3Coop: string;
+  oneBodyBackToSalon: string;
+  oneBodyRoleEyes: string;
+  oneBodyRoleLegs: string;
+  oneBodyRoleHands: string;
+  oneBodyCctvRec: string;
+  oneBodyEyesStatus: string;
+  oneBodyLegsControlsHint: string;
+  oneBodyHandsNoObject: string;
+  oneBodyStationLaserBox: string;
+  oneBodyStationKeypad: string;
+  oneBodyStationVaultLock: string;
+  oneBodyStationDiamondCase: string;
+  oneBodyRulesTitle: string;
+  oneBodyRulesSubtitle: string;
+  oneBodyRuleEyesDesc: string;
+  oneBodyRuleLegsDesc: string;
+  oneBodyRuleHandsDesc: string;
+  oneBodyCoughBtn: string;
+  oneBodyCoughBubble: string;
+  oneBodyAlertsLabel: string;
+  oneBodyAlertLaser: string;
+  oneBodyAlertGuard: string;
+  oneBodyVaultCodeLabel: string;
+  oneBodyObjLasers: string;
+  oneBodyObjKeypad: string;
+  oneBodyObjLock: string;
+  oneBodyObjDiamond: string;
+  oneBodyObjExit: string;
+  oneBodyStationSolved: string;
+  oneBodyWireTitle: string;
+  oneBodyWireHint: string;
+  oneBodyWireCyan: string;
+  oneBodyWireRed: string;
+  oneBodyWireAmber: string;
+  oneBodyWireEmerald: string;
+  oneBodyKeypadTitle: string;
+  oneBodyKeypadAskEyes: string;
+  oneBodyKeypadError: string;
+  oneBodySafeTitle: string;
+  oneBodySafeHint: string;
+  oneBodySafeLockBtn: string;
+  oneBodyDiamondTitle: string;
+  oneBodyDiamondHint: string;
+  oneBodyDiamondHoldBtn: string;
+  oneBodyDiamondGrabBtn: string;
+  oneBodyVaultOpenedToast: string;
+  oneBodyLasersOffToast: string;
+  oneBodyDiamondStolenToast: string;
+  oneBodyExtractedTitle: string;
+  oneBodyExtractedSubtitle: string;
+  oneBodyReplayBtn: string;
+  oneBodySwapAutoOn: string;
+  oneBodySwapAutoOff: string;
+  oneBodyShortCircuitWarnPrefix: string;
+  oneBodyNewRolePrefix: string;
+  oneBodyVictoryTitle: string;
+  oneBodyDefeatTitle: string;
+  oneBodyGradeLabel: string;
+  oneBodyStatTimeLeft: string;
+  oneBodyStatAlerts: string;
+  oneBodyStatSwaps: string;
+  oneBodyChecklistTitle: string;
+  oneBodyPlayAgainBtn: string;
+  oneBodyObjectInRange: string;
+  oneBodyWaitingForHost: string;
+  oneBodyLeaveMatchBtn: string;
+  oneBodySyncingMission: string;
+  oneBodyRoleCoPilot: string;
+  oneBodyRoleEyesHands: string;
+  oneBodyModeDuo: string;
+  oneBodyModeTrio: string;
+  oneBodyKeypadClear: string;
+  oneBodyKeypadOk: string;
+  oneBodyRestoring3D: string;
+  oneBodyVaultRewardLabel: string;
+  oneBodyFreeBonusLabel: string;
+  oneBodyStakeLostLabel: string;
+  oneBodyBestGradeShort: string;
+  oneBodyBestTimeShort: string;
+  oneBodyCameraSwitcherAria: string;
+  oneBodyDuoSwitcherAria: string;
+  oneBodyAgentFallbackName: string;
 }
 
 export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
@@ -1207,6 +1292,91 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     impostorRuleStep3Desc: 'Débattez, lancez des tampons comiques et votez secrètement pour démasquer le joueur le plus suspect.',
     impostorRuleStep4Title: '4. Dernière Chance & Pot VIP',
     impostorRuleStep4Desc: 'Si l’Imposteur est démasqué en Barra Salfa, il a 12s pour deviner le mot parmi 6 choix et voler tout le pot ! Sinon l’équipe se partage le pot.',
+    lobbyGameShortOneBody: 'La Galère',
+    bannerTagOneBody: '2–3J • Coop 3D',
+    lobbyPlayersRange2to3Coop: '2–3J',
+    oneBodyBackToSalon: 'Retour au Salon',
+    oneBodyRoleEyes: 'Les Yeux',
+    oneBodyRoleLegs: 'Les Jambes',
+    oneBodyRoleHands: 'Les Mains',
+    oneBodyCctvRec: 'REC • CAM-01',
+    oneBodyEyesStatus: 'Caméra de surveillance · Guide les Jambes à la voix',
+    oneBodyLegsControlsHint: 'ZQSD · Flèches · Joystick',
+    oneBodyHandsNoObject: 'Aucun objet à portée — Demande aux Jambes d’avancer',
+    oneBodyStationLaserBox: 'Boîtier Laser',
+    oneBodyStationKeypad: 'Digicode du Coffre',
+    oneBodyStationVaultLock: 'Serrure Blindée',
+    oneBodyStationDiamondCase: 'Vitrine du Diamant',
+    oneBodyRulesTitle: 'Règles · La Galère',
+    oneBodyRulesSubtitle: '2 à 3 joueurs · Braquage Coopératif 3D',
+    oneBodyRuleEyesDesc: 'Les Yeux observent tout le musée 3D depuis la caméra de surveillance pour guider le reste de l’équipe à la voix.',
+    oneBodyRuleLegsDesc: 'Les Jambes déplacent l’agent à l’aveugle dans le noir total en ressentant les chocs contre les murs.',
+    oneBodyRuleHandsDesc: 'Les Mains zooment automatiquement sur les terminaux et le coffre dès que l’agent s’approche à moins de 2,5 mètres.',
+    oneBodyCoughBtn: 'Tousser',
+    oneBodyCoughBubble: '*KOFF!*',
+    oneBodyAlertsLabel: 'Alertes',
+    oneBodyAlertLaser: 'Laser déclenché !',
+    oneBodyAlertGuard: 'Repéré par un garde !',
+    oneBodyVaultCodeLabel: 'Code Coffre',
+    oneBodyObjLasers: 'Lasers',
+    oneBodyObjKeypad: 'Code',
+    oneBodyObjLock: 'Serrure',
+    oneBodyObjDiamond: 'Diamant',
+    oneBodyObjExit: 'Sortie',
+    oneBodyStationSolved: 'Module piraté !',
+    oneBodyWireTitle: 'Coupure des Lasers',
+    oneBodyWireHint: 'Coupe les câbles dans cet ordre',
+    oneBodyWireCyan: 'Cyan',
+    oneBodyWireRed: 'Rouge',
+    oneBodyWireAmber: 'Or',
+    oneBodyWireEmerald: 'Vert',
+    oneBodyKeypadTitle: 'Digicode du Coffre',
+    oneBodyKeypadAskEyes: 'Code visible aux Yeux',
+    oneBodyKeypadError: 'CODE ERRONÉ',
+    oneBodySafeTitle: 'Coffre Mécanique',
+    oneBodySafeHint: 'Aligne le cadran sur la zone lumineuse',
+    oneBodySafeLockBtn: 'Verrouiller',
+    oneBodyDiamondTitle: 'Découpe Laser',
+    oneBodyDiamondHint: 'Trace le cercle ou maintiens le faisceau',
+    oneBodyDiamondHoldBtn: 'Maintenir le Laser',
+    oneBodyDiamondGrabBtn: 'Voler le Diamant',
+    oneBodyVaultOpenedToast: 'Coffre ouvert !',
+    oneBodyLasersOffToast: 'Lasers désactivés !',
+    oneBodyDiamondStolenToast: 'Diamant volé ! Fonce à la Sortie !',
+    oneBodyExtractedTitle: 'Extraction Réussie !',
+    oneBodyExtractedSubtitle: 'Le Diamant est sécurisé. Braquage parfait !',
+    oneBodyReplayBtn: 'Rejouer',
+    oneBodySwapAutoOn: '⚡ Auto : ON',
+    oneBodySwapAutoOff: '⚡ Auto : OFF',
+    oneBodyShortCircuitWarnPrefix: '⚡ COURT-CIRCUIT DANS',
+    oneBodyNewRolePrefix: '⚡ NOUVEAU RÔLE :',
+    oneBodyVictoryTitle: 'BRAQUAGE RÉUSSI !',
+    oneBodyDefeatTitle: 'TEMPS ÉCOULÉ — PIÉGÉS !',
+    oneBodyGradeLabel: 'Note du Braquage',
+    oneBodyStatTimeLeft: 'Temps restant',
+    oneBodyStatAlerts: 'Alertes',
+    oneBodyStatSwaps: 'Courts-circuits',
+    oneBodyChecklistTitle: 'Progression du Braquage',
+    oneBodyPlayAgainBtn: 'Rejouer',
+    oneBodyObjectInRange: 'Objet à portée !',
+    oneBodyWaitingForHost: "En attente de l'hôte…",
+    oneBodyLeaveMatchBtn: 'Quitter',
+    oneBodySyncingMission: 'Synchronisation de la mission…',
+    oneBodyRoleCoPilot: 'Co-Pilote',
+    oneBodyRoleEyesHands: 'Yeux + Mains',
+    oneBodyModeDuo: 'DUO',
+    oneBodyModeTrio: 'TRIO',
+    oneBodyKeypadClear: 'EFF',
+    oneBodyKeypadOk: 'OK',
+    oneBodyRestoring3D: 'Restauration 3D…',
+    oneBodyVaultRewardLabel: 'Prime du Coffre',
+    oneBodyFreeBonusLabel: 'Bonus Diamant',
+    oneBodyStakeLostLabel: 'Mise perdue dans le coffre',
+    oneBodyBestGradeShort: 'Note',
+    oneBodyBestTimeShort: 'Temps',
+    oneBodyCameraSwitcherAria: 'Sélecteur de caméra',
+    oneBodyDuoSwitcherAria: 'Basculer Yeux et Mains',
+    oneBodyAgentFallbackName: 'Agent',
   },
   en: {
     langName: 'English',
@@ -1800,6 +1970,91 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     impostorRuleStep3Desc: 'Grill each other over voice, drop comic stamps, and tap a character to cast your secret vote.',
     impostorRuleStep4Title: '4. Last Chance & VIP Pot',
     impostorRuleStep4Desc: 'If caught in Barra Salfa mode, the Impostor gets 12s to pick the secret word from 6 choices and steal the full pot! Otherwise Crew splits the pot.',
+    lobbyGameShortOneBody: 'Agent 404',
+    bannerTagOneBody: '2–3P • 3D Co-op',
+    lobbyPlayersRange2to3Coop: '2–3P',
+    oneBodyBackToSalon: 'Back to Salon',
+    oneBodyRoleEyes: 'The Eyes',
+    oneBodyRoleLegs: 'The Legs',
+    oneBodyRoleHands: 'The Hands',
+    oneBodyCctvRec: 'REC • CAM-01',
+    oneBodyEyesStatus: 'Live CCTV feed · Guide The Legs by voice',
+    oneBodyLegsControlsHint: 'WASD · Arrows · Joystick',
+    oneBodyHandsNoObject: 'No object in range — Tell The Legs to move closer',
+    oneBodyStationLaserBox: 'Laser Control Box',
+    oneBodyStationKeypad: 'Vault Security Keypad',
+    oneBodyStationVaultLock: 'Armored Safe Lock',
+    oneBodyStationDiamondCase: 'Diamond Display Case',
+    oneBodyRulesTitle: 'Rules · Agent 404',
+    oneBodyRulesSubtitle: '2–3 Players · 3D Co-op Heist',
+    oneBodyRuleEyesDesc: 'The Eyes watch the entire 3D Neon Museum from overhead CCTV and guide the team by voice.',
+    oneBodyRuleLegsDesc: 'The Legs walk blind inside pitch-black darkness, navigating solely by voice and tactile wall bumps.',
+    oneBodyRuleHandsDesc: 'The Hands lock into macro close-up whenever the agent steps within 2.5 units of a museum station.',
+    oneBodyCoughBtn: 'Cough',
+    oneBodyCoughBubble: '*KOFF!*',
+    oneBodyAlertsLabel: 'Alerts',
+    oneBodyAlertLaser: 'Laser tripped!',
+    oneBodyAlertGuard: 'Spotted by a guard!',
+    oneBodyVaultCodeLabel: 'Vault Code',
+    oneBodyObjLasers: 'Lasers',
+    oneBodyObjKeypad: 'PIN',
+    oneBodyObjLock: 'Safe',
+    oneBodyObjDiamond: 'Diamond',
+    oneBodyObjExit: 'Exit',
+    oneBodyStationSolved: 'Station bypassed!',
+    oneBodyWireTitle: 'Cut Laser Wires',
+    oneBodyWireHint: 'Cut cables in this order',
+    oneBodyWireCyan: 'Cyan',
+    oneBodyWireRed: 'Red',
+    oneBodyWireAmber: 'Gold',
+    oneBodyWireEmerald: 'Green',
+    oneBodyKeypadTitle: 'Vault Security PIN',
+    oneBodyKeypadAskEyes: 'Code shown to Eyes',
+    oneBodyKeypadError: 'WRONG PIN',
+    oneBodySafeTitle: 'Crack Safe Tumblers',
+    oneBodySafeHint: 'Align dial with the glowing sweet spot',
+    oneBodySafeLockBtn: 'Lock Pin',
+    oneBodyDiamondTitle: 'Laser Glass Cutter',
+    oneBodyDiamondHint: 'Trace the ring or hold the cutter',
+    oneBodyDiamondHoldBtn: 'Hold Laser Cutter',
+    oneBodyDiamondGrabBtn: 'Grab Diamond',
+    oneBodyVaultOpenedToast: 'Vault Unlocked!',
+    oneBodyLasersOffToast: 'Lasers Disabled!',
+    oneBodyDiamondStolenToast: 'Diamond Stolen! Reach the Exit!',
+    oneBodyExtractedTitle: 'Extraction Complete!',
+    oneBodyExtractedSubtitle: 'The Diamond is secured. Clean heist!',
+    oneBodyReplayBtn: 'Replay',
+    oneBodySwapAutoOn: '⚡ Auto: ON',
+    oneBodySwapAutoOff: '⚡ Auto: OFF',
+    oneBodyShortCircuitWarnPrefix: '⚡ SHORT-CIRCUIT IN',
+    oneBodyNewRolePrefix: '⚡ NEW ROLE:',
+    oneBodyVictoryTitle: 'HEIST COMPLETE!',
+    oneBodyDefeatTitle: 'TIME’S UP — LOCKDOWN!',
+    oneBodyGradeLabel: 'Heist Grade',
+    oneBodyStatTimeLeft: 'Time Remaining',
+    oneBodyStatAlerts: 'Alerts Triggered',
+    oneBodyStatSwaps: 'Swaps Survived',
+    oneBodyChecklistTitle: 'Heist Progress',
+    oneBodyPlayAgainBtn: 'Play Again',
+    oneBodyObjectInRange: 'Object in range!',
+    oneBodyWaitingForHost: 'Waiting for host…',
+    oneBodyLeaveMatchBtn: 'Leave',
+    oneBodySyncingMission: 'Syncing mission…',
+    oneBodyRoleCoPilot: 'Co-Pilot',
+    oneBodyRoleEyesHands: 'Eyes + Hands',
+    oneBodyModeDuo: 'DUO',
+    oneBodyModeTrio: 'TRIO',
+    oneBodyKeypadClear: 'CLR',
+    oneBodyKeypadOk: 'OK',
+    oneBodyRestoring3D: 'Restoring 3D…',
+    oneBodyVaultRewardLabel: 'Vault Reward',
+    oneBodyFreeBonusLabel: 'Diamond Bonus',
+    oneBodyStakeLostLabel: 'Stake lost to the vault',
+    oneBodyBestGradeShort: 'Best',
+    oneBodyBestTimeShort: 'Time',
+    oneBodyCameraSwitcherAria: 'Camera switcher',
+    oneBodyDuoSwitcherAria: 'Eyes and Hands switch',
+    oneBodyAgentFallbackName: 'Agent',
   },
   ar: {
     langName: 'العربية',
@@ -2393,6 +2648,91 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     impostorRuleStep3Desc: 'ناقشوا بالصوت وأرسلوا الملصقات المضحكة ثم صوّتوا سراً ضد أكثر شخص مشبوه.',
     impostorRuleStep4Title: '4. الفرصة الأخيرة والرهان',
     impostorRuleStep4Desc: 'إذا انكشف المحتال في برا السالفة يحصل على 12 ثانية لتخمين الكلمة من 6 خيارات وسرقة كل الرهان، وإلا يتقاسم الفريق الجائزة!',
+    lobbyGameShortOneBody: 'تلاتة فواحد',
+    bannerTagOneBody: '2-3 لاعبين • تعاوني 3D',
+    lobbyPlayersRange2to3Coop: '2–3 لاعبين',
+    oneBodyBackToSalon: 'العودة إلى الصالون',
+    oneBodyRoleEyes: 'العيون',
+    oneBodyRoleLegs: 'الرجلين',
+    oneBodyRoleHands: 'اليدين',
+    oneBodyCctvRec: 'مباشر • CAM-01',
+    oneBodyEyesStatus: 'كاميرا المراقبة · وجّه الرجلين بالصوت',
+    oneBodyLegsControlsHint: 'الأسهم · عصا التحكم',
+    oneBodyHandsNoObject: 'لا يوجد هدف قريب — اطلب من الرجلين التقدم',
+    oneBodyStationLaserBox: 'لوحة الليزر',
+    oneBodyStationKeypad: 'لوحة رمز الخزنة',
+    oneBodyStationVaultLock: 'قفل الخزنة المصفّح',
+    oneBodyStationDiamondCase: 'خزنة الماسة',
+    oneBodyRulesTitle: 'قواعد · تلاتة فواحد',
+    oneBodyRulesSubtitle: '2 إلى 3 لاعبين · سرقة تعاونية ثلاثية الأبعاد',
+    oneBodyRuleEyesDesc: 'العيون تراقب المتحف ثلاثي الأبعاد بالكامل من الأعلى لتوجيه الفريق بالصوت.',
+    oneBodyRuleLegsDesc: 'الرجلين تحرّك العميل في الظلام التام اعتماداً على التوجيه الصوتي واهتزاز الاصطدام بالجدران.',
+    oneBodyRuleHandsDesc: 'اليدين تقترب تلقائياً من الأجهزة والخزنة بمجرد وصول العميل إلى مسافة قريبة.',
+    oneBodyCoughBtn: 'سعال',
+    oneBodyCoughBubble: '*كح!*',
+    oneBodyAlertsLabel: 'تنبيهات',
+    oneBodyAlertLaser: 'تم تفعيل الليزر!',
+    oneBodyAlertGuard: 'كشفك الحارس!',
+    oneBodyVaultCodeLabel: 'رمز الخزنة',
+    oneBodyObjLasers: 'الليزر',
+    oneBodyObjKeypad: 'الرمز',
+    oneBodyObjLock: 'القفل',
+    oneBodyObjDiamond: 'الماسة',
+    oneBodyObjExit: 'المخرج',
+    oneBodyStationSolved: 'تم اختراق الوحدة!',
+    oneBodyWireTitle: 'قطع أسلاك الليزر',
+    oneBodyWireHint: 'اقطع الأسلاك بهذا الترتيب',
+    oneBodyWireCyan: 'سماوي',
+    oneBodyWireRed: 'أحمر',
+    oneBodyWireAmber: 'ذهبي',
+    oneBodyWireEmerald: 'أخضر',
+    oneBodyKeypadTitle: 'رمز الخزنة السري',
+    oneBodyKeypadAskEyes: 'الرمز يظهر للعيون',
+    oneBodyKeypadError: 'رمز خاطئ',
+    oneBodySafeTitle: 'فتح القفل الميكانيكي',
+    oneBodySafeHint: 'وجّه القرص نحو النقطة المضيئة',
+    oneBodySafeLockBtn: 'تثبيت',
+    oneBodyDiamondTitle: 'قص الزجاج بالليزر',
+    oneBodyDiamondHint: 'تتبّع الدائرة أو اضغط للقص',
+    oneBodyDiamondHoldBtn: 'اضغط لقص الزجاج',
+    oneBodyDiamondGrabBtn: 'اسرق الماسة',
+    oneBodyVaultOpenedToast: 'تم فتح الخزنة!',
+    oneBodyLasersOffToast: 'تم تعطيل الليزر!',
+    oneBodyDiamondStolenToast: 'تمت سرقة الماسة! اتجه للمخرج!',
+    oneBodyExtractedTitle: 'نجحت عملية الهروب!',
+    oneBodyExtractedSubtitle: 'الماسة في أمان. عملية سرقة مثالية!',
+    oneBodyReplayBtn: 'إعادة اللعب',
+    oneBodySwapAutoOn: '⚡ تلقائي: مفعل',
+    oneBodySwapAutoOff: '⚡ تلقائي: متوقف',
+    oneBodyShortCircuitWarnPrefix: '⚡ ماس كهربائي خلال',
+    oneBodyNewRolePrefix: '⚡ دورك الجديد:',
+    oneBodyVictoryTitle: 'نجحت السرقة!',
+    oneBodyDefeatTitle: 'انتهى الوقت — تم القبض عليكم!',
+    oneBodyGradeLabel: 'تقييم السرقة',
+    oneBodyStatTimeLeft: 'الوقت المتبقي',
+    oneBodyStatAlerts: 'التنبيهات',
+    oneBodyStatSwaps: 'التبديلات',
+    oneBodyChecklistTitle: 'تقدّم السرقة',
+    oneBodyPlayAgainBtn: 'العب مجدداً',
+    oneBodyObjectInRange: 'هدف قريب!',
+    oneBodyWaitingForHost: 'في انتظار المضيف…',
+    oneBodyLeaveMatchBtn: 'مغادرة',
+    oneBodySyncingMission: 'جاري مزامنة المهمة…',
+    oneBodyRoleCoPilot: 'مساعد',
+    oneBodyRoleEyesHands: 'العيون + اليدان',
+    oneBodyModeDuo: 'ثنائي',
+    oneBodyModeTrio: 'ثلاثي',
+    oneBodyKeypadClear: 'مسح',
+    oneBodyKeypadOk: 'تأكيد',
+    oneBodyRestoring3D: 'جاري استعادة المشهد ثلاثي الأبعاد…',
+    oneBodyVaultRewardLabel: 'مكافأة الخزنة',
+    oneBodyFreeBonusLabel: 'مكافأة الماسة',
+    oneBodyStakeLostLabel: 'تم خسارة الرهان في الخزنة',
+    oneBodyBestGradeShort: 'أفضل',
+    oneBodyBestTimeShort: 'الوقت',
+    oneBodyCameraSwitcherAria: 'مبدّل الكاميرا',
+    oneBodyDuoSwitcherAria: 'التبديل بين العيون واليدين',
+    oneBodyAgentFallbackName: 'عميل',
   },
 };
 

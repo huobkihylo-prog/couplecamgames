@@ -109,3 +109,71 @@ test('parseScoreboardStore recovers safely from malformed JSON and builds empty 
   const podium = getTopThreePodium(rows);
   assert.equal(podium.first, null);
 });
+
+test('onebody co-op scoreboard records team victories, defeats, bestGrade, and bestTimeLeftSec idempotently', () => {
+  let store = createEmptyScoreboardStore();
+  const team = [
+    { id: 'seat-0', seat: 0, name: 'Amine' },
+    { id: 'seat-1', seat: 1, name: 'Sara' },
+    { id: 'seat-2', seat: 2, name: 'Yassine' },
+  ];
+
+  // Match 1: Grade B victory with 22s remaining -> all 3 teammates win
+  const win1 = recordMatchScoreboardResult(store, {
+    matchId: 'onebody-1',
+    gameKey: 'onebody',
+    participants: team,
+    winnerIds: ['seat-0', 'seat-1', 'seat-2'],
+    heistMeta: { grade: 'B', timeLeftSec: 22 },
+  });
+  assert.equal(win1.recorded, true);
+  store = win1.store;
+
+  // Duplicate matchId is ignored
+  const dup = recordMatchScoreboardResult(store, {
+    matchId: 'onebody-1',
+    gameKey: 'onebody',
+    participants: team,
+    winnerIds: ['seat-0', 'seat-1', 'seat-2'],
+    heistMeta: { grade: 'S', timeLeftSec: 90 },
+  });
+  assert.equal(dup.recorded, false);
+
+  // Match 2: Defeat -> played increments, wins & bestGrade/bestTime remain intact
+  const loss1 = recordMatchScoreboardResult(store, {
+    matchId: 'onebody-2',
+    gameKey: 'onebody',
+    participants: team,
+    winnerIds: [],
+    heistMeta: { grade: null, timeLeftSec: 0 },
+  });
+  assert.equal(loss1.recorded, true);
+  store = loss1.store;
+
+  // Match 3: Grade S victory with 54s remaining -> upgrades bestGrade to S & bestTimeLeftSec to 54
+  const win2 = recordMatchScoreboardResult(store, {
+    matchId: 'onebody-3',
+    gameKey: 'onebody',
+    participants: team,
+    winnerIds: ['seat-0', 'seat-1', 'seat-2'],
+    heistMeta: { grade: 'S', timeLeftSec: 54 },
+  });
+  assert.equal(win2.recorded, true);
+  store = win2.store;
+
+  const oneBodyRows = buildLeaderboardRows(store, 'onebody');
+  assert.equal(oneBodyRows.length, 3);
+  for (const row of oneBodyRows) {
+    assert.equal(row.wins, 2);
+    assert.equal(row.played, 3);
+    assert.equal(row.bestGrade, 'S');
+    assert.equal(row.bestTimeLeftSec, 54);
+  }
+
+  // Round-trip persistence preserves bestGrade & bestTimeLeftSec
+  const reloaded = parseScoreboardStore(JSON.stringify(store));
+  const reloadedRows = buildLeaderboardRows(reloaded, 'onebody');
+  assert.equal(reloadedRows[0].bestGrade, 'S');
+  assert.equal(reloadedRows[0].bestTimeLeftSec, 54);
+});
+

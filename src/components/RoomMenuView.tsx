@@ -64,6 +64,7 @@ export interface RoomMenuViewProps {
   onStartPool: (options: PoolLaunchOptions) => void;
   onStartHez2: () => void;
   onStartImpostor: () => void;
+  onStartOneBody: () => void;
   onToggleMic: () => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
@@ -112,6 +113,7 @@ export function RoomMenuView(props: RoomMenuViewProps) {
       onStartPool={props.onStartPool}
       onStartHez2={props.onStartHez2}
       onStartImpostor={props.onStartImpostor}
+      onStartOneBody={props.onStartOneBody}
       onRetryVoiceCall={props.onRetryVoiceCall}
       onRequestLeaveRoom={props.onRequestLeaveRoom}
       onSendRoomReaction={props.onSendRoomReaction}

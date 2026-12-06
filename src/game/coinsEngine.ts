@@ -5,6 +5,12 @@ import { getMiragePodiumSeats } from './mirageEngine';
 import type { PoolState } from './poolTypes';
 import type { Hez2State } from './hez2Types';
 import type { ImpostorState } from './impostorTypes';
+import type { OneBodyMultiplayerState } from '../games/onebody/oneBodySync';
+import {
+  HEIST_DURATION_SEC,
+  computeHeistGrade,
+  type HeistGrade,
+} from '../games/onebody/oneBodyHeistLogic';
 
 export const WALLET_STORAGE_KEY = 'titrit_wallet_v1';
 export const INITIAL_WALLET_COINS = 1000;
@@ -15,7 +21,28 @@ export const MAX_LEDGER_HISTORY = 32;
 export const STAKE_TIERS = [0, 50, 100, 250, 500] as const;
 export type StakeTier = (typeof STAKE_TIERS)[number];
 
-export type CasinoGameKey = 'parcheesi' | 'monopoly' | 'mirage' | 'pool' | 'hez2' | 'impostor';
+export type CasinoGameKey =
+  | 'parcheesi'
+  | 'monopoly'
+  | 'mirage'
+  | 'pool'
+  | 'hez2'
+  | 'impostor'
+  | 'onebody';
+
+export const ONEBODY_GRADE_MULTIPLIERS: Record<HeistGrade, number> = {
+  S: 2.0,
+  A: 1.75,
+  B: 1.5,
+  C: 1.25,
+};
+
+export const ONEBODY_FREE_MODE_BONUS: Record<HeistGrade, number> = {
+  S: 40,
+  A: 30,
+  B: 20,
+  C: 15,
+};
 
 export interface ActiveMatchStake {
   matchId: string;
@@ -41,6 +68,9 @@ export interface MatchOutcomeSnapshot {
   participantIds: string[];
   /** Ranked winners: [1st, 2nd?, 3rd?...] using canonical "seat-N" IDs */
   rankedWinnerIds: string[];
+  /** Optional co-op heist metadata for 'onebody' */
+  heistGrade?: HeistGrade | null;
+  heistTimeLeftSec?: number | null;
 }
 
 export function seatToPlayerId(seat: number): string {
@@ -291,17 +321,78 @@ export function debitMatchEntryForPlayer(
   };
 }
 
+export function getOneBodyPaidStorageKey(matchId: string): string {
+  return `titrit_onebody_paid_${matchId.trim()}`;
+}
+
+export function hasOneBodyMatchBeenPaid(matchId: string): boolean {
+  const clean = matchId.trim();
+  if (!clean || typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(getOneBodyPaidStorageKey(clean)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markOneBodyMatchPaid(matchId: string): void {
+  const clean = matchId.trim();
+  if (!clean || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(getOneBodyPaidStorageKey(clean), '1');
+  } catch {
+    // Ignore storage failures
+  }
+}
+
 /**
- * Computes exact integer payouts summing to `stake.potTotal` with zero coin leakage.
+ * Pure co-op heist payout calculator for La Galère / Agent 404 ('onebody'):
+ * - Defeat (`isVictory === false`): 0 coins (staked buy-in lost cleanly to the Museum Vault; 0 lost in Free Mode).
+ * - Staked Victory (`entryBet > 0`): each surviving teammate receives `Math.round(entryBet * multiplier)`
+ *   where S = 2.0×, A = 1.75×, B = 1.5×, C = 1.25×.
+ * - Free Mode Victory (`entryBet === 0`): celebratory Vault Diamond Bonus (S: +40, A: +30, B: +20, C: +15).
+ */
+export function computeOneBodyCoopPayout(
+  entryBet: number,
+  grade: HeistGrade | null | undefined,
+  isVictory: boolean,
+): number {
+  if (!isVictory) return 0;
+  const safeGrade: HeistGrade =
+    grade === 'S' || grade === 'A' || grade === 'B' || grade === 'C' ? grade : 'C';
+  const safeBet = Math.max(0, Math.round(Number.isFinite(entryBet) ? entryBet : 0));
+  if (safeBet > 0) {
+    return Math.round(safeBet * ONEBODY_GRADE_MULTIPLIERS[safeGrade]);
+  }
+  return ONEBODY_FREE_MODE_BONUS[safeGrade];
+}
+
+/**
+ * Computes exact integer payouts summing to `stake.potTotal` with zero coin leakage
+ * (and grade-scaled co-op Vault Diamond rewards for 'onebody').
  * - 1v1 / 2-player matches and single-winner games: 100% winner takes all.
  * - 3–4 player podium games (e.g. Hez 2 with >= 2 ranked winners): 75% to 1st, 25% to 2nd.
+ * - La Galère / Agent 404 ('onebody'): every surviving teammate wins stake × grade multiplier (or free-mode Diamond bonus).
  */
 export function computeMatchPayouts(
   stake: ActiveMatchStake,
   rankedWinnerIds: readonly string[],
+  options?: { heistGrade?: HeistGrade | null },
 ): Record<string, number> {
-  if (stake.entryBet <= 0 || stake.potTotal <= 0) return {};
   const validRanked = rankedWinnerIds.filter((id) => stake.participantIds.includes(id));
+
+  if (stake.gameKey === 'onebody') {
+    if (validRanked.length === 0) return {};
+    const perTeammate = computeOneBodyCoopPayout(stake.entryBet, options?.heistGrade, true);
+    if (perTeammate <= 0) return {};
+    const payouts: Record<string, number> = {};
+    for (const id of validRanked) {
+      payouts[id] = perTeammate;
+    }
+    return payouts;
+  }
+
+  if (stake.entryBet <= 0 || stake.potTotal <= 0) return {};
   if (validRanked.length === 0) return {};
 
   if (stake.gameKey === 'impostor' && validRanked.length >= 2) {
@@ -335,6 +426,7 @@ export function computeMatchPayouts(
 export function settleActiveMatchStake(
   stake: ActiveMatchStake,
   rankedWinnerIds: readonly string[],
+  options?: { heistGrade?: HeistGrade | null },
 ): { stake: ActiveMatchStake; settledNow: boolean; payouts: Record<string, number> } {
   if (stake.settledMatchIds.includes(stake.matchId)) {
     return {
@@ -344,7 +436,7 @@ export function settleActiveMatchStake(
     };
   }
 
-  const payouts = computeMatchPayouts(stake, rankedWinnerIds);
+  const payouts = computeMatchPayouts(stake, rankedWinnerIds, options);
   const nextStake: ActiveMatchStake = {
     ...stake,
     settledMatchIds: capLedgerIds([...stake.settledMatchIds, stake.matchId]),
@@ -372,6 +464,16 @@ export function creditMatchPayoutForPlayer(
   if (wallet.settledMatchIds.includes(stake.matchId)) {
     return { wallet, credited: false, amount: 0 };
   }
+  if (stake.gameKey === 'onebody' && hasOneBodyMatchBeenPaid(stake.matchId)) {
+    return {
+      wallet: {
+        ...wallet,
+        settledMatchIds: capLedgerIds([...wallet.settledMatchIds, stake.matchId]),
+      },
+      credited: false,
+      amount: 0,
+    };
+  }
 
   const payout = Math.max(0, Math.round(stake.payouts?.[localPlayerId] ?? 0));
   const nextWallet: PersistedWalletState = {
@@ -379,6 +481,10 @@ export function creditMatchPayoutForPlayer(
     debitedMatchIds: wallet.debitedMatchIds,
     settledMatchIds: capLedgerIds([...wallet.settledMatchIds, stake.matchId]),
   };
+
+  if (stake.gameKey === 'onebody') {
+    markOneBodyMatchPaid(stake.matchId);
+  }
 
   return {
     wallet: nextWallet,
@@ -399,7 +505,8 @@ export function parseActiveMatchStake(raw: unknown): ActiveMatchStake | null {
       gameKey !== 'mirage' &&
       gameKey !== 'pool' &&
       gameKey !== 'hez2' &&
-      gameKey !== 'impostor')
+      gameKey !== 'impostor' &&
+      gameKey !== 'onebody')
   ) {
     return null;
   }
@@ -443,7 +550,7 @@ const MONOPOLY_ID_TO_SEAT: Record<MonopolyPlayerId, number> = {
 };
 
 /**
- * Pure outcome extractor unifying all 5 TitritGames engines without altering any game rules.
+ * Pure outcome extractor unifying all 7 TitritGames engines without altering any game rules.
  */
 export function extractMatchOutcome(
   gameKey: CasinoGameKey,
@@ -454,6 +561,7 @@ export function extractMatchOutcome(
     | PoolState
     | Hez2State
     | ImpostorState
+    | OneBodyMultiplayerState
     | null
     | undefined,
 ): MatchOutcomeSnapshot | null {
@@ -540,6 +648,45 @@ export function extractMatchOutcome(
       isOver,
       participantIds,
       rankedWinnerIds: isOver ? imp.winnerSeats.map((seat) => seatToPlayerId(seat)) : [],
+    };
+  }
+
+  if (gameKey === 'onebody') {
+    const ob = state as OneBodyMultiplayerState;
+    const participantIds =
+      Array.isArray(ob.roleOrder) && ob.roleOrder.length > 0
+        ? [...ob.roleOrder]
+        : Object.keys(ob.roleAssignments ?? {});
+    const isVictory = ob.matchPhase === 'victory' && Boolean(ob.extracted);
+    const isDefeat = ob.matchPhase === 'defeat';
+    const isOver = isVictory || isDefeat;
+    const fallbackRemaining = Math.max(
+      0,
+      Math.round(
+        HEIST_DURATION_SEC -
+          (Math.max(0, (ob.updatedAt - ob.startedAt) / 1000) + Math.max(0, ob.timePenaltySec)),
+      ),
+    );
+    const heistTimeLeftSec =
+      typeof ob.finalTimeLeftSec === 'number' && Number.isFinite(ob.finalTimeLeftSec)
+        ? Math.max(0, Math.round(ob.finalTimeLeftSec))
+        : isVictory
+          ? fallbackRemaining
+          : 0;
+    const heistGrade: HeistGrade | null = isVictory
+      ? ob.finalGrade === 'S' || ob.finalGrade === 'A' || ob.finalGrade === 'B' || ob.finalGrade === 'C'
+        ? ob.finalGrade
+        : computeHeistGrade(heistTimeLeftSec, ob.alertsCount)
+      : null;
+
+    return {
+      matchId: ob.matchId,
+      gameKey,
+      isOver,
+      participantIds,
+      rankedWinnerIds: isVictory ? participantIds : [],
+      heistGrade,
+      heistTimeLeftSec: isOver ? heistTimeLeftSec : null,
     };
   }
 

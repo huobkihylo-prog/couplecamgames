@@ -28,8 +28,8 @@
         },
         "activeGame": {
           "type": ["string", "null"],
-          "enum": [null, "parcheesi", "monopoly", "mirage", "pool", "hez2", "impostor"],
-          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', or 'impostor' only when Host launches that game."
+          "enum": [null, "parcheesi", "monopoly", "mirage", "pool", "hez2", "impostor", "onebody"],
+          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', or 'onebody' only when Host launches that game."
         },
         "matchId": {
           "type": ["string", "null"],
@@ -85,6 +85,10 @@
           "type": ["object", "null"],
           "description": "Authoritative 3-4 player CHKOUN ? : L'Intrus Voice Social Deduction & Impostor game snapshot with monotonic turnVersion, mode (barra/undercover), tri-lingual secret word pair, comic clues, votes, and Last Chance guess."
         },
+        "onebodyState": {
+          "type": ["object", "null"],
+          "description": "Authoritative low-frequency La Galère / Agent 404 asymmetrical coop heist snapshot (mode, startedAt, timePenaltySec, swapIndex, roleOrder, roleAssignments, station progress, alerts, finalTimeLeftSec, finalGrade, cough/alert events)."
+        },
         "selectedStake": {
           "type": "number",
           "enum": [0, 50, 100, 250, 500],
@@ -92,7 +96,7 @@
         },
         "activeStake": {
           "type": ["object", "null"],
-          "description": "Idempotent active match stake and pot settlement record ({ matchId, gameKey, entryBet, potTotal, participantIds, debitedMatchIds, settledMatchIds, payouts? })."
+          "description": "Idempotent active match stake and pot settlement record across all 7 games including onebody co-op Vault Diamond multipliers ({ matchId, gameKey, entryBet, potTotal, participantIds, debitedMatchIds, settledMatchIds, payouts? })."
         },
         "voice": {
           "type": ["object", "null"],
@@ -344,12 +348,33 @@
         }
       },
       "required": ["pairKey", "updatedAt"]
+    },
+    "OneBodyAgentLive": {
+      "title": "La Galère / Agent 404 High-Frequency Live Agent Position",
+      "description": "Isolated ~12 Hz agent coordinate stream written exclusively by the active Legs player under /rooms/{code}/liveSync/onebodyAgent so movement never touches rooms/{code}.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "description": "Match identifier preventing stale writes from previous rounds." },
+        "x": { "type": "number", "description": "Agent world X coordinate inside the neon museum." },
+        "z": { "type": "number", "description": "Agent world Z coordinate inside the neon museum." },
+        "rotY": { "type": "number", "description": "Agent facing yaw in radians." },
+        "moving": { "type": "boolean", "description": "Whether the agent is currently walking." },
+        "bumpDir": { "type": ["string", "null"], "enum": [null, "N", "S", "E", "W"], "description": "Latest cardinal wall-bump direction." },
+        "bumpAt": { "type": "number", "description": "Epoch ms timestamp of the latest wall bump." },
+        "updatedBy": { "type": "string", "description": "Seat key of the Legs player who emitted this update." },
+        "updatedAt": { "type": "number", "description": "Epoch ms timestamp of this position sample." }
+      },
+      "required": ["matchId", "x", "z", "rotY", "moving", "bumpDir", "bumpAt", "updatedBy", "updatedAt"]
     }
   },
   "firestore": {
     "/rooms/{code}": {
       "schema": { "$ref": "#/entities/Room" },
       "description": "Active 2-4 player multiplayer rooms indexed by normalized 4-character uppercase alphanumeric code."
+    },
+    "/rooms/{code}/liveSync/{docId}": {
+      "schema": { "$ref": "#/entities/OneBodyAgentLive" },
+      "description": "Isolated high-frequency live position document (onebodyAgent) for La Galère / Agent 404."
     },
     "/rooms/{code}/voiceSignals/{pairKey}": {
       "schema": { "$ref": "#/entities/VoiceSignalPair" },

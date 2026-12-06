@@ -10,6 +10,7 @@ import {
   claimFreeRefill,
   clampStakeToAffordable,
   computeMatchPayouts,
+  computeOneBodyCoopPayout,
   createActiveMatchStake,
   createDefaultWalletState,
   creditMatchPayoutForPlayer,
@@ -28,6 +29,7 @@ import { createInitialMirageState } from './mirageEngine';
 import { createInitialPoolState } from './poolRules';
 import { createInitialHez2State } from './hez2Rules';
 import { createInitialImpostorState } from './impostorEngine';
+import { createInitialOneBodyState } from '../games/onebody/oneBodySync';
 
 test('default wallet starts at 1,000 virtual coins with 5 exact stake tiers', () => {
   const wallet = createDefaultWalletState();
@@ -301,3 +303,98 @@ test('casinoAudio methods are completely safe in Node/headless environment', () 
     casinoAudio.playFreeRefillChime();
   });
 });
+
+test('onebody co-op VIP coin payouts scale by heist grade (staked & free mode), lose stake on defeat, and guard double-payout', () => {
+  // Staked multipliers: S=2.0x, A=1.75x, B=1.5x, C=1.25x
+  assert.equal(computeOneBodyCoopPayout(100, 'S', true), 200);
+  assert.equal(computeOneBodyCoopPayout(100, 'A', true), 175);
+  assert.equal(computeOneBodyCoopPayout(100, 'B', true), 150);
+  assert.equal(computeOneBodyCoopPayout(100, 'C', true), 125);
+  assert.equal(computeOneBodyCoopPayout(100, 'S', false), 0);
+
+  // Free mode celebratory Diamond Bonus: S=+40, A=+30, B=+20, C=+15
+  assert.equal(computeOneBodyCoopPayout(0, 'S', true), 40);
+  assert.equal(computeOneBodyCoopPayout(0, 'A', true), 30);
+  assert.equal(computeOneBodyCoopPayout(0, 'B', true), 20);
+  assert.equal(computeOneBodyCoopPayout(0, 'C', true), 15);
+  assert.equal(computeOneBodyCoopPayout(0, 'S', false), 0);
+
+  // Staked 3P Victory extraction & settlement
+  const baseOb = createInitialOneBodyState(['seat-0', 'seat-1', 'seat-2'], 10_000);
+  const victoryOb = {
+    ...baseOb,
+    extracted: true,
+    matchPhase: 'victory' as const,
+    finalTimeLeftSec: 54,
+    finalGrade: 'S' as const,
+  };
+  const outWin = extractMatchOutcome('onebody', victoryOb);
+  assert.equal(outWin?.isOver, true);
+  assert.equal(outWin?.heistGrade, 'S');
+  assert.equal(outWin?.heistTimeLeftSec, 54);
+  assert.deepEqual(outWin?.rankedWinnerIds, ['seat-0', 'seat-1', 'seat-2']);
+
+  const staked = createActiveMatchStake({
+    matchId: victoryOb.matchId,
+    gameKey: 'onebody',
+    entryBet: 100,
+    participantIds: ['seat-0', 'seat-1', 'seat-2'],
+  });
+  const settledWin = settleActiveMatchStake(staked, outWin!.rankedWinnerIds, {
+    heistGrade: outWin!.heistGrade,
+  });
+  assert.equal(settledWin.settledNow, true);
+  assert.deepEqual(settledWin.payouts, { 'seat-0': 200, 'seat-1': 200, 'seat-2': 200 });
+
+  // Double credit guard on same matchId
+  const afterBuyIn = debitMatchEntryForPlayer(createDefaultWalletState(), staked, 'seat-0');
+  assert.equal(afterBuyIn.wallet.coins, 900);
+  const firstCredit = creditMatchPayoutForPlayer(afterBuyIn.wallet, settledWin.stake, 'seat-0');
+  assert.equal(firstCredit.credited, true);
+  assert.equal(firstCredit.amount, 200);
+  assert.equal(firstCredit.wallet.coins, 1100);
+  const secondCredit = creditMatchPayoutForPlayer(firstCredit.wallet, settledWin.stake, 'seat-0');
+  assert.equal(secondCredit.credited, false);
+  assert.equal(secondCredit.wallet.coins, 1100);
+
+  // Free Mode Victory grants +30 for Grade A to all teammates
+  const freeStake = createActiveMatchStake({
+    matchId: 'onebody-free-1',
+    gameKey: 'onebody',
+    entryBet: 0,
+    participantIds: ['seat-0', 'seat-1'],
+  });
+  const settledFree = settleActiveMatchStake(freeStake, ['seat-0', 'seat-1'], {
+    heistGrade: 'A',
+  });
+  assert.deepEqual(settledFree.payouts, { 'seat-0': 30, 'seat-1': 30 });
+
+  // Defeat grants 0 payout
+  const defeatOb = {
+    ...baseOb,
+    matchId: 'onebody-defeat-1',
+    matchPhase: 'defeat' as const,
+    finalTimeLeftSec: 0,
+    finalGrade: null,
+  };
+  const outLoss = extractMatchOutcome('onebody', defeatOb);
+  assert.equal(outLoss?.isOver, true);
+  assert.deepEqual(outLoss?.rankedWinnerIds, []);
+  const lossStake = createActiveMatchStake({
+    matchId: defeatOb.matchId,
+    gameKey: 'onebody',
+    entryBet: 100,
+    participantIds: ['seat-0', 'seat-1', 'seat-2'],
+  });
+  const settledLoss = settleActiveMatchStake(lossStake, outLoss!.rankedWinnerIds, {
+    heistGrade: outLoss!.heistGrade,
+  });
+  assert.deepEqual(settledLoss.payouts, {});
+
+  // parseActiveMatchStake supports 'onebody'
+  const parsed = parseActiveMatchStake(settledWin.stake);
+  assert.ok(parsed);
+  assert.equal(parsed.gameKey, 'onebody');
+  assert.deepEqual(parsed.payouts, { 'seat-0': 200, 'seat-1': 200, 'seat-2': 200 });
+});
+

@@ -14,6 +14,7 @@ import {
 import { useI18n } from '../i18n/LanguageContext';
 import { ROOM_SEAT_COLOR_ORDER, ROOM_SEAT_HEX } from '../types/duoplay';
 import { soundFx } from '../utils/soundFx';
+import { formatHeistClock } from '../games/onebody/oneBodyHeistLogic';
 import { GoldCoinSvg } from './CasinoBettingUI';
 
 interface ScoreboardModalProps {
@@ -162,6 +163,7 @@ export function ScoreboardModal({
       { key: 'monopoly', label: t.lobbyGameShortMonopoly },
       { key: 'mirage', label: t.lobbyGameShortMirage },
       { key: 'impostor', label: t.lobbyGameShortImpostor },
+      { key: 'onebody', label: t.lobbyGameShortOneBody },
     ],
     [t],
   );
@@ -174,6 +176,7 @@ export function ScoreboardModal({
       monopoly: t.lobbyGameShortMonopoly,
       mirage: t.lobbyGameShortMirage,
       impostor: t.lobbyGameShortImpostor,
+      onebody: t.lobbyGameShortOneBody,
     }),
     [t],
   );
@@ -208,7 +211,7 @@ export function ScoreboardModal({
             exit={{ opacity: 0, scale: 0.96, y: 8 }}
             transition={{ type: 'spring', stiffness: 360, damping: 28 }}
             onClick={(e) => e.stopPropagation()}
-            className="w-[calc(100%-20px)] sm:w-full max-w-[600px] max-h-[86dvh] flex flex-col overflow-hidden rounded-[26px] bg-[#FFFDF9] border border-[#E6DAC6] shadow-[0_26px_64px_rgba(20,61,59,0.34)] text-[#1F242D]"
+            className="w-[calc(100%-20px)] sm:w-full max-w-[720px] max-h-[86dvh] flex flex-col overflow-hidden rounded-[26px] bg-[#FFFDF9] border border-[#E6DAC6] shadow-[0_26px_64px_rgba(20,61,59,0.34)] text-[#1F242D]"
           >
             {/* Header */}
             <header className="shrink-0 px-4 sm:px-5 pt-4 pb-3 border-b border-[#EFE6D8] bg-gradient-to-r from-[#FFFDF9] via-[#FAF5EC] to-[#FFFDF9] flex items-center justify-between gap-2">
@@ -250,14 +253,19 @@ export function ScoreboardModal({
                       role="tab"
                       aria-selected={active}
                       data-testid={`scoreboard-tab-${tab.key}`}
-                      onClick={() => {
+                      onClick={(e) => {
                         soundFx.click();
                         setActiveTab(tab.key);
+                        e.currentTarget.scrollIntoView({
+                          behavior: 'smooth',
+                          inline: 'nearest',
+                          block: 'nearest',
+                        });
                         if (tab.key !== 'overall') {
                           setExpandedRowId(null);
                         }
                       }}
-                      className={`relative px-3 py-1.5 rounded-xl text-xs font-extrabold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
+                      className={`relative px-2.5 py-1.5 rounded-xl text-[11px] sm:text-xs font-extrabold whitespace-nowrap transition-colors cursor-pointer shrink-0 ${
                         active ? 'text-[#FFFDF9]' : 'text-[#5A6270] hover:text-[#143D3B]'
                       }`}
                     >
@@ -394,7 +402,7 @@ export function ScoreboardModal({
                               )}
                             </div>
 
-                            <div className="flex items-center gap-2 text-[10.5px] font-bold text-[#6B7280] tabular-nums">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] font-bold text-[#6B7280] tabular-nums">
                               <span>
                                 {row.wins}
                                 {t.scoreboardWinsShort} / {row.played}
@@ -403,6 +411,24 @@ export function ScoreboardModal({
                               <span>
                                 {t.winRateLabel}: {row.winRate}%
                               </span>
+                              {activeTab === 'onebody' && row.bestGrade && (
+                                <span
+                                  data-testid={`scoreboard-onebody-grade-${row.id}`}
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-[#E6FAF7] border border-[#14B8A6]/45 text-[#0F524F] font-black text-[10px]"
+                                >
+                                  <span>{t.oneBodyBestGradeShort}:</span>
+                                  <span dir="ltr">{row.bestGrade}</span>
+                                </span>
+                              )}
+                              {activeTab === 'onebody' && typeof row.bestTimeLeftSec === 'number' && (
+                                <span
+                                  data-testid={`scoreboard-onebody-time-${row.id}`}
+                                  dir="ltr"
+                                  className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-[#FEF6DF] border border-[#E5B53B]/45 text-[#785106] font-mono font-extrabold text-[10px]"
+                                >
+                                  {formatHeistClock(row.bestTimeLeftSec)}
+                                </span>
+                              )}
                             </div>
                           </div>
                         </div>
@@ -447,7 +473,7 @@ export function ScoreboardModal({
                               <p className="text-[10px] font-extrabold uppercase tracking-wider text-[#6B7280]">
                                 {t.scoreboardBreakdownTitle}
                               </p>
-                              <div className="grid grid-cols-3 sm:grid-cols-6 gap-1.5">
+                              <div className="grid grid-cols-3 sm:grid-cols-4 gap-1.5">
                                 {SCOREBOARD_GAMES.map((gk) => {
                                   const stat = row.breakdown[gk];
                                   return (

@@ -64,7 +64,7 @@ import { AdsterraIframeBanner } from './AdBanner';
 import { CasinoChipSvg, GoldCoinSvg, RewardSmartlinkButton, WalletBadge } from './CasinoBettingUI';
 import { ThrowablePopover } from './ThrowableArtwork';
 import { ScoreboardModal } from './ScoreboardModal';
-import { GameBannerCard } from './GameBannerCard';
+import { GameBannerCard, type LobbyGameKey } from './GameBannerCard';
 import { ParchisiRulesModal } from './ParchisiRulesModal';
 import { MonopolyRulesModal } from './monopoly/MonopolyRulesModal';
 import { MirageRulesModal } from './mirage/MirageRulesModal';
@@ -99,6 +99,7 @@ export interface RoomLobbyProps {
   onStartPool: (options: PoolLaunchOptions) => void;
   onStartHez2: () => void;
   onStartImpostor: () => void;
+  onStartOneBody: () => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
   onSendRoomReaction: (
@@ -161,6 +162,7 @@ export function RoomLobby({
   onStartPool,
   onStartHez2,
   onStartImpostor,
+  onStartOneBody,
   onRetryVoiceCall,
   onRequestLeaveRoom,
   onSendRoomReaction,
@@ -175,7 +177,7 @@ export function RoomLobby({
   const isDesktopLg = useIsDesktopLg();
   const initialGear = useMemo(() => loadGearPrefs(), []);
 
-  const [selectedGame, setSelectedGame] = useState<ScoreboardGameKey>('hez2');
+  const [selectedGame, setSelectedGame] = useState<LobbyGameKey>('hez2');
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
   const [scoreboardStore, setScoreboardStore] = useState<ScoreboardStore>(() => loadScoreboardStore());
 
@@ -188,7 +190,7 @@ export function RoomLobby({
   const [poolShotClockEnabled, setPoolShotClockEnabled] = useState(!isAIMode);
   const [poolCallPocketEnabled, setPoolCallPocketEnabled] = useState(true);
 
-  const [openRulesGame, setOpenRulesGame] = useState<ScoreboardGameKey | null>(null);
+  const [openRulesGame, setOpenRulesGame] = useState<LobbyGameKey | null>(null);
   const [throwTarget, setThrowTarget] = useState<{
     seat: RoomSeatIndex;
     name: string;
@@ -337,11 +339,13 @@ export function RoomLobby({
       onStartMirage();
     } else if (selectedGame === 'impostor') {
       onStartImpostor();
+    } else if (selectedGame === 'onebody') {
+      onStartOneBody();
     }
   };
 
   const gameBanners: readonly {
-    key: ScoreboardGameKey;
+    key: LobbyGameKey;
     title: string;
     genreTag: string;
     playersBadge: string;
@@ -387,6 +391,13 @@ export function RoomLobby({
       title: t.lobbyGameShortImpostor,
       genreTag: t.bannerTagImpostor,
       playersBadge: t.lobbyPlayersRange3to4Voice,
+      layoutClass: 'aspect-[16/11]',
+    },
+    {
+      key: 'onebody',
+      title: t.lobbyGameShortOneBody,
+      genreTag: t.bannerTagOneBody,
+      playersBadge: t.lobbyPlayersRange2to3Coop,
       layoutClass: 'aspect-[16/11]',
     },
   ];
@@ -974,20 +985,25 @@ export function RoomLobby({
                     {!isAIMode &&
                       (selectedGame === 'hez2' ||
                         selectedGame === 'mirage' ||
-                        selectedGame === 'impostor') && (
+                        selectedGame === 'impostor' ||
+                        selectedGame === 'onebody') && (
                         <span className="text-xs font-extrabold text-[#143D3B]">
                           {selectedGame === 'hez2'
                             ? t.lobbyGameShortHez2
                             : selectedGame === 'mirage'
                               ? t.lobbyGameShortMirage
-                              : t.lobbyGameShortImpostor}
+                              : selectedGame === 'impostor'
+                                ? t.lobbyGameShortImpostor
+                                : t.lobbyGameShortOneBody}
                           <span className="mx-1.5 text-[#C8B9A2]">·</span>
                           <span className="text-[#6B7280] font-bold">
                             {selectedGame === 'hez2'
                               ? t.bannerTagHez2
                               : selectedGame === 'mirage'
                                 ? t.bannerTagMirage
-                                : t.bannerTagImpostor}
+                                : selectedGame === 'impostor'
+                                  ? t.bannerTagImpostor
+                                  : t.bannerTagOneBody}
                           </span>
                         </span>
                       )}
@@ -1265,6 +1281,43 @@ export function RoomLobby({
       <PoolRulesModal open={openRulesGame === 'pool'} onClose={() => setOpenRulesGame(null)} />
       <Hez2RulesModal open={openRulesGame === 'hez2'} onClose={() => setOpenRulesGame(null)} />
       <ImpostorRulesModal open={openRulesGame === 'impostor'} onClose={() => setOpenRulesGame(null)} />
+      {openRulesGame === 'onebody' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/70 p-4"
+          onClick={() => setOpenRulesGame(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-[#07101f] border border-cyan-400/40 p-5 text-white shadow-[0_20px_50px_rgba(0,0,0,0.6)] space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h3 className="text-lg font-black text-cyan-200">{t.oneBodyRulesTitle}</h3>
+              <p className="text-xs font-bold text-slate-300">{t.oneBodyRulesSubtitle}</p>
+            </div>
+            <div className="space-y-2.5 text-xs sm:text-sm text-slate-200">
+              <div className="rounded-2xl bg-white/5 border border-cyan-400/25 p-3">
+                <p className="font-extrabold text-cyan-300">{t.oneBodyRoleEyes}</p>
+                <p className="mt-1 leading-relaxed text-slate-300">{t.oneBodyRuleEyesDesc}</p>
+              </div>
+              <div className="rounded-2xl bg-white/5 border border-cyan-400/25 p-3">
+                <p className="font-extrabold text-cyan-300">{t.oneBodyRoleLegs}</p>
+                <p className="mt-1 leading-relaxed text-slate-300">{t.oneBodyRuleLegsDesc}</p>
+              </div>
+              <div className="rounded-2xl bg-white/5 border border-cyan-400/25 p-3">
+                <p className="font-extrabold text-amber-300">{t.oneBodyRoleHands}</p>
+                <p className="mt-1 leading-relaxed text-slate-300">{t.oneBodyRuleHandsDesc}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpenRulesGame(null)}
+              className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 text-sm font-black cursor-pointer"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
