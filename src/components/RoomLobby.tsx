@@ -102,6 +102,7 @@ export interface RoomLobbyProps {
   onStartHez2: () => void;
   onStartImpostor: () => void;
   onStartOneBody: (mapChoice?: OneBodyMapChoice) => void;
+  onStartKitchen: () => void;
   oneBodyMapChoice: OneBodyMapChoice;
   onSelectOneBodyMapChoice: (choice: OneBodyMapChoice) => void;
   onRetryVoiceCall: () => void;
@@ -167,6 +168,7 @@ export function RoomLobby({
   onStartHez2,
   onStartImpostor,
   onStartOneBody,
+  onStartKitchen,
   oneBodyMapChoice,
   onSelectOneBodyMapChoice,
   onRetryVoiceCall,
@@ -351,6 +353,8 @@ export function RoomLobby({
       onStartMirage();
     } else if (selectedGame === 'impostor') {
       onStartImpostor();
+    } else if (selectedGame === 'kitchen') {
+      onStartKitchen();
     }
   };
 
@@ -423,6 +427,13 @@ export function RoomLobby({
       title: t.lobbyGameShortOneBody,
       genreTag: t.bannerTagOneBody,
       playersBadge: t.lobbyPlayersRange2to3Coop,
+      layoutClass: 'aspect-[16/11]',
+    },
+    {
+      key: 'kitchen',
+      title: t.lobbyGameShortKitchen,
+      genreTag: t.bannerTagKitchen,
+      playersBadge: t.lobbyPlayersRange1to4,
       layoutClass: 'aspect-[16/11]',
     },
   ];
@@ -1011,7 +1022,8 @@ export function RoomLobby({
                       (selectedGame === 'hez2' ||
                         selectedGame === 'mirage' ||
                         selectedGame === 'impostor' ||
-                        selectedGame === 'onebody') && (
+                        selectedGame === 'onebody' ||
+                        selectedGame === 'kitchen') && (
                         <span className="text-xs font-extrabold text-[#143D3B]">
                           {selectedGame === 'hez2'
                             ? t.lobbyGameShortHez2
@@ -1019,7 +1031,9 @@ export function RoomLobby({
                               ? t.lobbyGameShortMirage
                               : selectedGame === 'impostor'
                                 ? t.lobbyGameShortImpostor
-                                : t.lobbyGameShortOneBody}
+                                : selectedGame === 'onebody'
+                                  ? t.lobbyGameShortOneBody
+                                  : t.lobbyGameShortKitchen}
                           <span className="mx-1.5 text-[#C8B9A2]">·</span>
                           <span className="text-[#6B7280] font-bold">
                             {selectedGame === 'hez2'
@@ -1028,7 +1042,9 @@ export function RoomLobby({
                                 ? t.bannerTagMirage
                                 : selectedGame === 'impostor'
                                   ? t.bannerTagImpostor
-                                  : t.bannerTagOneBody}
+                                  : selectedGame === 'onebody'
+                                    ? t.bannerTagOneBody
+                                    : t.bannerTagKitchen}
                           </span>
                         </span>
                       )}
@@ -1337,6 +1353,40 @@ export function RoomLobby({
               type="button"
               onClick={() => setOpenRulesGame(null)}
               className="w-full py-2.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 text-slate-950 text-sm font-black cursor-pointer"
+            >
+              OK
+            </button>
+          </div>
+        </div>
+      )}
+      {openRulesGame === 'kitchen' && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4"
+          onClick={() => setOpenRulesGame(null)}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-[#24160E] border border-[#D4A23C]/50 p-5 text-[#FAF3E6] shadow-[0_20px_50px_rgba(0,0,0,0.6)] space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div>
+              <h3 className="text-lg font-black text-[#FCE588]">{t.kitchenRulesTitle}</h3>
+              <p className="text-xs font-bold text-[#E2CCB0]">{t.kitchenRulesSubtitle}</p>
+            </div>
+            <div className="space-y-2.5 text-xs sm:text-sm text-[#F5EFE6]">
+              <div className="rounded-2xl bg-[#321E14] border border-[#D4A23C]/30 p-3">
+                <p className="leading-relaxed">{t.kitchenRulesDesc1}</p>
+              </div>
+              <div className="rounded-2xl bg-[#321E14] border border-[#D4A23C]/30 p-3">
+                <p className="leading-relaxed">{t.kitchenRulesDesc2}</p>
+              </div>
+              <div className="rounded-2xl bg-[#321E14] border border-[#D4A23C]/30 p-3">
+                <p className="leading-relaxed">{t.kitchenRulesDesc3}</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setOpenRulesGame(null)}
+              className="w-full py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] border border-[#D4A23C]/50 text-[#FFFDF9] text-sm font-black cursor-pointer"
             >
               OK
             </button>

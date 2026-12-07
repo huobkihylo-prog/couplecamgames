@@ -615,6 +615,63 @@ export interface TranslationDictionary {
   lobbyGameShortOneBody: string;
   bannerTagOneBody: string;
   lobbyPlayersRange2to3Coop: string;
+  lobbyGameShortKitchen: string;
+  bannerTagKitchen: string;
+  lobbyPlayersRange1to4: string;
+  kitchenTakePlaceBtn: string;
+  kitchenWorkBtn: string;
+  kitchenChopLabel: string;
+  kitchenWashLabel: string;
+  kitchenServedCounter: string;
+  kitchenPointsShort: string;
+  kitchenControlsHint: string;
+  kitchenRecipesBtnLabel: string;
+  kitchenRecipesModalTitle: string;
+  kitchenRecipesModalSubtitle: string;
+  kitchenRecipesClose: string;
+  kitchenRecipeChopTag: string;
+  kitchenRecipeNoBurn: string;
+  kitchenItemPlate: string;
+  kitchenItemDirtyPlate: string;
+  kitchenItemChoppedSuffix: string;
+  kitchenItemBurntLabel: string;
+  kitchenItemTaginePot: string;
+  kitchenItemCouscoussier: string;
+  kitchenItemTeapot: string;
+  kitchenItemExtinguisher: string;
+  kitchenStationMajmar: string;
+  kitchenStationCouscous: string;
+  kitchenStationGriddle: string;
+  kitchenStationTeaBurner: string;
+  kitchenStationCuttingBoard: string;
+  kitchenStationServingPass: string;
+  kitchenStationPlateStack: string;
+  kitchenStationDirtyReturn: string;
+  kitchenStationSink: string;
+  kitchenStationTrash: string;
+  kitchenStationCounter: string;
+  kitchenWebglRecovering: string;
+  kitchenRulesTitle: string;
+  kitchenRulesSubtitle: string;
+  kitchenRulesDesc1: string;
+  kitchenRulesDesc2: string;
+  kitchenRulesDesc3: string;
+  kitchenExtinguishLabel: string;
+  kitchenGoBanner: string;
+  kitchenTipShort: string;
+  kitchenWrongDishToast: string;
+  kitchenFireAlertPill: string;
+  kitchenFinal30sToast: string;
+  kitchenEndSuccessTitle: string;
+  kitchenEndFailTitle: string;
+  kitchenEndSubtitleSuccess: string;
+  kitchenEndSubtitleFail: string;
+  kitchenStatOrdersServed: string;
+  kitchenStatTotalScore: string;
+  kitchenStatExpiredOrders: string;
+  kitchenStatFiresExtinguished: string;
+  kitchenPlayAgainBtn: string;
+  kitchenBackToSalonBtn: string;
   oneBodyBackToSalon: string;
   oneBodyRoleEyes: string;
   oneBodyRoleLegs: string;
@@ -1305,6 +1362,63 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     lobbyGameShortOneBody: 'La Galère',
     bannerTagOneBody: '2–3J • Coop 3D',
     lobbyPlayersRange2to3Coop: '2–3J',
+    lobbyGameShortKitchen: 'La Cuisine en Feu',
+    bannerTagKitchen: '1–4J • Coop 3D',
+    lobbyPlayersRange1to4: '1–4J',
+    kitchenTakePlaceBtn: 'Prendre/Poser',
+    kitchenWorkBtn: 'Couper/Laver',
+    kitchenChopLabel: 'Couper',
+    kitchenWashLabel: 'Laver',
+    kitchenServedCounter: 'Plats servis',
+    kitchenPointsShort: 'pts',
+    kitchenControlsHint: 'ZQSD · Flèches : Bouger · Espace · E : Prendre/Poser · F · Maj : Couper/Laver',
+    kitchenRecipesBtnLabel: 'Recettes',
+    kitchenRecipesModalTitle: 'Livre de Recettes · 6 Plats Marocains',
+    kitchenRecipesModalSubtitle: 'Ingrédients, appareils et temps de cuisson',
+    kitchenRecipesClose: 'Fermer',
+    kitchenRecipeChopTag: 'Hacher',
+    kitchenRecipeNoBurn: 'Ne brûle jamais',
+    kitchenItemPlate: 'Assiette Propre',
+    kitchenItemDirtyPlate: 'Assiette Sale',
+    kitchenItemChoppedSuffix: 'haché',
+    kitchenItemBurntLabel: 'Brûlé',
+    kitchenItemTaginePot: 'Tagine en Argile',
+    kitchenItemCouscoussier: 'Couscoussier en Cuivre',
+    kitchenItemTeapot: 'Berrad en Argent',
+    kitchenItemExtinguisher: 'Extincteur',
+    kitchenStationMajmar: 'Majmar (Tagine)',
+    kitchenStationCouscous: 'Couscoussier',
+    kitchenStationGriddle: 'Maqla (Msemen)',
+    kitchenStationTeaBurner: 'Réchaud Berrad',
+    kitchenStationCuttingBoard: 'Planche à Découper',
+    kitchenStationServingPass: 'Passe-Plat',
+    kitchenStationPlateStack: 'Assiettes Propres',
+    kitchenStationDirtyReturn: 'Assiettes Sales',
+    kitchenStationSink: 'Évier en Céramique',
+    kitchenStationTrash: 'Poubelle',
+    kitchenStationCounter: 'Plan de Travail',
+    kitchenWebglRecovering: 'Restauration de la cuisine 3D…',
+    kitchenRulesTitle: 'Règles · La Cuisine en Feu',
+    kitchenRulesSubtitle: '1 à 4 joueurs · Cuisine Marocaine 3D',
+    kitchenRulesDesc1: 'Récupère les 5 ingrédients frais dans les caisses à gauche (Viande, Poulet, Légumes, Pâte, Menthe & Thé).',
+    kitchenRulesDesc2: 'Prépare sur les planches, cuisine au Majmar, Couscoussier, Maqla ou Réchaud à Thé, puis dresse sur les assiettes.',
+    kitchenRulesDesc3: 'Passe les ingrédients sur l’îlot central et garde l’extincteur à portée de main !',
+    kitchenExtinguishLabel: 'Éteindre',
+    kitchenGoBanner: 'À TABLE !',
+    kitchenTipShort: 'POURBOIRE',
+    kitchenWrongDishToast: 'Commande non demandée !',
+    kitchenFireAlertPill: 'AU FEU ! Prends l’extincteur !',
+    kitchenFinal30sToast: 'DERNIÈRES 30 SECONDES !',
+    kitchenEndSuccessTitle: 'SERVICE RÉUSSI !',
+    kitchenEndFailTitle: 'CUISINE FERMÉE !',
+    kitchenEndSubtitleSuccess: 'Les invités du Riad se sont régalés !',
+    kitchenEndSubtitleFail: 'Atteins 250 pts pour décrocher la première étoile !',
+    kitchenStatOrdersServed: 'Plats servis',
+    kitchenStatTotalScore: 'Score total',
+    kitchenStatExpiredOrders: 'Commandes ratées',
+    kitchenStatFiresExtinguished: 'Feux éteints',
+    kitchenPlayAgainBtn: 'Rejouer',
+    kitchenBackToSalonBtn: 'Retour au Salon',
     oneBodyBackToSalon: 'Retour au Salon',
     oneBodyRoleEyes: 'Les Yeux',
     oneBodyRoleLegs: 'Les Jambes',
@@ -1993,6 +2107,63 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     lobbyGameShortOneBody: 'Agent 404',
     bannerTagOneBody: '2–3P • 3D Co-op',
     lobbyPlayersRange2to3Coop: '2–3P',
+    lobbyGameShortKitchen: 'Tagine Chaos',
+    bannerTagKitchen: '1–4P • 3D Co-op',
+    lobbyPlayersRange1to4: '1–4P',
+    kitchenTakePlaceBtn: 'Take/Place',
+    kitchenWorkBtn: 'Chop/Wash',
+    kitchenChopLabel: 'Chop',
+    kitchenWashLabel: 'Wash',
+    kitchenServedCounter: 'Served',
+    kitchenPointsShort: 'pts',
+    kitchenControlsHint: 'WASD · Arrows: Move · Space · E: Take/Place · F · Shift: Chop/Wash',
+    kitchenRecipesBtnLabel: 'Recipes',
+    kitchenRecipesModalTitle: 'Recipe Book · 6 Moroccan Dishes',
+    kitchenRecipesModalSubtitle: 'Ingredients, cooking stations, and timers',
+    kitchenRecipesClose: 'Close',
+    kitchenRecipeChopTag: 'Chop',
+    kitchenRecipeNoBurn: 'Never burns',
+    kitchenItemPlate: 'Clean Plate',
+    kitchenItemDirtyPlate: 'Dirty Plate',
+    kitchenItemChoppedSuffix: 'chopped',
+    kitchenItemBurntLabel: 'Burnt',
+    kitchenItemTaginePot: 'Clay Tagine Pot',
+    kitchenItemCouscoussier: 'Brass Couscoussier',
+    kitchenItemTeapot: 'Silver Berrad Teapot',
+    kitchenItemExtinguisher: 'Fire Extinguisher',
+    kitchenStationMajmar: 'Majmar Stove',
+    kitchenStationCouscous: 'Couscous Steamer',
+    kitchenStationGriddle: 'Iron Griddle',
+    kitchenStationTeaBurner: 'Tea Burner',
+    kitchenStationCuttingBoard: 'Cutting Board',
+    kitchenStationServingPass: 'Serving Pass',
+    kitchenStationPlateStack: 'Clean Plates',
+    kitchenStationDirtyReturn: 'Dirty Plates',
+    kitchenStationSink: 'Wash Sink',
+    kitchenStationTrash: 'Trash Bin',
+    kitchenStationCounter: 'Prep Counter',
+    kitchenWebglRecovering: 'Restoring 3D kitchen view…',
+    kitchenRulesTitle: 'Rules · Tagine Chaos',
+    kitchenRulesSubtitle: '1–4 Players · 3D Moroccan Kitchen',
+    kitchenRulesDesc1: 'Grab fresh ingredients from the 5 West crates (Meat, Chicken, Veggies, Dough, Mint & Tea).',
+    kitchenRulesDesc2: 'Prep on wooden boards, cook on the Majmar, Couscoussier, Griddle, or Tea Burner, and plate up.',
+    kitchenRulesDesc3: 'Pass ingredients across the central island and keep the red fire extinguisher close!',
+    kitchenExtinguishLabel: 'Spray',
+    kitchenGoBanner: 'COOK!',
+    kitchenTipShort: 'TIP',
+    kitchenWrongDishToast: 'Not on any order!',
+    kitchenFireAlertPill: 'FIRE! Grab the extinguisher!',
+    kitchenFinal30sToast: 'FINAL 30 SECONDS!',
+    kitchenEndSuccessTitle: 'SHIFT COMPLETE!',
+    kitchenEndFailTitle: 'KITCHEN CLOSED!',
+    kitchenEndSubtitleSuccess: 'The Riad courtyard guests loved every dish!',
+    kitchenEndSubtitleFail: 'Score 250 pts to earn your first kitchen star!',
+    kitchenStatOrdersServed: 'Orders Served',
+    kitchenStatTotalScore: 'Total Score',
+    kitchenStatExpiredOrders: 'Expired Orders',
+    kitchenStatFiresExtinguished: 'Fires Put Out',
+    kitchenPlayAgainBtn: 'Play Again',
+    kitchenBackToSalonBtn: 'Back to Salon',
     oneBodyBackToSalon: 'Back to Salon',
     oneBodyRoleEyes: 'The Eyes',
     oneBodyRoleLegs: 'The Legs',
@@ -2681,6 +2852,63 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     lobbyGameShortOneBody: 'تلاتة فواحد',
     bannerTagOneBody: '2-3 لاعبين • تعاوني 3D',
     lobbyPlayersRange2to3Coop: '2–3 لاعبين',
+    lobbyGameShortKitchen: 'الكوزينة شاعلة!',
+    bannerTagKitchen: '1–4 لاعبين • طبخ 3D',
+    lobbyPlayersRange1to4: '1–4',
+    kitchenTakePlaceBtn: 'أخذ/وضع',
+    kitchenWorkBtn: 'تقطيع/غسل',
+    kitchenChopLabel: 'تقطيع',
+    kitchenWashLabel: 'غسل',
+    kitchenServedCounter: 'أطباق مقدمة',
+    kitchenPointsShort: 'نقطة',
+    kitchenControlsHint: 'الأسهم للحركة · مسافة أو E للأخذ والوضع · F أو Shift للتقطيع والغسل',
+    kitchenRecipesBtnLabel: 'الوصفات',
+    kitchenRecipesModalTitle: 'كتاب الوصفات · 6 أطباق مغربية',
+    kitchenRecipesModalSubtitle: 'المكونات، المواقد وأوقات الطهي',
+    kitchenRecipesClose: 'إغلاق',
+    kitchenRecipeChopTag: 'تقطيع',
+    kitchenRecipeNoBurn: 'لا يحترق أبداً',
+    kitchenItemPlate: 'صحن نظيف',
+    kitchenItemDirtyPlate: 'صحن متسخ',
+    kitchenItemChoppedSuffix: 'مقطّع',
+    kitchenItemBurntLabel: 'محترق',
+    kitchenItemTaginePot: 'طاجين فخاري',
+    kitchenItemCouscoussier: 'برمة الكسكس النحاسية',
+    kitchenItemTeapot: 'براد أتاي فضي',
+    kitchenItemExtinguisher: 'مطفأة الحريق',
+    kitchenStationMajmar: 'مجمر الطاجين',
+    kitchenStationCouscous: 'برمة الكسكس',
+    kitchenStationGriddle: 'مقلاة المسمن',
+    kitchenStationTeaBurner: 'كانون الأتاي',
+    kitchenStationCuttingBoard: 'لوح التقطيع',
+    kitchenStationServingPass: 'نافذة التقديم',
+    kitchenStationPlateStack: 'صحون نظيفة',
+    kitchenStationDirtyReturn: 'صحون متسخة',
+    kitchenStationSink: 'حوض الغسيل',
+    kitchenStationTrash: 'سلة المهملات',
+    kitchenStationCounter: 'طاولة التحضير',
+    kitchenWebglRecovering: 'جارٍ استعادة المطبخ ثلاثي الأبعاد…',
+    kitchenRulesTitle: 'قواعد · الكوزينة شاعلة!',
+    kitchenRulesSubtitle: '1 إلى 4 لاعبين · مطبخ مغربي ثلاثي الأبعاد',
+    kitchenRulesDesc1: 'خذ المكونات الخمسة الطازجة من الصناديق الخشبية (لحم، دجاج، خضار، عجين، نعناع وشاي).',
+    kitchenRulesDesc2: 'جهّز المكونات على ألواح التقطيع واطبخها على المجمر، البرمة، المقلاة أو كانون الأتاي.',
+    kitchenRulesDesc3: 'مرّر المكونات عبر الطاولة الوسطى وأبقِ مطفأة الحريق قريبة دائماً!',
+    kitchenExtinguishLabel: 'إطفاء',
+    kitchenGoBanner: 'يلا نطيبو!',
+    kitchenTipShort: 'إكرامية',
+    kitchenWrongDishToast: 'هذا الطبق غير مطلوب!',
+    kitchenFireAlertPill: 'حريق! أحضر الطفاية!',
+    kitchenFinal30sToast: 'آخر 30 ثانية!',
+    kitchenEndSuccessTitle: 'نجح التحدي!',
+    kitchenEndFailTitle: 'أُغلقت الكوزينة!',
+    kitchenEndSubtitleSuccess: 'ضيوف الرياض استمتعوا بكل طبق مغربي!',
+    kitchenEndSubtitleFail: 'اجمع 250 نقطة لتحصل على أول نجمة!',
+    kitchenStatOrdersServed: 'الأطباق المقدمة',
+    kitchenStatTotalScore: 'مجموع النقاط',
+    kitchenStatExpiredOrders: 'طلبات فائتة',
+    kitchenStatFiresExtinguished: 'حرائق مُطفأة',
+    kitchenPlayAgainBtn: 'العب مجدداً',
+    kitchenBackToSalonBtn: 'العودة للصالون',
     oneBodyBackToSalon: 'العودة إلى الصالون',
     oneBodyRoleEyes: 'العيون',
     oneBodyRoleLegs: 'الرجلين',

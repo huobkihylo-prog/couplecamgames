@@ -253,6 +253,7 @@ export interface RoomContextValue {
     mapChoice?: OneBodyMapChoice,
     options?: { bypassLockForTest?: boolean },
   ) => Promise<void>;
+  startKitchen: () => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
   setGameMode: (mode: ParchisiMode) => void;
@@ -1813,6 +1814,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     [buildInitialStakeForMatch, commitMultiplayerLaunch],
   );
 
+  const startKitchen = useCallback(async (): Promise<void> => {
+    setActiveGame('kitchen');
+  }, []);
+
   const patchOneBodyState = useCallback(
     async (fields: Record<string, unknown>, matchEnded?: boolean): Promise<void> => {
       if (connectionModeRef.current === 'solo') return;
@@ -2668,7 +2673,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   // 2. Create fresh ActiveMatchStake when an in-game Rematch starts (new matchId)
   useEffect(() => {
     if (connectionMode !== 'solo' && connectionMode !== 'p2p-host') return;
-    if (!activeGame) return;
+    if (!activeGame || activeGame === 'kitchen') return;
 
     const currentState =
       activeGame === 'parcheesi'
@@ -2752,7 +2757,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     let effectiveStake = activeStake;
 
     // Host / Solo settles the pot once when the active game finishes
-    if ((connectionMode === 'solo' || connectionMode === 'p2p-host') && activeGame) {
+    if ((connectionMode === 'solo' || connectionMode === 'p2p-host') && activeGame && activeGame !== 'kitchen') {
       const currentState =
         activeGame === 'parcheesi'
           ? roomGameState
@@ -2835,7 +2840,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   // 5. Persistent Multi-Game Scoreboard recording across ALL 7 games (Free & Paid matches, idempotent per matchId)
   useEffect(() => {
-    if (connectionMode === 'idle' || !activeGame) return;
+    if (connectionMode === 'idle' || !activeGame || activeGame === 'kitchen') return;
     const currentState =
       activeGame === 'parcheesi'
         ? roomGameState
@@ -3021,6 +3026,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startHez2,
       startImpostor,
       startOneBody,
+      startKitchen,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,
@@ -3151,6 +3157,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startHez2,
       startImpostor,
       startOneBody,
+      startKitchen,
       returnToRoomMenu,
       setDiceCount,
       setGameMode,

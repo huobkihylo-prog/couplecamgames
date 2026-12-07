@@ -15,6 +15,7 @@ import { PoolGameView } from './components/pool/PoolGameView';
 import { Hez2Game } from './components/hez2/Hez2Game';
 import { ImpostorGame } from './components/impostor/ImpostorGame';
 import { OneBodyGame } from './games/onebody/OneBodyGame';
+import { KitchenGame } from './games/kitchen/KitchenGame';
 import { getOneBodySeatKey } from './games/onebody/oneBodySync';
 import { isValidOneBodyMapId, type OneBodyMapChoice } from './games/onebody/oneBodyMap';
 import {
@@ -136,6 +137,7 @@ function TitritGamesApp() {
     startHez2,
     startImpostor,
     startOneBody,
+    startKitchen,
     returnToRoomMenu,
     setDiceCount,
     setGameMode,
@@ -202,7 +204,9 @@ function TitritGamesApp() {
                 ? 'impostor'
                 : activeGame === 'onebody'
                   ? 'onebody'
-                  : 'room-menu';
+                  : activeGame === 'kitchen'
+                    ? 'kitchen'
+                    : 'room-menu';
 
   const isBoardGameScreen = screen === 'parcheesi' || screen === 'monopoly';
 
@@ -342,6 +346,11 @@ function TitritGamesApp() {
       void startOneBody(testMapChoice, { bypassLockForTest: Boolean(rawMap) });
       return;
     }
+    if (auto === 'kitchen') {
+      startSoloMode(playerName);
+      void startKitchen();
+      return;
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -426,6 +435,12 @@ function TitritGamesApp() {
     [oneBodyMapChoice, startOneBody],
   );
 
+  const handleStartKitchen = useCallback(() => {
+    soundFx.click();
+    pendingGameMessagesRef.current = [];
+    void startKitchen();
+  }, [startKitchen]);
+
   const handleReturnToRoomMenu = useCallback(() => {
     soundFx.click();
     setChatOpen(false);
@@ -504,6 +519,7 @@ function TitritGamesApp() {
             screen !== 'mirage' &&
             screen !== 'impostor' &&
             screen !== 'onebody' &&
+            screen !== 'kitchen' &&
             !isBoardFullscreen && (
             <SessionToolbar
               screen={screen}
@@ -585,6 +601,7 @@ function TitritGamesApp() {
                 onStartHez2={handleStartHez2}
                 onStartImpostor={handleStartImpostor}
                 onStartOneBody={handleStartOneBody}
+                onStartKitchen={handleStartKitchen}
                 oneBodyMapChoice={oneBodyMapChoice}
                 onSelectOneBodyMapChoice={setOneBodyMapChoice}
                 onToggleMic={toggleMic}
@@ -1004,6 +1021,24 @@ function TitritGamesApp() {
                   activeStake={activeStake}
                   onReturnToRoomMenu={handleReturnToRoomMenu}
                   onLeaveRoom={() => setLeaveModalOpen(true)}
+                />
+              </div>
+            </GameErrorBoundary>
+          )}
+
+          {screen === 'kitchen' && (
+            <GameErrorBoundary
+              resetKey={`${roomCode}-${screen}`}
+              canReturnToRoomMenu={isHost || isAIMode}
+              onReturnToRoomMenu={handleReturnToRoomMenu}
+              title={t.errorBoundaryTitle}
+              subtitle={t.errorBoundarySub}
+              returnLabel={t.backToRoomMenu}
+            >
+              <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
+                <KitchenGame
+                  onReturnToRoomMenu={handleReturnToRoomMenu}
+                  sfxMuted={sfxMuted}
                 />
               </div>
             </GameErrorBoundary>

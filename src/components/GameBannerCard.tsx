@@ -2,7 +2,7 @@ import { useId } from 'react';
 import { Check } from 'lucide-react';
 import type { ScoreboardGameKey } from '../game/scoreboard';
 
-export type LobbyGameKey = ScoreboardGameKey | 'onebody';
+export type LobbyGameKey = ScoreboardGameKey | 'onebody' | 'kitchen';
 
 export interface GameBannerCardProps {
   gameKey: LobbyGameKey;
@@ -64,6 +64,12 @@ const BANNER_THEMES: Record<LobbyGameKey, BannerTheme> = {
     glowStyle:
       'radial-gradient(circle at 78% 28%, rgba(34, 211, 238, 0.42) 0%, rgba(232, 121, 249, 0.22) 44%, rgba(229, 181, 59, 0.14) 70%, transparent 88%)',
     accentDot: '#22D3EE',
+  },
+  kitchen: {
+    bgStyle: 'linear-gradient(135deg, #21120B 0%, #3E1D11 52%, #7C2D12 100%)',
+    glowStyle:
+      'radial-gradient(circle at 76% 32%, rgba(251, 146, 60, 0.45) 0%, rgba(229, 181, 59, 0.26) 45%, rgba(15, 118, 110, 0.16) 72%, transparent 90%)',
+    accentDot: '#FB923C',
   },
 };
 
@@ -917,6 +923,232 @@ function OneBodyBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
   );
 }
 
+function KitchenBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 360 220"
+      preserveAspectRatio="xMidYMid slice"
+      className="w-full h-full"
+      fill="none"
+      aria-hidden="true"
+    >
+      <defs>
+        <pattern id={`kitZellige-${uid}`} width="36" height="36" patternUnits="userSpaceOnUse">
+          <path
+            d="M18 2 L22 14 L34 18 L22 22 L18 34 L14 22 L2 18 L14 14 Z"
+            stroke="#F59E0B"
+            strokeOpacity="0.16"
+            strokeWidth="0.9"
+            fill="none"
+          />
+          <circle cx="18" cy="18" r="2" fill="#0F766E" fillOpacity="0.22" />
+        </pattern>
+        <linearGradient id={`kitLeftVignette-${uid}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#1B0E08" stopOpacity="0.96" />
+          <stop offset="36%" stopColor="#24130B" stopOpacity="0.88" />
+          <stop offset="50%" stopColor="#2C160C" stopOpacity="0.34" />
+          <stop offset="66%" stopColor="#2C160C" stopOpacity="0" />
+        </linearGradient>
+        <linearGradient id={`kitClay-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#EA7336" />
+          <stop offset="55%" stopColor="#C2410C" />
+          <stop offset="100%" stopColor="#7C2D12" />
+        </linearGradient>
+        <linearGradient id={`kitFlame-${uid}`} x1="0" y1="1" x2="0" y2="0">
+          <stop offset="0%" stopColor="#DC2626" />
+          <stop offset="52%" stopColor="#F97316" />
+          <stop offset="100%" stopColor="#FEF08A" />
+        </linearGradient>
+        <linearGradient id={`kitSilver-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#F8FAFC" />
+          <stop offset="50%" stopColor="#CBD5E1" />
+          <stop offset="100%" stopColor="#64748B" />
+        </linearGradient>
+        <linearGradient id={`kitGold-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FEF08A" />
+          <stop offset="55%" stopColor="#E5B53B" />
+          <stop offset="100%" stopColor="#B45309" />
+        </linearGradient>
+        <radialGradient id={`kitHearthGlow-${uid}`} cx="50%" cy="55%" r="52%">
+          <stop offset="0%" stopColor="#F59E0B" stopOpacity="0.46" />
+          <stop offset="55%" stopColor="#EA580C" stopOpacity="0.2" />
+          <stop offset="100%" stopColor="#EA580C" stopOpacity="0" />
+        </radialGradient>
+      </defs>
+
+      <g transform={isRtl ? 'translate(360 0) scale(-1 1)' : undefined}>
+        {/* Subtle Warm Moroccan Zellige Star Pattern Backdrop on Right 58% */}
+        <rect x="148" y="0" width="212" height="220" fill={`url(#kitZellige-${uid})`} />
+        <circle cx="242" cy="126" r="96" fill={`url(#kitHearthGlow-${uid})`} />
+
+        {/* Warm Sunlit Riad Kitchen Counter Surface Shelf */}
+        <rect x="142" y="162" width="224" height="58" fill="#3B2012" fillOpacity="0.72" />
+        <line x1="142" y1="162" x2="360" y2="162" stroke="#E5B53B" strokeOpacity="0.45" strokeWidth="1.6" />
+
+        {/* CHEF SILHOUETTE #1 (Back-Left of Right Stage, Dashing Right with Chef Toque & Wooden Spoon) */}
+        <g transform="translate(174 52)" opacity="0.94">
+          {/* Speed dash streaks */}
+          <line x1="-22" y1="22" x2="-6" y2="22" stroke="#FDE68A" strokeOpacity="0.55" strokeWidth="1.8" strokeLinecap="round" />
+          <line x1="-18" y1="30" x2="-4" y2="30" stroke="#FB923C" strokeOpacity="0.5" strokeWidth="1.6" strokeLinecap="round" />
+          {/* Pleated White Chef Toque */}
+          <path
+            d="M11 8 C5 8 3 1 9 -2 C11 -7 21 -7 23 -2 C29 0 27 8 21 8 Z"
+            fill="#FFFDF7"
+            stroke="#F59E0B"
+            strokeWidth="0.9"
+          />
+          <rect x="10.5" y="7.5" width="11" height="4.5" rx="1.2" fill="#FDE68A" />
+          {/* Head & Dashing Silhouette Body */}
+          <circle cx="16.5" cy="18.5" r="7.2" fill="#2A170E" stroke="#FDE68A" strokeWidth="1.1" />
+          <path
+            d="M8 29 C11 25 22 25 26 29 L31 51 L21 53 L18 41 L12 54 L4 51 Z"
+            fill="#1E110A"
+            stroke="#F59E0B"
+            strokeOpacity="0.7"
+            strokeWidth="1.1"
+            strokeLinejoin="round"
+          />
+          {/* Outstretched Arm Holding Wooden Cooking Spoon */}
+          <path d="M23 32 L38 25" stroke="#1E110A" strokeWidth="4.2" strokeLinecap="round" />
+          <line x1="36" y1="26" x2="49" y2="14" stroke="#E5B53B" strokeWidth="2.4" strokeLinecap="round" />
+          <ellipse cx="51.5" cy="11.5" rx="5.2" ry="3.2" transform="rotate(-40 51.5 11.5)" fill="#F59E0B" />
+        </g>
+
+        {/* CHEF SILHOUETTE #2 (Mid-Right, Below Selected Badge Safe Zone, Dashing Left with Red Fez & Plate) */}
+        <g transform="translate(284 74) scale(0.92)" opacity="0.96">
+          {/* Speed dash streaks */}
+          <line x1="36" y1="20" x2="52" y2="20" stroke="#FDE68A" strokeOpacity="0.55" strokeWidth="1.8" strokeLinecap="round" />
+          <line x1="34" y1="28" x2="47" y2="28" stroke="#FB923C" strokeOpacity="0.5" strokeWidth="1.6" strokeLinecap="round" />
+          {/* Traditional Red Moroccan Fez / Tarboush + Tassel */}
+          <path d="M13 11 L15.5 0 L26.5 0 L29 11 Z" fill="#DC2626" stroke="#FCA5A5" strokeWidth="0.9" />
+          <path d="M26 2 Q33 5 31 12" stroke="#18181B" strokeWidth="1.6" strokeLinecap="round" />
+          {/* Head & Dashing Silhouette Body */}
+          <circle cx="21" cy="18.5" r="7.2" fill="#2A170E" stroke="#FDE68A" strokeWidth="1.1" />
+          <path
+            d="M12 29 C16 25 27 25 30 29 L35 51 L26 54 L20 42 L15 53 L6 50 Z"
+            fill="#1E110A"
+            stroke="#0F766E"
+            strokeOpacity="0.85"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+          {/* Outstretched Arm Holding Raised Plate */}
+          <path d="M14 33 L-1 28" stroke="#1E110A" strokeWidth="4.2" strokeLinecap="round" />
+          <ellipse cx="-5" cy="25" rx="13" ry="3.8" fill="#FFFDF7" stroke="#E5B53B" strokeWidth="1.3" />
+          <ellipse cx="-5" cy="23.5" rx="8" ry="2.2" fill="#F59E0B" />
+        </g>
+
+        {/* HERO CENTERPIECE: Traditional Clay Moroccan Tagine with Rising Steam & Playful Flames */}
+        <g transform="translate(232 140)">
+          {/* Playful Flickering Orange-Gold Flames Underneath */}
+          <path
+            d="M-34 24 C-38 11 -26 4 -24 14 C-22 1 -10 -4 -8 12 C-3 -2 9 -2 12 12 C17 3 28 7 26 16 C33 9 40 16 34 25 Z"
+            fill={`url(#kitFlame-${uid})`}
+          />
+          <path
+            d="M-20 24 C-21 15 -12 11 -10 18 C-7 10 4 10 7 18 C11 12 20 14 19 24 Z"
+            fill="#FEF08A"
+            fillOpacity="0.9"
+          />
+
+          {/* Clay Tagine Base Dish */}
+          <path
+            d="M-40 8 Q-36 22 0 22 Q36 22 40 8 Z"
+            fill="#9A3412"
+            stroke="#FDBA74"
+            strokeOpacity="0.55"
+            strokeWidth="1.2"
+          />
+          <ellipse cx="0" cy="8" rx="40" ry="6.5" fill="#7C2D12" stroke="#E5B53B" strokeWidth="1.5" />
+
+          {/* Iconic Gleaming Conical Clay Tagine Lid */}
+          <path
+            d="M-36 7 L-6 -46 C-4 -50 4 -50 6 -46 L36 7 Q0 15 -36 7 Z"
+            fill={`url(#kitClay-${uid})`}
+            stroke="#FDE68A"
+            strokeOpacity="0.6"
+            strokeWidth="1.2"
+          />
+          {/* Decorative Gold Moroccan Band & Specular Gloss on Lid */}
+          <path d="M-21 -18 Q0 -12 21 -18" stroke="#FCE588" strokeWidth="2" strokeLinecap="round" strokeOpacity="0.82" />
+          <path d="M-12 -32 L-24 2" stroke="#FFF7ED" strokeOpacity="0.32" strokeWidth="3.5" strokeLinecap="round" />
+          {/* Top Knob Finial */}
+          <ellipse cx="0" cy="-49" rx="7" ry="4" fill="#9A3412" stroke="#FCE588" strokeWidth="1.2" />
+
+          {/* Stylized Rising Steam Swirls */}
+          <path
+            d="M-11 -58 C-16 -68 -5 -74 -10 -86"
+            stroke="#FFF7ED"
+            strokeOpacity="0.82"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+          <path
+            d="M2 -60 C9 -71 -2 -79 5 -92"
+            stroke="#FEF08A"
+            strokeOpacity="0.85"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+          />
+          <path
+            d="M14 -56 C20 -65 11 -72 17 -82"
+            stroke="#FFF7ED"
+            strokeOpacity="0.68"
+            strokeWidth="2"
+            strokeLinecap="round"
+          />
+        </g>
+
+        {/* GLEAMING SILVER MOROCCAN MINT TEAPOT (BERRAD) — Bottom Right */}
+        <g transform="translate(314 150)">
+          {/* Foot */}
+          <path d="M-10 22 L-13 28 L13 28 L10 22 Z" fill="#64748B" />
+          {/* Iconic Curved Pouring Spout */}
+          <path
+            d="M-14 14 C-26 12 -30 -4 -35 -10 C-30 -9 -24 2 -14 4 Z"
+            fill={`url(#kitSilver-${uid})`}
+            stroke="#FFFFFF"
+            strokeWidth="0.9"
+          />
+          {/* Scrolled Handle */}
+          <path
+            d="M14 2 C25 -1 26 17 13 18"
+            stroke="#CBD5E1"
+            strokeWidth="3.2"
+            strokeLinecap="round"
+          />
+          {/* Bulbous Engraved Silver Body */}
+          <path
+            d="M-15 10 C-17 22 -8 24 0 24 C8 24 17 22 15 10 L11 -4 L-11 -4 Z"
+            fill={`url(#kitSilver-${uid})`}
+            stroke="#F8FAFC"
+            strokeWidth="1.1"
+          />
+          {/* Pointed Conical Dome Lid + Finial */}
+          <path d="M-12 -4 L0 -21 L12 -4 Z" fill="#E2E8F0" stroke="#FFFFFF" strokeWidth="1" />
+          <circle cx="0" cy="-23" r="3" fill="#F8FAFC" />
+          {/* Specular Silver Star Gleam */}
+          <path d="M-4 4 L-2.5 0 L-1 4 L3 5.5 L-1 7 L-2.5 11 L-4 7 L-8 5.5 Z" fill="#FFFFFF" />
+        </g>
+
+        {/* GOLDEN PLATE OF COUSCOUS / MSEMEN — Front-Left of Tagine */}
+        <g transform="translate(176 168)">
+          <ellipse cx="0" cy="11" rx="28" ry="8.5" fill="#0F766E" stroke={`url(#kitGold-${uid})`} strokeWidth="2" />
+          <ellipse cx="0" cy="9.5" rx="21" ry="5.5" fill="#FEF3C7" />
+          {/* Golden Couscous Mound + Terracotta/Emerald Veggie Garnish */}
+          <path d="M-18 9 Q0 -8 18 9 Z" fill={`url(#kitGold-${uid})`} />
+          <circle cx="-5" cy="4" r="2.6" fill="#EA580C" />
+          <circle cx="5" cy="3" r="2.5" fill="#16A34A" />
+          <circle cx="0" cy="-1" r="2.4" fill="#DC2626" />
+        </g>
+
+        {/* Warm Espresso/Charcoal Left Vignette Scrim (42% Left Side) Keeping Badge & Title 100% Crisp */}
+        <rect x="0" y="0" width="360" height="220" fill={`url(#kitLeftVignette-${uid})`} />
+      </g>
+    </svg>
+  );
+}
+
 export function GameBannerCard({
   gameKey,
   title,
@@ -965,6 +1197,7 @@ export function GameBannerCard({
         {gameKey === 'mirage' && <MirageBannerArt uid={uid} isRtl={isRtl} />}
         {gameKey === 'impostor' && <ImpostorBannerArt uid={uid} isRtl={isRtl} />}
         {gameKey === 'onebody' && <OneBodyBannerArt uid={uid} isRtl={isRtl} />}
+        {gameKey === 'kitchen' && <KitchenBannerArt uid={uid} isRtl={isRtl} />}
       </div>
 
       {/* GPU Diagonal Glass Sheen Sweep on Hover */}

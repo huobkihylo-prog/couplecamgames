@@ -66,6 +66,7 @@ export interface RoomMenuViewProps {
   onStartHez2: () => void;
   onStartImpostor: () => void;
   onStartOneBody: (mapChoice?: OneBodyMapChoice) => void;
+  onStartKitchen: () => void;
   oneBodyMapChoice: OneBodyMapChoice;
   onSelectOneBodyMapChoice: (choice: OneBodyMapChoice) => void;
   onToggleMic: () => void;
@@ -117,6 +118,7 @@ export function RoomMenuView(props: RoomMenuViewProps) {
       onStartHez2={props.onStartHez2}
       onStartImpostor={props.onStartImpostor}
       onStartOneBody={props.onStartOneBody}
+      onStartKitchen={props.onStartKitchen}
       oneBodyMapChoice={props.oneBodyMapChoice}
       onSelectOneBodyMapChoice={props.onSelectOneBodyMapChoice}
       onRetryVoiceCall={props.onRetryVoiceCall}
