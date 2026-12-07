@@ -63,6 +63,8 @@ import { InstallAppBanner } from './InstallAppBanner';
 import { AdsterraIframeBanner } from './AdBanner';
 import { CasinoChipSvg, GoldCoinSvg, RewardSmartlinkButton, WalletBadge } from './CasinoBettingUI';
 import { ThrowablePopover } from './ThrowableArtwork';
+import { PreMatchSetupOverlay } from './PreMatchSetupOverlay';
+import type { OneBodyMapChoice } from '../games/onebody/oneBodyMap';
 import { ScoreboardModal } from './ScoreboardModal';
 import { GameBannerCard, type LobbyGameKey } from './GameBannerCard';
 import { ParchisiRulesModal } from './ParchisiRulesModal';
@@ -99,7 +101,9 @@ export interface RoomLobbyProps {
   onStartPool: (options: PoolLaunchOptions) => void;
   onStartHez2: () => void;
   onStartImpostor: () => void;
-  onStartOneBody: () => void;
+  onStartOneBody: (mapChoice?: OneBodyMapChoice) => void;
+  oneBodyMapChoice: OneBodyMapChoice;
+  onSelectOneBodyMapChoice: (choice: OneBodyMapChoice) => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
   onSendRoomReaction: (
@@ -163,6 +167,8 @@ export function RoomLobby({
   onStartHez2,
   onStartImpostor,
   onStartOneBody,
+  oneBodyMapChoice,
+  onSelectOneBodyMapChoice,
   onRetryVoiceCall,
   onRequestLeaveRoom,
   onSendRoomReaction,
@@ -178,6 +184,7 @@ export function RoomLobby({
   const initialGear = useMemo(() => loadGearPrefs(), []);
 
   const [selectedGame, setSelectedGame] = useState<LobbyGameKey>('hez2');
+  const [oneBodyPreMatchOpen, setOneBodyPreMatchOpen] = useState(false);
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
   const [scoreboardStore, setScoreboardStore] = useState<ScoreboardStore>(() => loadScoreboardStore());
 
@@ -313,6 +320,11 @@ export function RoomLobby({
 
   const handleStartSelectedGame = () => {
     if (!canLaunchGame || isStarting) return;
+    if (selectedGame === 'onebody') {
+      soundFx.click();
+      setOneBodyPreMatchOpen(true);
+      return;
+    }
     setIsStarting(true);
     if (startLockTimerRef.current !== null) {
       window.clearTimeout(startLockTimerRef.current);
@@ -339,9 +351,22 @@ export function RoomLobby({
       onStartMirage();
     } else if (selectedGame === 'impostor') {
       onStartImpostor();
-    } else if (selectedGame === 'onebody') {
-      onStartOneBody();
     }
+  };
+
+  const handleConfirmOneBodyLaunch = () => {
+    if (!canLaunchGame || isStarting) return;
+    setOneBodyPreMatchOpen(false);
+    setIsStarting(true);
+    if (startLockTimerRef.current !== null) {
+      window.clearTimeout(startLockTimerRef.current);
+    }
+    startLockTimerRef.current = window.setTimeout(() => {
+      startLockTimerRef.current = null;
+      setIsStarting(false);
+    }, 2400);
+    soundFx.click();
+    onStartOneBody(oneBodyMapChoice);
   };
 
   const gameBanners: readonly {
@@ -1318,6 +1343,15 @@ export function RoomLobby({
           </div>
         </div>
       )}
+      <PreMatchSetupOverlay
+        open={oneBodyPreMatchOpen}
+        mode="onebody"
+        selectedMapChoice={oneBodyMapChoice}
+        onSelectMapChoice={onSelectOneBodyMapChoice}
+        isHostOrAi={isHost || isAIMode}
+        onStartMatch={handleConfirmOneBodyLaunch}
+        onBackToLobby={() => setOneBodyPreMatchOpen(false)}
+      />
     </div>
   );
 }

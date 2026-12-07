@@ -30,6 +30,8 @@ import {
   getLocalizedImpostorCategoryLabel,
   getLocalizedImpostorCharName,
 } from './impostor/ImpostorGame';
+import type { OneBodyMapChoice, OneBodyMapId } from '../games/onebody/oneBodyMap';
+import { OneBodyMapSelector } from '../games/onebody/OneBodyMapSelector';
 
 type PreMatchSetupOverlayProps =
   | {
@@ -65,6 +67,16 @@ type PreMatchSetupOverlayProps =
       onSelectImpostorGameMode: (mode: ImpostorMode) => void;
       impostorCategory: ImpostorCategoryChoice;
       onSelectImpostorCategory: (cat: ImpostorCategoryChoice) => void;
+      isHostOrAi: boolean;
+      onStartMatch: () => void;
+      onBackToLobby?: () => void;
+    }
+  | {
+      open: boolean;
+      mode: 'onebody';
+      selectedMapChoice: OneBodyMapChoice;
+      onSelectMapChoice: (choice: OneBodyMapChoice) => void;
+      activeMapId?: OneBodyMapId;
       isHostOrAi: boolean;
       onStartMatch: () => void;
       onBackToLobby?: () => void;
@@ -126,6 +138,7 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
   const isDice = props.mode === 'dice';
   const isMask = props.mode === 'mask';
   const isImpostor = props.mode === 'impostor';
+  const isOneBody = props.mode === 'onebody';
   const [smugMaskId, setSmugMaskId] = useState<MirageMaskId | null>(null);
   const [laughCharId, setLaughCharId] = useState<ImpostorCharId | null>(null);
   const smugTimerRef = useRef<number | null>(null);
@@ -166,10 +179,12 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
       ? t.chooseYourMask
       : isImpostor
         ? t.impostorPreMatchTitle
-        : t.chooseYourCue;
+        : isOneBody
+          ? t.oneBodyPreMatchTitle
+          : t.chooseYourCue;
 
   const ctaLabel =
-    isDice || isMask || isImpostor
+    isDice || isMask || isImpostor || isOneBody
       ? props.isHostOrAi
         ? t.startMatchBtn
         : t.readyBtn
@@ -215,7 +230,7 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
                   {titleText}
                 </h2>
                 <p className="text-[11px] font-semibold text-[#6B7280] leading-snug">
-                  {t.diceGearSavedHint}
+                  {isOneBody ? t.oneBodyPreMatchSub : t.diceGearSavedHint}
                 </p>
               </div>
             </div>
@@ -471,6 +486,17 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
                   </div>
                 </div>
               </div>
+            ) : props.mode === 'onebody' ? (
+              <div className="py-1">
+                <OneBodyMapSelector
+                  selectedChoice={props.selectedMapChoice}
+                  onSelectChoice={props.onSelectMapChoice}
+                  activeMapId={props.activeMapId}
+                  canSelect={props.isHostOrAi}
+                  variant="riad"
+                  testIdPrefix="prematch-onebody-map"
+                />
+              </div>
             ) : (
               <div className="space-y-2.5">
                 {cueOptions.map((opt) => {
@@ -532,32 +558,34 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
 
             {/* Primary Coral Launch / Ready CTA */}
             <div className="flex items-center gap-2">
-              {props.mode === 'impostor' && props.onBackToLobby && props.isHostOrAi && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    soundFx.click();
-                    props.onBackToLobby?.();
-                  }}
-                  className="px-4 min-h-[48px] rounded-2xl bg-[#FAF7F2] border border-[#E6DAC6] text-[#143D3B] text-xs font-black cursor-pointer"
-                >
-                  {t.lobbyShortLabel}
-                </button>
-              )}
+              {(props.mode === 'impostor' || props.mode === 'onebody') &&
+                props.onBackToLobby &&
+                props.isHostOrAi && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      soundFx.click();
+                      props.onBackToLobby?.();
+                    }}
+                    className="px-4 min-h-[48px] rounded-2xl bg-[#FAF7F2] border border-[#E6DAC6] text-[#143D3B] text-xs font-black cursor-pointer"
+                  >
+                    {t.lobbyShortLabel}
+                  </button>
+                )}
               <button
                 type="button"
                 data-testid={`prematch-confirm-${props.mode}`}
-                disabled={props.mode === 'impostor' && !props.isHostOrAi}
+                disabled={(props.mode === 'impostor' || props.mode === 'onebody') && !props.isHostOrAi}
                 onClick={() => {
                   soundFx.click();
-                  if (props.mode === 'impostor') {
+                  if (props.mode === 'impostor' || props.mode === 'onebody') {
                     props.onStartMatch();
                   } else {
                     props.onConfirm();
                   }
                 }}
                 className={`btn-shine tactile-btn-coral flex-1 min-h-[48px] rounded-2xl text-sm sm:text-base font-black tracking-tight flex items-center justify-center gap-2 ${
-                  props.mode === 'impostor' && !props.isHostOrAi
+                  (props.mode === 'impostor' || props.mode === 'onebody') && !props.isHostOrAi
                     ? 'opacity-65 cursor-not-allowed'
                     : 'cursor-pointer'
                 }`}

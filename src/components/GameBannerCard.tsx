@@ -576,7 +576,6 @@ function ImpostorBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
 }
 
 function OneBodyBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
-  const rtlShift = isRtl ? 'translate(-156 0)' : undefined;
   return (
     <svg
       viewBox="0 0 360 220"
@@ -586,76 +585,333 @@ function OneBodyBannerArt({ uid, isRtl }: { uid: string; isRtl?: boolean }) {
       aria-hidden="true"
     >
       <defs>
-        <linearGradient id={`obDiamond-${uid}`} x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stopColor="#E0F2FE" />
-          <stop offset="45%" stopColor="#38BDF8" />
-          <stop offset="100%" stopColor="#818CF8" />
+        <linearGradient id={`obLeftVignette-${uid}`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stopColor="#030712" stopOpacity="0.94" />
+          <stop offset="34%" stopColor="#040A18" stopOpacity="0.82" />
+          <stop offset="50%" stopColor="#061024" stopOpacity="0.28" />
+          <stop offset="66%" stopColor="#061024" stopOpacity="0" />
         </linearGradient>
-        <linearGradient id={`obDiamondDark-${uid}`} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor="#0EA5E9" />
-          <stop offset="100%" stopColor="#312E81" />
+        <linearGradient id={`obDiamond-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#F0F9FF" />
+          <stop offset="40%" stopColor="#38BDF8" />
+          <stop offset="80%" stopColor="#0284C7" />
+          <stop offset="100%" stopColor="#6366F1" />
+        </linearGradient>
+        <linearGradient id={`obDiamondShade-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#0EA5E9" stopOpacity="0.45" />
+          <stop offset="100%" stopColor="#1E1B4B" stopOpacity="0.82" />
         </linearGradient>
         <linearGradient id={`obGold-${uid}`} x1="0" y1="0" x2="1" y2="1">
           <stop offset="0%" stopColor="#FEF08A" />
-          <stop offset="50%" stopColor="#E5B53B" />
+          <stop offset="50%" stopColor="#F59E0B" />
           <stop offset="100%" stopColor="#B45309" />
         </linearGradient>
-        <radialGradient id={`obGlow-${uid}`} cx="50%" cy="50%" r="50%">
-          <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.52" />
-          <stop offset="55%" stopColor="#E879F9" stopOpacity="0.18" />
+        <linearGradient id={`obHandRing-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#FBBF24" />
+          <stop offset="100%" stopColor="#EC4899" />
+        </linearGradient>
+        <linearGradient id={`obSpySuit-${uid}`} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor="#1E293B" />
+          <stop offset="55%" stopColor="#0F172A" />
+          <stop offset="100%" stopColor="#060B17" />
+        </linearGradient>
+        <linearGradient id={`obVitrineBeam-${uid}`} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stopColor="#38BDF8" stopOpacity="0.03" />
+          <stop offset="50%" stopColor="#22D3EE" stopOpacity="0.16" />
+          <stop offset="100%" stopColor="#38BDF8" stopOpacity="0.34" />
+        </linearGradient>
+        <radialGradient id={`obDiamondAura-${uid}`} cx="50%" cy="50%" r="50%">
+          <stop offset="0%" stopColor="#67E8F9" stopOpacity="0.62" />
+          <stop offset="45%" stopColor="#22D3EE" stopOpacity="0.24" />
           <stop offset="100%" stopColor="#22D3EE" stopOpacity="0" />
         </radialGradient>
+        <radialGradient id={`obSpyRim-${uid}`} cx="50%" cy="45%" r="55%">
+          <stop offset="0%" stopColor="#22D3EE" stopOpacity="0.28" />
+          <stop offset="100%" stopColor="#22D3EE" stopOpacity="0" />
+        </radialGradient>
+        <filter id={`obLaserGlow-${uid}`} x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="2.6" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
+        <filter id={`obNeonSoft-${uid}`} x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="1.8" result="blur" />
+          <feMerge>
+            <feMergeNode in="blur" />
+            <feMergeNode in="SourceGraphic" />
+          </feMerge>
+        </filter>
       </defs>
 
-      {/* Architectural Neon Museum Perspective Floor Grid */}
-      <g stroke="#22D3EE" strokeOpacity="0.15" strokeWidth="1">
-        <line x1="0" y1="145" x2="360" y2="145" />
-        <line x1="0" y1="172" x2="360" y2="172" />
-        <line x1="0" y1="202" x2="360" y2="202" />
-        <line x1="60" y1="120" x2="10" y2="220" />
-        <line x1="130" y1="120" x2="110" y2="220" />
-        <line x1="210" y1="120" x2="220" y2="220" />
-        <line x1="290" y1="120" x2="335" y2="220" />
-      </g>
-
-      {/* Diagonal Magenta & Cyan Heist Laser Beams */}
-      <line x1="138" y1="12" x2="355" y2="132" stroke="#F43F5E" strokeOpacity="0.55" strokeWidth="1.6" />
-      <line x1="158" y1="196" x2="352" y2="48" stroke="#E879F9" strokeOpacity="0.5" strokeWidth="1.5" />
-      <line x1="115" y1="74" x2="356" y2="174" stroke="#22D3EE" strokeOpacity="0.38" strokeWidth="1.2" strokeDasharray="6 5" />
-
-      <g transform={rtlShift}>
-        {/* Vault Radial Holographic Halo */}
-        <circle cx="268" cy="98" r="78" fill={`url(#obGlow-${uid})`} />
-        <circle cx="268" cy="98" r="64" stroke="#22D3EE" strokeOpacity="0.32" strokeWidth="1.3" strokeDasharray="5 5" />
-        <circle cx="268" cy="98" r="48" stroke={`url(#obGold-${uid})`} strokeOpacity="0.45" strokeWidth="1.2" />
-
-        {/* Octagonal Pedestal Base under Glass Case */}
-        <polygon points="228,154 246,144 290,144 308,154 292,166 244,166" fill="#0B1528" stroke={`url(#obGold-${uid})`} strokeWidth="1.6" />
-        <line x1="238" y1="154" x2="298" y2="154" stroke="#22D3EE" strokeWidth="2.2" strokeLinecap="round" />
-
-        {/* Faceted Glass Vitrine Frame */}
-        <path d="M234 148 L234 52 L268 38 L302 52 L302 148" stroke="#7DD3FC" strokeOpacity="0.4" strokeWidth="1.4" fill="#38BDF8" fillOpacity="0.06" />
-
-        {/* Hero Multifaceted Floating Cyan Diamond */}
-        <g transform="translate(268 92)">
-          <polygon points="0,-42 32,-6 0,42 -32,-6" fill={`url(#obDiamond-${uid})`} stroke="#E0F2FE" strokeWidth="1.8" />
-          <polygon points="0,-42 14,-6 0,42 -14,-6" fill="#E0F2FE" fillOpacity="0.32" />
-          <polygon points="-32,-6 0,-12 32,-6 0,42" fill={`url(#obDiamondDark-${uid})`} fillOpacity="0.52" />
-          <line x1="-32" y1="-6" x2="32" y2="-6" stroke="#E0F2FE" strokeOpacity="0.7" strokeWidth="1.2" />
-          <line x1="0" y1="-42" x2="0" y2="42" stroke="#FFFFFF" strokeOpacity="0.55" strokeWidth="1.1" />
+      {/* Entire scene mirrors horizontally in RTL so obsidian vignette protects the Arabic title on the right */}
+      <g transform={isRtl ? 'translate(360 0) scale(-1 1)' : undefined}>
+        {/* Architectural Museum Perspective Floor Grid */}
+        <g stroke="#22D3EE" strokeOpacity="0.16" strokeWidth="0.95">
+          <line x1="108" y1="146" x2="360" y2="146" />
+          <line x1="90" y1="170" x2="360" y2="170" />
+          <line x1="72" y1="198" x2="360" y2="198" />
+          <line x1="162" y1="130" x2="116" y2="220" />
+          <line x1="218" y1="130" x2="204" y2="220" />
+          <line x1="274" y1="130" x2="288" y2="220" />
+          <line x1="322" y1="130" x2="352" y2="220" />
         </g>
 
-        {/* Agent Tri-Lens NVG Silhouette Accent */}
-        <g transform="translate(206 118)">
-          <circle cx="0" cy="0" r="18" fill="#081224" stroke="#22D3EE" strokeWidth="1.8" />
-          <circle cx="-5.5" cy="1" r="3.4" fill="#22D3EE" />
-          <circle cx="5.5" cy="1" r="3.4" fill="#22D3EE" />
-          <circle cx="0" cy="-5.5" r="3.2" fill="#67E8F9" />
+        {/* Ambient Cyan Glow Behind Agent & Diamond */}
+        <ellipse cx="212" cy="120" rx="58" ry="46" fill={`url(#obSpyRim-${uid})`} />
+        <circle cx="305" cy="108" r="56" fill={`url(#obDiamondAura-${uid})`} />
+
+        {/* 3 Diagonal Crimson-Red Security Laser Beams */}
+        <g filter={`url(#obLaserGlow-${uid})`}>
+          <line x1="122" y1="22" x2="358" y2="110" stroke="#FF2A5F" strokeOpacity="0.88" strokeWidth="2.7" />
+          <line x1="122" y1="22" x2="358" y2="110" stroke="#FFE4EC" strokeOpacity="0.92" strokeWidth="0.85" />
+
+          <line x1="140" y1="192" x2="356" y2="48" stroke="#FF2A5F" strokeOpacity="0.82" strokeWidth="2.3" />
+          <line x1="140" y1="192" x2="356" y2="48" stroke="#FFE4EC" strokeOpacity="0.86" strokeWidth="0.8" />
+
+          <line x1="128" y1="118" x2="356" y2="184" stroke="#FF2A5F" strokeOpacity="0.72" strokeWidth="2" />
+          <line x1="128" y1="118" x2="356" y2="184" stroke="#FFE4EC" strokeOpacity="0.78" strokeWidth="0.75" />
+        </g>
+        {/* Wall Laser Emitter Nodes */}
+        <circle cx="352" cy="108" r="2.4" fill="#FF2A5F" />
+        <circle cx="352" cy="51" r="2.2" fill="#FF2A5F" />
+        <circle cx="352" cy="182" r="2.1" fill="#FF2A5F" />
+
+        {/* Far-Right Radiant Diamond on Obsidian-Gold Pedestal inside Open Glass Display Beam */}
+        <g>
+          {/* Open / Broken Glass Vitrine Holographic Light Column */}
+          <polygon points="278,150 282,56 328,56 332,150" fill={`url(#obVitrineBeam-${uid})`} />
+          <path
+            d="M280 148 L280 82 L291 72 M330 148 L330 68 L317 60"
+            stroke="#7DD3FC"
+            strokeOpacity="0.55"
+            strokeWidth="1.3"
+            strokeLinecap="round"
+          />
+          {/* Floating Glass Shards showing open display */}
+          <polygon points="278,74 285,69 283,78" fill="#BAE6FD" fillOpacity="0.68" />
+          <polygon points="324,63 332,59 329,69" fill="#BAE6FD" fillOpacity="0.58" />
+
+          {/* Obsidian-Gold Octagonal Pedestal */}
+          <polygon
+            points="276,154 289,145 321,145 334,154 321,165 289,165"
+            fill="#0A1324"
+            stroke={`url(#obGold-${uid})`}
+            strokeWidth="1.6"
+          />
+          <polygon
+            points="283,165 327,165 323,181 287,181"
+            fill="#070D1B"
+            stroke="#E5B53B"
+            strokeOpacity="0.55"
+            strokeWidth="1.1"
+          />
+          <line x1="285" y1="154" x2="325" y2="154" stroke="#22D3EE" strokeWidth="2.2" strokeLinecap="round" />
+
+          {/* Sparkling Multifaceted Cyan-White Diamond */}
+          <g transform="translate(305 108)">
+            <polygon
+              points="0,-27 20,-4 0,27 -20,-4"
+              fill={`url(#obDiamond-${uid})`}
+              stroke="#E0F2FE"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <polygon points="0,-27 9,-4 0,27 -9,-4" fill="#FFFFFF" fillOpacity="0.34" />
+            <polygon points="-20,-4 0,-10 20,-4 0,27" fill={`url(#obDiamondShade-${uid})`} />
+            <line x1="-20" y1="-4" x2="20" y2="-4" stroke="#E0F2FE" strokeOpacity="0.88" strokeWidth="1.1" />
+            <line x1="0" y1="-27" x2="0" y2="27" stroke="#FFFFFF" strokeOpacity="0.7" strokeWidth="1" />
+          </g>
+
+          {/* Diamond Specular Star Sparkles */}
+          <path d="M286 84 L288 78 L290 84 L296 86 L290 88 L288 94 L286 88 L280 86 Z" fill="#FFFFFF" />
+          <path d="M326 88 L327.6 83.5 L329.2 88 L333.8 89.6 L329.2 91.2 L327.6 95.8 L326 91.2 L321.4 89.6 Z" fill="#FDE047" />
+          <path d="M320 132 L321.4 128.5 L322.8 132 L326.3 133.4 L322.8 134.8 L321.4 138.3 L320 134.8 L316.5 133.4 Z" fill="#67E8F9" />
         </g>
 
-        {/* Crisp Golden-Cyan Sparkles */}
-        <path d="M222 44 L224.5 37 L227 44 L234 46.5 L227 49 L224.5 56 L222 49 L215 46.5 Z" fill="#FDE047" />
-        <path d="M320 56 L322 51 L324 56 L329 58 L324 60 L322 65 L320 60 L315 58 Z" fill="#22D3EE" />
+        {/* Dynamic Low-Poly Crouching Stealth Spy Silhouette Reaching Toward Diamond */}
+        <g>
+          {/* Ground Contact Shadow */}
+          <ellipse cx="204" cy="153" rx="33" ry="6.5" fill="#020617" fillOpacity="0.78" />
+
+          {/* Back Leg (Pushing Off) */}
+          <path
+            d="M190 120 L172 132 L163 148 L174 150 L183 136 L200 127 Z"
+            fill="#0A1120"
+            stroke="#38BDF8"
+            strokeOpacity="0.68"
+            strokeWidth="1.2"
+            strokeLinejoin="round"
+          />
+
+          {/* Trailing Balancing Arm */}
+          <path
+            d="M192 98 L174 108 L168 121 L176 123 L183 113 L197 106 Z"
+            fill="#0D1629"
+            stroke="#38BDF8"
+            strokeOpacity="0.58"
+            strokeWidth="1.15"
+            strokeLinejoin="round"
+          />
+
+          {/* Front Bent Crouching Leg & Sneaker */}
+          <path
+            d="M202 116 L224 124 L221 148 L236 150 L237 144 L229 143 L234 119 L210 109 Z"
+            fill={`url(#obSpySuit-${uid})`}
+            stroke="#38BDF8"
+            strokeOpacity="0.86"
+            strokeWidth="1.35"
+            strokeLinejoin="round"
+          />
+          {/* Bright Emerald Accents on Sneaking Boots */}
+          <line x1="222" y1="148" x2="236" y2="149" stroke="#34D399" strokeWidth="2.2" strokeLinecap="round" />
+          <line x1="163" y1="148" x2="174" y2="150" stroke="#34D399" strokeWidth="2" strokeLinecap="round" />
+
+          {/* Low-Poly Leaning Tactical Torso & Utility Belt */}
+          <polygon
+            points="186,100 212,90 222,106 206,123 184,117"
+            fill={`url(#obSpySuit-${uid})`}
+            stroke="#38BDF8"
+            strokeOpacity="0.9"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          {/* Low-Poly Chest Facet & Utility Belt */}
+          <polygon points="200,94 212,90 218,103 205,106" fill="#1E293B" fillOpacity="0.75" />
+          <line x1="189" y1="114" x2="211" y2="119" stroke="#F59E0B" strokeOpacity="0.9" strokeWidth="1.7" strokeLinecap="round" />
+
+          {/* Bold Forward-Reaching Arm & Tactical Glove */}
+          <path
+            d="M210 92 L238 89 L260 97 L259 104 L236 98 L212 101 Z"
+            fill={`url(#obSpySuit-${uid})`}
+            stroke="#38BDF8"
+            strokeOpacity="0.95"
+            strokeWidth="1.35"
+            strokeLinejoin="round"
+          />
+          {/* Reaching Glove & Fingertips */}
+          <path
+            d="M258 96 L269 95 L272 99 L268 103 L258 104 Z"
+            fill="#172554"
+            stroke="#FBBF24"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          {/* Electric Spark Between Reaching Fingertips and Diamond */}
+          <line x1="273" y1="100" x2="283" y2="103" stroke="#FDE047" strokeOpacity="0.9" strokeWidth="1.3" strokeDasharray="2 2.5" />
+
+          {/* Spy Head & Sleek Hood Silhouette */}
+          <polygon
+            points="202,71 216,69 223,80 217,91 202,90 197,80"
+            fill="#0B1324"
+            stroke="#38BDF8"
+            strokeOpacity="0.95"
+            strokeWidth="1.4"
+            strokeLinejoin="round"
+          />
+          {/* Glowing Cyan Stealth Visor Goggles */}
+          <g filter={`url(#obNeonSoft-${uid})`}>
+            <polygon points="210,76 223,77 222,83 209,82" fill="#22D3EE" />
+            <line x1="212" y1="78.5" x2="221" y2="79.2" stroke="#F0F9FF" strokeWidth="1.35" strokeLinecap="round" />
+          </g>
+        </g>
+
+        {/* 3 ICONIC CONNECTED ROLE BADGES + LUMINOUS DOTTED NEURAL TETHERS */}
+
+        {/* 1) TOP-CENTER -> AGENT'S HEAD/EYES: Cyan Surveillance Eye Badge (clear of wide AR 2-3 players badge) */}
+        <g>
+          <path
+            d="M201 68 C206 72, 210 75, 214 78"
+            stroke="#22D3EE"
+            strokeWidth="1.55"
+            strokeDasharray="3 3"
+            strokeLinecap="round"
+          />
+          <circle cx="214" cy="78" r="2.4" fill="#67E8F9" />
+          <g transform="translate(194 56)">
+            {/* Outer Badge Disc */}
+            <circle cx="0" cy="0" r="14.8" fill="#050D1E" fillOpacity="0.95" stroke="#22D3EE" strokeWidth="1.8" />
+            {/* CCTV Corner Bracket Ticks */}
+            <path
+              d="M-9.2 -5.8 L-9.2 -9.2 L-5.8 -9.2 M5.8 -9.2 L9.2 -9.2 L9.2 -5.8 M-9.2 5.8 L-9.2 9.2 L-5.8 9.2 M5.8 9.2 L9.2 9.2 L9.2 5.8"
+              stroke="#67E8F9"
+              strokeOpacity="0.82"
+              strokeWidth="1.15"
+              strokeLinecap="round"
+            />
+            {/* Crisp Surveillance Eye Icon */}
+            <path
+              d="M-8 0 C-5 -5, 5 -5, 8 0 C5 5, -5 5, -8 0 Z"
+              fill="#082F49"
+              stroke="#67E8F9"
+              strokeWidth="1.45"
+              strokeLinejoin="round"
+            />
+            <circle cx="0" cy="0" r="3.1" fill="#22D3EE" />
+            <circle cx="1" cy="-1" r="1.1" fill="#FFFFFF" />
+          </g>
+        </g>
+
+        {/* 2) MID-RIGHT -> AGENT'S REACHING HAND: Gold/Magenta Hand + Mini Lock/Spark Badge */}
+        <g>
+          <path
+            d="M259 85 C262 89, 264 92, 266 96"
+            stroke="#F59E0B"
+            strokeWidth="1.55"
+            strokeDasharray="3 3"
+            strokeLinecap="round"
+          />
+          <circle cx="266" cy="96" r="2.4" fill="#FDE047" />
+          <g transform="translate(256 71)">
+            <circle cx="0" cy="0" r="14.8" fill="#140A1E" fillOpacity="0.95" stroke={`url(#obHandRing-${uid})`} strokeWidth="1.85" />
+            {/* Stylized Tactile Hand Silhouette */}
+            <path
+              d="M-5.4 1.6 L-5.4 -3.8 C-5.4 -4.9 -4.0 -4.9 -4.0 -3.8 L-4.0 -0.8 M-4.0 -0.8 L-4.0 -6.0 C-4.0 -7.2 -2.3 -7.2 -2.3 -6.0 L-2.3 -1.0 M-2.3 -1.0 L-2.3 -6.7 C-2.3 -7.8 -0.6 -7.8 -0.6 -6.7 L-0.6 -0.8 M-0.6 -0.8 L-0.6 -4.9 C-0.6 -6.0 0.9 -6.0 0.9 -4.9 L0.9 2.3 C0.9 5.2 -1.0 6.9 -3.5 6.9 C-6.0 6.9 -7.9 4.9 -7.9 2.3 L-7.9 0.4 C-7.9 -0.5 -6.5 -0.5 -6.5 0.4 L-6.5 1.6 Z"
+              fill="#FBBF24"
+              stroke="#FEF08A"
+              strokeWidth="0.68"
+              strokeLinejoin="round"
+            />
+            {/* Mini Cyber Lock & Pink Spark Beside Hand */}
+            <rect x="2.7" y="0.8" width="6.2" height="5.2" rx="1.2" fill="#EC4899" stroke="#FDE68A" strokeWidth="0.9" />
+            <path d="M4.0 0.8 V-1.0 C4.0 -2.4 7.6 -2.4 7.6 -1.0 V0.8" stroke="#FDE68A" strokeWidth="1.1" strokeLinecap="round" />
+            <path d="M5.8 -6.8 L6.4 -4.8 L8.4 -4.2 L6.4 -3.6 L5.8 -1.6 L5.2 -3.6 L3.2 -4.2 L5.2 -4.8 Z" fill="#FDE047" />
+          </g>
+        </g>
+
+        {/* 3) BOTTOM-RIGHT OF SPY -> AGENT'S FEET/LEGS: High-Luminance Emerald Running/Footsteps Badge (100% clear of LTR/RTL titles) */}
+        <g>
+          <path
+            d="M242 157 C239 154, 236 151, 233 149"
+            stroke="#34D399"
+            strokeWidth="1.65"
+            strokeDasharray="3 3"
+            strokeLinecap="round"
+          />
+          <circle cx="233" cy="149" r="2.5" fill="#6EE7B7" />
+          <g transform="translate(251 168)">
+            <circle cx="0" cy="0" r="14.8" fill="#052E24" fillOpacity="0.96" stroke="#34D399" strokeWidth="1.95" />
+            {/* Crisp Speed Motion Lines */}
+            <line x1="-9.5" y1="-2.9" x2="-5.2" y2="-2.9" stroke="#A7F3D0" strokeWidth="1.4" strokeLinecap="round" />
+            <line x1="-10.2" y1="0.9" x2="-6.3" y2="0.9" stroke="#6EE7B7" strokeWidth="1.4" strokeLinecap="round" />
+            <line x1="-8.8" y1="4.5" x2="-5.4" y2="4.5" stroke="#34D399" strokeWidth="1.3" strokeLinecap="round" />
+            {/* Crisp Stealth Running Sneaker / Footstep Pair */}
+            <path
+              d="M-2.7 -1.8 L1.2 -5.0 L3.8 -1.5 L8.5 -0.4 C9.4 -0.1 9.7 1.1 8.8 1.6 L-2.2 1.6 C-3.3 1.6 -3.7 -1.0 -2.7 -1.8 Z"
+              fill="#6EE7B7"
+              stroke="#ECFDF5"
+              strokeWidth="0.9"
+              strokeLinejoin="round"
+            />
+            <path d="M-3.8 3.8 L4.2 3.8 L5.5 5.9 L-3.8 5.9 Z" fill="#34D399" />
+            {/* Forward Chevron Step Cue */}
+            <path d="M4.8 -5.3 L7.6 -3.8 L4.8 -2.3" stroke="#ECFDF5" strokeWidth="1.35" strokeLinecap="round" strokeLinejoin="round" />
+          </g>
+        </g>
+
+        {/* Deep Midnight-Obsidian Left Vignette Scrim (0% -> 46% width) Keeping Title & Pill Crisp */}
+        <rect x="0" y="0" width="360" height="220" fill={`url(#obLeftVignette-${uid})`} />
       </g>
     </svg>
   );

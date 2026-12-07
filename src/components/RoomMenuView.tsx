@@ -16,6 +16,7 @@ import type {
 import type { MonopolyTokenId } from '../game/monopolyTypes';
 import type { PoolLaunchOptions } from '../game/poolTypes';
 import type { StakeTier } from '../game/coinsEngine';
+import type { OneBodyMapChoice } from '../games/onebody/oneBodyMap';
 import { RoomLobby } from './RoomLobby';
 
 export interface RoomMenuViewProps {
@@ -64,7 +65,9 @@ export interface RoomMenuViewProps {
   onStartPool: (options: PoolLaunchOptions) => void;
   onStartHez2: () => void;
   onStartImpostor: () => void;
-  onStartOneBody: () => void;
+  onStartOneBody: (mapChoice?: OneBodyMapChoice) => void;
+  oneBodyMapChoice: OneBodyMapChoice;
+  onSelectOneBodyMapChoice: (choice: OneBodyMapChoice) => void;
   onToggleMic: () => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
@@ -114,6 +117,8 @@ export function RoomMenuView(props: RoomMenuViewProps) {
       onStartHez2={props.onStartHez2}
       onStartImpostor={props.onStartImpostor}
       onStartOneBody={props.onStartOneBody}
+      oneBodyMapChoice={props.oneBodyMapChoice}
+      onSelectOneBodyMapChoice={props.onSelectOneBodyMapChoice}
       onRetryVoiceCall={props.onRetryVoiceCall}
       onRequestLeaveRoom={props.onRequestLeaveRoom}
       onSendRoomReaction={props.onSendRoomReaction}

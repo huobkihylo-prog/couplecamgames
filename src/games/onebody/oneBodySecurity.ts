@@ -3,6 +3,7 @@ import { MUSEUM_WALLS, type WallAABB } from './oneBodyMap';
 import {
   type EvaluatedLaser,
   type GuardAIState,
+  type GuardDef,
   type GuardRuntimeState,
   type LaserDef,
   MUSEUM_GUARDS,
@@ -690,43 +691,49 @@ function getConeColorForState(state: GuardAIState): THREE.Color {
  * Attach `securityGroup` inside `museumGroup` so hiding `museumGroup` in blind "Les Jambes"
  * automatically hides every single security element with zero leaks.
  */
-export function buildMuseumSecuritySystem(enableShadows: boolean): OneBodySecurityController {
+export function buildMuseumSecuritySystem(
+  enableShadows: boolean,
+  laserDefs: readonly LaserDef[] = MUSEUM_LASERS,
+  guardDefs: readonly GuardDef[] = MUSEUM_GUARDS,
+  emitterStyle: 'cyber' | 'brass' = 'cyber'
+): OneBodySecurityController {
   const securityGroup = new THREE.Group();
   securityGroup.name = 'OneBodySecurityGroup';
 
-  // Shared brushed-metal materials for laser mounts
+  // Shared materials for laser mounts (dark brushed steel for cyber maps; hammered antique brass sconces for Royal Riad)
+  const isBrass = emitterStyle === 'brass';
   const housingMat = new THREE.MeshStandardMaterial({
-    color: 0x182235,
-    metalness: 0.82,
-    roughness: 0.3,
+    color: isBrass ? 0x6e471b : 0x182235,
+    metalness: isBrass ? 0.8 : 0.82,
+    roughness: isBrass ? 0.32 : 0.3,
   });
   const shroudMat = new THREE.MeshStandardMaterial({
-    color: 0x2b3954,
-    metalness: 0.88,
-    roughness: 0.22,
+    color: isBrass ? 0xc89b3c : 0x2b3954,
+    metalness: isBrass ? 0.86 : 0.88,
+    roughness: isBrass ? 0.24 : 0.22,
   });
   const railMat = new THREE.MeshStandardMaterial({
-    color: 0x111827,
-    metalness: 0.78,
-    roughness: 0.36,
+    color: isBrass ? 0x5a351e : 0x111827,
+    metalness: isBrass ? 0.45 : 0.78,
+    roughness: isBrass ? 0.48 : 0.36,
   });
 
-  // 1. Build all 5 strategic lasers
-  const laserVisuals: LaserVisual[] = MUSEUM_LASERS.map((def) => {
+  // 1. Build all active map lasers
+  const laserVisuals: LaserVisual[] = laserDefs.map((def) => {
     const vis = buildLaserVisual(def, housingMat, shroudMat, railMat);
     securityGroup.add(vis.group);
     return vis;
   });
 
   // Pre-allocate evaluated laser slots (zero per-frame array/object allocation)
-  const evaluatedLasers: EvaluatedLaser[] = MUSEUM_LASERS.map((def) =>
+  const evaluatedLasers: EvaluatedLaser[] = laserDefs.map((def) =>
     evaluateLaserState(def, 0, false)
   );
 
-  // 2. Build 2 patrolling 3D security guards + shared overhead status textures
+  // 2. Build patrolling 3D security guards + shared overhead status textures
   const questionTex = createOverheadStatusTexture('?');
   const alertTex = createOverheadStatusTexture('!');
-  const guards = createInitialGuardStates(MUSEUM_GUARDS);
+  const guards = createInitialGuardStates(guardDefs);
   const guardVisuals: GuardVisual[] = guards.map((g) => {
     const vis = buildGuardVisual(g, enableShadows, questionTex, alertTex);
     securityGroup.add(vis.root);
@@ -798,9 +805,9 @@ export function buildMuseumSecuritySystem(enableShadows: boolean): OneBodySecuri
       canDetectAgent: boolean,
       walls: readonly WallAABB[] = MUSEUM_WALLS
     ): SecurityStepResult {
-      // A. Update & animate all 5 lasers
-      for (let i = 0; i < MUSEUM_LASERS.length; i++) {
-        const def = MUSEUM_LASERS[i];
+      // A. Update & animate all active map lasers
+      for (let i = 0; i < laserDefs.length; i++) {
+        const def = laserDefs[i];
         const vis = laserVisuals[i];
         const next = evaluateLaserState(def, elapsed, controller.lasersDisabled);
         evaluatedLasers[i] = next;

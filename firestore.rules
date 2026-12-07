@@ -217,19 +217,20 @@ service cloud.firestore {
         next.turnVersion >= prev.turnVersion;
     }
 
-    // Compact, expression-budgeted 22-24 key La Galère / Agent 404 authoritative heist state validation
+    // Compact, expression-budgeted 22-25 key La Galère / Agent 404 authoritative heist state validation
     function isValidOneBodyState(ob) {
       return ob == null || (
         ob is map &&
-        ob.size() >= 22 && ob.size() <= 24 &&
+        ob.size() >= 22 && ob.size() <= 25 &&
         ob.keys().hasOnly([
-          'matchId', 'mode', 'startedAt', 'timePenaltySec', 'swapIndex',
+          'matchId', 'mapId', 'mode', 'startedAt', 'timePenaltySec', 'swapIndex',
           'roleOrder', 'roleAssignments', 'secretCode', 'wireOrder', 'tumblerTargets',
           'lasersDisabled', 'keypadSolved', 'vaultLockSolved', 'vaultDoorOpen',
           'hasDiamond', 'extracted', 'cutterProgress', 'alertsCount',
           'matchPhase', 'finalTimeLeftSec', 'finalGrade', 'lastCough', 'lastAlert', 'updatedAt'
         ]) &&
         ob.matchId is string && ob.matchId.size() >= 1 && ob.matchId.size() <= 80 &&
+        (!('mapId' in ob) || ob.mapId in ['museum', 'bank', 'lab', 'penthouse']) &&
         ob.mode in ['solo', 'duo', 'trio'] &&
         ob.startedAt is int && ob.startedAt > 0 &&
         ob.timePenaltySec is number && ob.timePenaltySec >= 0 && ob.timePenaltySec <= 600 &&

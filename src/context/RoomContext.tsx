@@ -54,6 +54,15 @@ import {
   getOneBodySeatKey,
   type OneBodyMultiplayerState,
 } from '../games/onebody/oneBodySync';
+import {
+  isValidOneBodyMapId,
+  type OneBodyMapChoice,
+  type OneBodyMapId,
+} from '../games/onebody/oneBodyMap';
+import {
+  getCompletedOneBodyMaps,
+  resolveUnlockedOneBodyMapId,
+} from '../games/onebody/oneBodyProgression';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
   clearPersistedRoomSession,
@@ -159,6 +168,7 @@ export interface RoomContextValue {
   roomHez2State: Hez2State | null;
   roomImpostorState: ImpostorState | null;
   roomOneBodyState: OneBodyMultiplayerState | null;
+  soloOneBodyMapId: OneBodyMapId;
   parcheesiWins: number;
   monopolyWins: number;
   mirageWins: number;
@@ -239,7 +249,10 @@ export interface RoomContextValue {
   startPool: (options?: Partial<PoolLaunchOptions>) => Promise<void>;
   startHez2: (soloBotsOverride?: AiOpponentCount, stakeOverride?: StakeTier) => Promise<void>;
   startImpostor: () => Promise<void>;
-  startOneBody: () => Promise<void>;
+  startOneBody: (
+    mapChoice?: OneBodyMapChoice,
+    options?: { bypassLockForTest?: boolean },
+  ) => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
   setGameMode: (mode: ParchisiMode) => void;
@@ -262,7 +275,7 @@ export interface RoomContextValue {
     scores?: Record<string, number>,
   ) => Promise<ImpostorState | null>;
   patchOneBodyState: (fields: Record<string, unknown>, matchEnded?: boolean) => Promise<void>;
-  rematchOneBody: () => Promise<void>;
+  rematchOneBody: (mapChoice?: OneBodyMapChoice) => Promise<void>;
   reportSoloOneBodyOutcome: (params: {
     matchId: string;
     outcome: 'victory' | 'defeat';
@@ -413,6 +426,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [roomHez2State, setRoomHez2State] = useState<Hez2State | null>(null);
   const [roomImpostorState, setRoomImpostorState] = useState<ImpostorState | null>(null);
   const [roomOneBodyState, setRoomOneBodyState] = useState<OneBodyMultiplayerState | null>(null);
+  const [soloOneBodyMapId, setSoloOneBodyMapId] = useState<OneBodyMapId>('museum');
+  const roomOneBodyStateRef = useRef<OneBodyMultiplayerState | null>(roomOneBodyState);
+  roomOneBodyStateRef.current = roomOneBodyState;
+  const soloOneBodyMapIdRef = useRef<OneBodyMapId>(soloOneBodyMapId);
+  soloOneBodyMapIdRef.current = soloOneBodyMapId;
   const [parcheesiWins, setParcheesiWins] = useState<number>(0);
   const [monopolyWins, setMonopolyWins] = useState<number>(0);
   const [mirageWins, setMirageWins] = useState<number>(0);
@@ -1736,48 +1754,64 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   /**
    * Host-only (or Solo) launch of La Galère / Agent 404 (Step 5 real-time Duo & Trio multiplayer sync).
    */
-  const startOneBody = useCallback(async (): Promise<void> => {
-    const isSolo = connectionModeRef.current === 'solo';
-    if (isSolo) {
-      const soloMatchId = `onebody-solo-${Date.now()}`;
-      const initialStake = buildInitialStakeForMatch('onebody', soloMatchId, [getOneBodySeatKey(0)]);
-      setRoomOneBodyState(null);
+  const startOneBody = useCallback(
+    async (
+      mapChoice: OneBodyMapChoice = 'museum',
+      options?: { bypassLockForTest?: boolean },
+    ): Promise<void> => {
+      const isSolo = connectionModeRef.current === 'solo';
+      const completedMaps = getCompletedOneBodyMaps();
+      const resolvedMapId =
+        options?.bypassLockForTest && isValidOneBodyMapId(mapChoice)
+          ? mapChoice
+          : resolveUnlockedOneBodyMapId(mapChoice, completedMaps, null);
+      if (isSolo) {
+        const soloMatchId = `onebody-solo-${Date.now()}`;
+        const initialStake = buildInitialStakeForMatch('onebody', soloMatchId, [
+          getOneBodySeatKey(0),
+        ]);
+        soloOneBodyMapIdRef.current = resolvedMapId;
+        setSoloOneBodyMapId(resolvedMapId);
+        setRoomOneBodyState(null);
+        setActiveStakeState(initialStake);
+        activeStakeRef.current = initialStake;
+        setActiveGame('onebody');
+        return;
+      }
+      if (connectionModeRef.current !== 'p2p-host') return;
+      const seatedIds = [...roomPlayersRef.current]
+        .sort((a, b) => a.seat - b.seat)
+        .map((slot) => getOneBodySeatKey(slot.seat));
+      const playerIds = seatedIds.length > 0 ? seatedIds : [getOneBodySeatKey(0)];
+      const nowMs = Date.now();
+      const initialState = createInitialOneBodyState(playerIds, nowMs, Math.random, resolvedMapId);
+      const initialAgent = createInitialAgentLiveDoc(
+        initialState.matchId,
+        getOneBodySeatKey(0),
+        nowMs,
+        resolvedMapId,
+      );
+      const initialStake = buildInitialStakeForMatch('onebody', initialState.matchId, playerIds);
+
+      setRoomOneBodyState(initialState);
       setActiveStakeState(initialStake);
       activeStakeRef.current = initialStake;
       setActiveGame('onebody');
-      return;
-    }
-    if (connectionModeRef.current !== 'p2p-host') return;
-    const seatedIds = [...roomPlayersRef.current]
-      .sort((a, b) => a.seat - b.seat)
-      .map((slot) => getOneBodySeatKey(slot.seat));
-    const playerIds = seatedIds.length > 0 ? seatedIds : [getOneBodySeatKey(0)];
-    const nowMs = Date.now();
-    const initialState = createInitialOneBodyState(playerIds, nowMs);
-    const initialAgent = createInitialAgentLiveDoc(
-      initialState.matchId,
-      getOneBodySeatKey(0),
-      nowMs,
-    );
-    const initialStake = buildInitialStakeForMatch('onebody', initialState.matchId, playerIds);
-
-    setRoomOneBodyState(initialState);
-    setActiveStakeState(initialStake);
-    activeStakeRef.current = initialStake;
-    setActiveGame('onebody');
-    await commitMultiplayerLaunch(
-      'startOneBody',
-      () =>
-        serviceRef.current?.startOneBody(initialState, initialAgent, initialStake) ??
-        Promise.resolve(false),
-      () => {
-        setRoomOneBodyState(null);
-        setActiveStakeState(null);
-        activeStakeRef.current = null;
-        setActiveGame(null);
-      },
-    );
-  }, [buildInitialStakeForMatch, commitMultiplayerLaunch]);
+      await commitMultiplayerLaunch(
+        'startOneBody',
+        () =>
+          serviceRef.current?.startOneBody(initialState, initialAgent, initialStake) ??
+          Promise.resolve(false),
+        () => {
+          setRoomOneBodyState(null);
+          setActiveStakeState(null);
+          activeStakeRef.current = null;
+          setActiveGame(null);
+        },
+      );
+    },
+    [buildInitialStakeForMatch, commitMultiplayerLaunch],
+  );
 
   const patchOneBodyState = useCallback(
     async (fields: Record<string, unknown>, matchEnded?: boolean): Promise<void> => {
@@ -1791,32 +1825,50 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const rematchOneBody = useCallback(async (): Promise<void> => {
-    if (connectionModeRef.current === 'solo') {
-      const soloMatchId = `onebody-solo-${Date.now()}`;
-      const nextStake = buildInitialStakeForMatch('onebody', soloMatchId, [getOneBodySeatKey(0)]);
+  const rematchOneBody = useCallback(
+    async (mapChoice: OneBodyMapChoice = 'museum'): Promise<void> => {
+      const completedMaps = getCompletedOneBodyMaps();
+      if (connectionModeRef.current === 'solo') {
+        const nextMapId = resolveUnlockedOneBodyMapId(
+          mapChoice,
+          completedMaps,
+          soloOneBodyMapIdRef.current,
+        );
+        const soloMatchId = `onebody-solo-${Date.now()}`;
+        const nextStake = buildInitialStakeForMatch('onebody', soloMatchId, [getOneBodySeatKey(0)]);
+        soloOneBodyMapIdRef.current = nextMapId;
+        setSoloOneBodyMapId(nextMapId);
+        setActiveStakeState(nextStake);
+        activeStakeRef.current = nextStake;
+        return;
+      }
+      if (connectionModeRef.current !== 'p2p-host') return;
+      const seatedIds = [...roomPlayersRef.current]
+        .sort((a, b) => a.seat - b.seat)
+        .map((slot) => getOneBodySeatKey(slot.seat));
+      const playerIds = seatedIds.length > 0 ? seatedIds : [getOneBodySeatKey(0)];
+      const nowMs = Date.now();
+      const prevMapId = roomOneBodyStateRef.current?.mapId ?? null;
+      const nextMapId = resolveUnlockedOneBodyMapId(mapChoice, completedMaps, prevMapId);
+      const nextState = createInitialOneBodyState(playerIds, nowMs, Math.random, nextMapId);
+      const nextAgent = createInitialAgentLiveDoc(
+        nextState.matchId,
+        getOneBodySeatKey(0),
+        nowMs,
+        nextMapId,
+      );
+      const nextStake = buildInitialStakeForMatch('onebody', nextState.matchId, playerIds);
+      setRoomOneBodyState(nextState);
       setActiveStakeState(nextStake);
       activeStakeRef.current = nextStake;
-      return;
-    }
-    if (connectionModeRef.current !== 'p2p-host') return;
-    const seatedIds = [...roomPlayersRef.current]
-      .sort((a, b) => a.seat - b.seat)
-      .map((slot) => getOneBodySeatKey(slot.seat));
-    const playerIds = seatedIds.length > 0 ? seatedIds : [getOneBodySeatKey(0)];
-    const nowMs = Date.now();
-    const nextState = createInitialOneBodyState(playerIds, nowMs);
-    const nextAgent = createInitialAgentLiveDoc(nextState.matchId, getOneBodySeatKey(0), nowMs);
-    const nextStake = buildInitialStakeForMatch('onebody', nextState.matchId, playerIds);
-    setRoomOneBodyState(nextState);
-    setActiveStakeState(nextStake);
-    activeStakeRef.current = nextStake;
-    try {
-      await serviceRef.current?.rematchOneBody(nextState, nextAgent, nextStake);
-    } catch (err) {
-      console.warn('[TitritGames RoomContext] rematchOneBody failed:', err);
-    }
-  }, [buildInitialStakeForMatch]);
+      try {
+        await serviceRef.current?.rematchOneBody(nextState, nextAgent, nextStake);
+      } catch (err) {
+        console.warn('[TitritGames RoomContext] rematchOneBody failed:', err);
+      }
+    },
+    [buildInitialStakeForMatch],
+  );
 
   const reportSoloOneBodyOutcome = useCallback(
     (params: {
@@ -2897,6 +2949,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomHez2State,
       roomImpostorState,
       roomOneBodyState,
+      soloOneBodyMapId,
       parcheesiWins,
       monopolyWins,
       mirageWins,
@@ -3030,6 +3083,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomHez2State,
       roomImpostorState,
       roomOneBodyState,
+      soloOneBodyMapId,
       parcheesiWins,
       monopolyWins,
       mirageWins,

@@ -16,6 +16,11 @@ import { Hez2Game } from './components/hez2/Hez2Game';
 import { ImpostorGame } from './components/impostor/ImpostorGame';
 import { OneBodyGame } from './games/onebody/OneBodyGame';
 import { getOneBodySeatKey } from './games/onebody/oneBodySync';
+import { isValidOneBodyMapId, type OneBodyMapChoice } from './games/onebody/oneBodyMap';
+import {
+  getCompletedOneBodyMaps,
+  sanitizeOneBodyMapChoice,
+} from './games/onebody/oneBodyProgression';
 import type { MonopolyTokenId } from './game/monopolyTypes';
 import type { PoolLaunchOptions, PoolTableSkin } from './game/poolTypes';
 import { FloatingChatHead } from './components/FloatingChatHead';
@@ -76,6 +81,7 @@ function TitritGamesApp() {
     roomHez2State,
     roomImpostorState,
     roomOneBodyState,
+    soloOneBodyMapId,
     parcheesiWins,
     monopolyWins,
     mirageWins,
@@ -164,6 +170,9 @@ function TitritGamesApp() {
   const [rulesOpen, setRulesOpen] = useState(false);
   const [tradeOpen, setTradeOpen] = useState(false);
   const [monopolyCanOpenTrade, setMonopolyCanOpenTrade] = useState(false);
+  const [oneBodyMapChoice, setOneBodyMapChoice] = useState<OneBodyMapChoice>(() =>
+    sanitizeOneBodyMapChoice('museum', getCompletedOneBodyMaps()),
+  );
   const [toasts, setToasts] = useState<AppToast[]>([]);
 
   const activeGamePeerHandlerRef = useRef<((msg: PeerMessage) => void) | null>(null);
@@ -327,8 +336,10 @@ function TitritGamesApp() {
       return;
     }
     if (auto === 'onebody') {
+      const rawMap = params.get('testMap');
+      const testMapChoice: OneBodyMapChoice = isValidOneBodyMapId(rawMap) ? rawMap : 'museum';
       startSoloMode(playerName);
-      void startOneBody();
+      void startOneBody(testMapChoice, { bypassLockForTest: Boolean(rawMap) });
       return;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -406,11 +417,14 @@ function TitritGamesApp() {
     void startImpostor();
   }, [startImpostor]);
 
-  const handleStartOneBody = useCallback(() => {
-    soundFx.click();
-    pendingGameMessagesRef.current = [];
-    void startOneBody();
-  }, [startOneBody]);
+  const handleStartOneBody = useCallback(
+    (mapChoice?: OneBodyMapChoice) => {
+      soundFx.click();
+      pendingGameMessagesRef.current = [];
+      void startOneBody(mapChoice ?? oneBodyMapChoice);
+    },
+    [oneBodyMapChoice, startOneBody],
+  );
 
   const handleReturnToRoomMenu = useCallback(() => {
     soundFx.click();
@@ -571,6 +585,8 @@ function TitritGamesApp() {
                 onStartHez2={handleStartHez2}
                 onStartImpostor={handleStartImpostor}
                 onStartOneBody={handleStartOneBody}
+                oneBodyMapChoice={oneBodyMapChoice}
+                onSelectOneBodyMapChoice={setOneBodyMapChoice}
                 onToggleMic={toggleMic}
                 onRetryVoiceCall={retryVoiceCall}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
@@ -982,6 +998,9 @@ function TitritGamesApp() {
                   onPatchOneBodyState={patchOneBodyState}
                   onRematchOneBody={rematchOneBody}
                   onReportSoloOutcome={reportSoloOneBodyOutcome}
+                  activeSoloMapId={soloOneBodyMapId}
+                  selectedMapChoice={oneBodyMapChoice}
+                  onSelectMapChoice={setOneBodyMapChoice}
                   activeStake={activeStake}
                   onReturnToRoomMenu={handleReturnToRoomMenu}
                   onLeaveRoom={() => setLeaveModalOpen(true)}

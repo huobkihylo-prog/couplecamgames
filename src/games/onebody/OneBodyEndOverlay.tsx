@@ -26,6 +26,9 @@ import {
   computeHeistGrade,
   formatHeistClock,
 } from './oneBodyHeistLogic';
+import { ONEBODY_MAP_LIST, type OneBodyMapChoice, type OneBodyMapId } from './oneBodyMap';
+import type { OneBodyMapConfig } from './oneBodyProgression';
+import { OneBodyMapSelector } from './OneBodyMapSelector';
 
 export interface OneBodyEndOverlayProps {
   outcome: 'victory' | 'defeat';
@@ -38,7 +41,14 @@ export interface OneBodyEndOverlayProps {
   sfxMuted?: boolean;
   isMultiplayer?: boolean;
   isHost?: boolean;
+  activeMapId?: OneBodyMapId;
+  selectedMapChoice?: OneBodyMapChoice;
+  completedMaps?: readonly OneBodyMapId[];
+  newlyUnlockedMap?: OneBodyMapConfig | null;
+  nextUnlockedMap?: OneBodyMapConfig | null;
+  onSelectMapChoice?: (choice: OneBodyMapChoice) => void;
   onPlayAgain: () => void;
+  onPlayNextMap?: (mapId: OneBodyMapId) => void;
   onReturnToSalon: () => void;
   onLeaveMatch?: () => void;
 }
@@ -84,14 +94,29 @@ export const OneBodyEndOverlay: React.FC<OneBodyEndOverlayProps> = ({
   sfxMuted = false,
   isMultiplayer = false,
   isHost = true,
+  activeMapId = 'museum',
+  selectedMapChoice = 'random',
+  completedMaps,
+  newlyUnlockedMap = null,
+  nextUnlockedMap = null,
+  onSelectMapChoice,
   onPlayAgain,
+  onPlayNextMap,
   onReturnToSalon,
   onLeaveMatch,
 }) => {
-  const { dir, t } = useI18n();
+  const { dir, lang, t } = useI18n();
   const isRTL = dir === 'rtl';
   const isVictory = outcome === 'victory';
   const canHostControl = !isMultiplayer || isHost;
+  const newlyUnlockedName = newlyUnlockedMap
+    ? (newlyUnlockedMap.names[lang] ?? newlyUnlockedMap.names.en)
+    : null;
+  const allMapsMastered =
+    isVictory &&
+    !newlyUnlockedName &&
+    (activeMapId === 'riad' || (completedMaps?.length ?? 0) >= ONEBODY_MAP_LIST.length);
+  const canLaunchNextMap = Boolean(isVictory && canHostControl && nextUnlockedMap && onPlayNextMap);
   const grade = computeHeistGrade(timeLeftSec, alertsCount);
   const gradeStyle = GRADE_STYLE_MAP[grade];
 
@@ -227,6 +252,32 @@ export const OneBodyEndOverlay: React.FC<OneBodyEndOverlayProps> = ({
             </div>
           )}
 
+          {/* Gleaming Gold-and-Cyan Victory New Map Unlock Celebration Banner */}
+          {isVictory && newlyUnlockedName && (
+            <div
+              role="status"
+              data-testid="onebody-map-unlocked-banner"
+              className="mt-2.5 w-full rounded-2xl border-2 border-amber-300/85 bg-gradient-to-r from-amber-500/25 via-cyan-500/20 to-amber-500/25 px-3 py-2 text-center shadow-[0_0_24px_rgba(251,191,36,0.38)]"
+            >
+              <span className="text-[11px] sm:text-xs font-black tracking-wide text-amber-100 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
+                {t.oneBodyMapUnlockedBanner.replace('{map}', newlyUnlockedName)}
+              </span>
+            </div>
+          )}
+
+          {/* Royal Gold-and-Emerald Final 5-Map Mastered Celebration Banner */}
+          {allMapsMastered && (
+            <div
+              role="status"
+              data-testid="onebody-all-maps-mastered-banner"
+              className="mt-2.5 w-full rounded-2xl border-2 border-amber-300 bg-gradient-to-r from-amber-500/30 via-emerald-500/25 to-amber-500/30 px-3 py-2 text-center shadow-[0_0_26px_rgba(251,191,36,0.45)]"
+            >
+              <span className="text-[11px] sm:text-xs font-black tracking-wide text-amber-100 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]">
+                {t.oneBodyAllMapsMasteredBanner}
+              </span>
+            </div>
+          )}
+
           {!isVictory && entryBet > 0 && (
             <div
               data-testid="onebody-stake-lost-pill"
@@ -329,32 +380,78 @@ export const OneBodyEndOverlay: React.FC<OneBodyEndOverlayProps> = ({
           </div>
         )}
 
+        {/* Compact Host Map Selector directly above Play Again (read-only badge for non-host teammates) */}
+        <div className="mt-4">
+          <OneBodyMapSelector
+            selectedChoice={selectedMapChoice}
+            onSelectChoice={(choice) => onSelectMapChoice?.(choice)}
+            activeMapId={activeMapId}
+            completedMaps={completedMaps}
+            canSelect={canHostControl}
+            variant="cyber"
+            testIdPrefix="onebody-end-map"
+          />
+        </div>
+
         {/* Primary & Secondary Action Buttons — ALWAYS above the Post-Game Ad so small phones never clip them */}
         {canHostControl ? (
-          <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onPlayAgain}
-              data-testid="onebody-replay-btn"
-              className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-xs sm:text-sm font-black tracking-wide transition-transform active:scale-95 cursor-pointer whitespace-nowrap ${
-                isVictory
-                  ? 'bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 text-slate-950 shadow-[0_0_24px_rgba(52,211,153,0.5)]'
-                  : 'bg-gradient-to-r from-rose-500 to-amber-500 text-slate-950 shadow-[0_0_22px_rgba(244,63,94,0.45)]'
-              }`}
-            >
-              <RotateCcw className="w-4 h-4 shrink-0" />
-              <span>{t.oneBodyPlayAgainBtn}</span>
-            </button>
+          <div className="mt-3.5 space-y-2">
+            <div className={canLaunchNextMap ? 'grid grid-cols-2 gap-2' : 'flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5'}>
+              {canLaunchNextMap && nextUnlockedMap && onPlayNextMap && (
+                <button
+                  type="button"
+                  onClick={() => onPlayNextMap(nextUnlockedMap.id)}
+                  data-testid="onebody-next-map-btn"
+                  data-next-map-id={nextUnlockedMap.id}
+                  className="inline-flex items-center justify-center gap-1.5 px-2.5 sm:px-3.5 py-3 rounded-xl bg-gradient-to-r from-amber-400 via-yellow-300 to-cyan-300 text-slate-950 text-[11.5px] sm:text-sm font-black tracking-wide shadow-[0_0_24px_rgba(251,191,36,0.52)] transition-transform active:scale-95 cursor-pointer whitespace-nowrap"
+                >
+                  <span aria-hidden="true" className="hidden min-[400px]:inline text-sm leading-none shrink-0">
+                    {nextUnlockedMap.icon}
+                  </span>
+                  <span>{t.oneBodyNextMapBtn}</span>
+                </button>
+              )}
 
-            <button
-              type="button"
-              onClick={onReturnToSalon}
-              data-testid="onebody-end-back-to-salon"
-              className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0b162a] hover:bg-[#132442] active:scale-95 border border-white/20 text-xs sm:text-sm font-bold text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
-            >
-              <ArrowLeft className={`w-4 h-4 text-cyan-300 shrink-0 ${isRTL ? 'rotate-180' : ''}`} />
-              <span>{t.oneBodyBackToSalon}</span>
-            </button>
+              <button
+                type="button"
+                onClick={onPlayAgain}
+                data-testid="onebody-replay-btn"
+                className={`${canLaunchNextMap ? '' : 'flex-1 '}inline-flex items-center justify-center gap-2 px-3.5 py-3 rounded-xl text-xs sm:text-sm font-black tracking-wide transition-transform active:scale-95 cursor-pointer whitespace-nowrap ${
+                  isVictory
+                    ? canLaunchNextMap
+                      ? 'bg-[#0b2a2b] hover:bg-[#113d3f] border border-emerald-400/60 text-emerald-100'
+                      : 'bg-gradient-to-r from-emerald-400 via-teal-300 to-cyan-400 text-slate-950 shadow-[0_0_24px_rgba(52,211,153,0.5)]'
+                    : 'bg-gradient-to-r from-rose-500 to-amber-500 text-slate-950 shadow-[0_0_22px_rgba(244,63,94,0.45)]'
+                }`}
+              >
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                <span>{t.oneBodyPlayAgainBtn}</span>
+              </button>
+
+              {!canLaunchNextMap && (
+                <button
+                  type="button"
+                  onClick={onReturnToSalon}
+                  data-testid="onebody-end-back-to-salon"
+                  className="flex-1 inline-flex items-center justify-center gap-2 px-4 py-3 rounded-xl bg-[#0b162a] hover:bg-[#132442] active:scale-95 border border-white/20 text-xs sm:text-sm font-bold text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+                >
+                  <ArrowLeft className={`w-4 h-4 text-cyan-300 shrink-0 ${isRTL ? 'rotate-180' : ''}`} />
+                  <span>{t.oneBodyBackToSalon}</span>
+                </button>
+              )}
+            </div>
+
+            {canLaunchNextMap && (
+              <button
+                type="button"
+                onClick={onReturnToSalon}
+                data-testid="onebody-end-back-to-salon"
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#0b162a] hover:bg-[#132442] active:scale-95 border border-white/20 text-xs sm:text-sm font-bold text-slate-100 transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <ArrowLeft className={`w-4 h-4 text-cyan-300 shrink-0 ${isRTL ? 'rotate-180' : ''}`} />
+                <span>{t.oneBodyBackToSalon}</span>
+              </button>
+            )}
           </div>
         ) : (
           <div className="mt-4 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">

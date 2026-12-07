@@ -1,36 +1,22 @@
 import {
   AGENT_RADIUS,
+  MUSEUM_GUARDS,
+  MUSEUM_LASERS,
   MUSEUM_WALLS,
+  type GuardDef,
+  type GuardWaypoint,
+  type LaserDef,
+  type LaserMode,
   type WallAABB,
   moveAgentWithWallSlide,
 } from './oneBodyMap';
 
-export type LaserMode = 'sweep' | 'pulse';
+export { MUSEUM_GUARDS, MUSEUM_LASERS };
+export type { GuardDef, GuardWaypoint, LaserDef, LaserMode };
+
 export type LaserStatus = 'active' | 'warning' | 'offline';
 export type GuardAIState = 'patrol' | 'investigate' | 'alert';
 export type SecurityAlertKind = 'laser' | 'guard';
-
-export interface LaserDef {
-  id: string;
-  mode: LaserMode;
-  /** Base endpoints in XZ world coordinates (anchored flush on opposing walls) */
-  ax: number;
-  az: number;
-  bx: number;
-  bz: number;
-  /** Beam height above floor */
-  y: number;
-  /** Sweeping laser parameters */
-  sweepAxis?: 'x' | 'z';
-  sweepAmplitude?: number;
-  sweepSpeed?: number;
-  sweepPhase?: number;
-  /** Pulsing laser parameters (seconds) */
-  activeDuration?: number;
-  offlineDuration?: number;
-  warningDuration?: number;
-  phaseOffset?: number;
-}
 
 export interface EvaluatedLaser {
   id: string;
@@ -44,24 +30,6 @@ export interface EvaluatedLaser {
   active: boolean;
   /** 0..1 flicker phase while in warning state */
   warningPhase: number;
-}
-
-export interface GuardWaypoint {
-  x: number;
-  z: number;
-}
-
-export interface GuardDef {
-  id: string;
-  waypoints: readonly GuardWaypoint[];
-  startX: number;
-  startZ: number;
-  startYaw: number;
-  startWaypointIndex: number;
-  visionRange: number;
-  visionFovDeg: number;
-  patrolSpeed: number;
-  investigateSpeed: number;
 }
 
 export interface GuardRuntimeState {
@@ -97,120 +65,6 @@ export const COUGH_LURE_RADIUS = 10.5;
 export const COUGH_COOLDOWN_MS = 4000;
 export const ALERT_IMMUNITY_MS = 1600;
 export const LASER_HIT_RADIUS = AGENT_RADIUS * 0.85;
-
-/**
- * 5 strategic low-poly neon lasers anchored flush on real museum walls.
- * Spawn (0, 3.8) is strictly clear of every beam at all times.
- */
-export const MUSEUM_LASERS: readonly LaserDef[] = [
-  {
-    id: 'laser_vault_door',
-    mode: 'pulse',
-    ax: -1.45,
-    az: -1.8,
-    bx: 1.45,
-    bz: -1.8,
-    y: 0.96,
-    activeDuration: 2.4,
-    offlineDuration: 1.7,
-    warningDuration: 0.5,
-    phaseOffset: 0.0,
-  },
-  {
-    id: 'laser_vault_sweep',
-    mode: 'sweep',
-    ax: -3.97,
-    az: -3.65,
-    bx: 3.97,
-    bz: -3.65,
-    y: 1.08,
-    sweepAxis: 'z',
-    sweepAmplitude: 0.52,
-    sweepSpeed: 1.15,
-    sweepPhase: 0.4,
-  },
-  {
-    id: 'laser_west_sweep',
-    mode: 'sweep',
-    ax: -7.52,
-    az: -2.4,
-    bx: -4.53,
-    bz: -2.4,
-    y: 0.92,
-    sweepAxis: 'z',
-    sweepAmplitude: 1.65,
-    sweepSpeed: 0.95,
-    sweepPhase: 0.2,
-  },
-  {
-    id: 'laser_east_sweep',
-    mode: 'sweep',
-    ax: 4.53,
-    az: -2.4,
-    bx: 7.52,
-    bz: -2.4,
-    y: 0.92,
-    sweepAxis: 'z',
-    sweepAmplitude: 1.65,
-    sweepSpeed: 0.95,
-    sweepPhase: 2.5,
-  },
-  {
-    id: 'laser_west_box_gate',
-    mode: 'pulse',
-    ax: -11.4,
-    az: -0.55,
-    bx: -8.08,
-    bz: -0.55,
-    y: 0.94,
-    activeDuration: 2.1,
-    offlineDuration: 1.6,
-    warningDuration: 0.5,
-    phaseOffset: 1.6,
-  },
-];
-
-/**
- * 2 patrolling 3D security guards covering the West and East galleries.
- * Both stay safely outside vision range of spawn (0, 3.8) during normal patrol,
- * yet remain within the 10.5-unit Cough lure radius so Eyes can immediately lure them.
- */
-export const MUSEUM_GUARDS: readonly GuardDef[] = [
-  {
-    id: 'guard_west',
-    waypoints: [
-      { x: -6.0, z: 2.2 },
-      { x: -9.6, z: 2.2 },
-      { x: -9.6, z: -5.8 },
-      { x: -6.0, z: -5.8 },
-    ],
-    startX: -6.0,
-    startZ: 0.6,
-    startYaw: 0, // Walking south (+Z) toward (-6.0, 2.2)
-    startWaypointIndex: 0,
-    visionRange: GUARD_VISION_RANGE,
-    visionFovDeg: GUARD_VISION_FOV_DEG,
-    patrolSpeed: 2.15,
-    investigateSpeed: 2.85,
-  },
-  {
-    id: 'guard_east',
-    waypoints: [
-      { x: 6.0, z: -5.8 },
-      { x: 9.6, z: -5.8 },
-      { x: 9.6, z: 2.2 },
-      { x: 6.0, z: 2.2 },
-    ],
-    startX: 6.0,
-    startZ: -2.2,
-    startYaw: Math.PI, // Walking north (-Z) toward (6.0, -5.8)
-    startWaypointIndex: 0,
-    visionRange: GUARD_VISION_RANGE,
-    visionFovDeg: GUARD_VISION_FOV_DEG,
-    patrolSpeed: 2.15,
-    investigateSpeed: 2.85,
-  },
-];
 
 export function createInitialGuardStates(
   defs: readonly GuardDef[] = MUSEUM_GUARDS

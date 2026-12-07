@@ -1,4 +1,8 @@
-import { AGENT_SPAWN, type OneBodyRole } from './oneBodyMap';
+import {
+  type OneBodyMapId,
+  type OneBodyRole,
+  getOneBodyMap,
+} from './oneBodyMap';
 import {
   COURT_CIRCUIT_INTERVAL_SEC,
   COURT_CIRCUIT_WARNING_SEC,
@@ -50,6 +54,7 @@ export interface OneBodyAgentLiveDoc {
  */
 export interface OneBodyMultiplayerState {
   matchId: string;
+  mapId?: OneBodyMapId;
   mode: OneBodySyncMode;
   startedAt: number;
   timePenaltySec: number;
@@ -184,16 +189,19 @@ export function rotateRoleAssignments(
 export function createInitialOneBodyState(
   playerIds: readonly string[],
   nowMs: number = Date.now(),
-  rng: () => number = Math.random
+  rng: () => number = Math.random,
+  mapId: OneBodyMapId = 'museum'
 ): OneBodyMultiplayerState {
   const safeNow = Math.max(1, Math.trunc(nowMs));
   const { mode, roleOrder, roleAssignments } = buildInitialRoleAssignments(playerIds);
   const randSuffix = Math.floor(Math.max(0, Math.min(0.999999, rng())) * 1_000_000)
     .toString(36)
     .padStart(4, '0');
+  const resolvedMap = getOneBodyMap(mapId);
 
   return {
     matchId: `onebody-${safeNow}-${randSuffix}`,
+    mapId: resolvedMap.id,
     mode,
     startedAt: safeNow,
     timePenaltySec: 0,
@@ -226,14 +234,16 @@ export function createInitialOneBodyState(
 export function createInitialAgentLiveDoc(
   matchId: string,
   updatedBy: string,
-  nowMs: number = Date.now()
+  nowMs: number = Date.now(),
+  mapId: OneBodyMapId = 'museum'
 ): OneBodyAgentLiveDoc {
   const safeNow = Math.max(1, Math.trunc(nowMs));
+  const spawn = getOneBodyMap(mapId).spawn;
   return {
     matchId,
-    x: AGENT_SPAWN.x,
-    z: AGENT_SPAWN.z,
-    rotY: AGENT_SPAWN.yaw,
+    x: spawn.x,
+    z: spawn.z,
+    rotY: spawn.yaw,
     moving: false,
     bumpDir: null,
     bumpAt: 0,

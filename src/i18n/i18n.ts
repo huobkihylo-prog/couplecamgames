@@ -689,6 +689,16 @@ export interface TranslationDictionary {
   oneBodyKeypadClear: string;
   oneBodyKeypadOk: string;
   oneBodyRestoring3D: string;
+  oneBodyMapSelectorLabel: string;
+  oneBodyMapRandom: string;
+  oneBodyMapLockedHint: string;
+  oneBodyMapRandomUnlockBadge: string;
+  oneBodyMapRandomLockedHint: string;
+  oneBodyMapUnlockedBanner: string;
+  oneBodyAllMapsMasteredBanner: string;
+  oneBodyNextMapBtn: string;
+  oneBodyPreMatchTitle: string;
+  oneBodyPreMatchSub: string;
   oneBodyVaultRewardLabel: string;
   oneBodyFreeBonusLabel: string;
   oneBodyStakeLostLabel: string;
@@ -1369,6 +1379,16 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     oneBodyKeypadClear: 'EFF',
     oneBodyKeypadOk: 'OK',
     oneBodyRestoring3D: 'Restauration 3D…',
+    oneBodyMapSelectorLabel: 'Carte du braquage',
+    oneBodyMapRandom: 'Aléatoire',
+    oneBodyMapLockedHint: '🔒 Réussis « {map} » pour débloquer cette map !',
+    oneBodyMapRandomUnlockBadge: 'Débloque 2 maps',
+    oneBodyMapRandomLockedHint: '🔒 Débloque 2 maps pour activer le mode Aléatoire !',
+    oneBodyMapUnlockedBanner: '🔓 NOUVELLE MAP DÉBLOQUÉE : {map} !',
+    oneBodyAllMapsMasteredBanner: '👑 TOUTES LES MAPS COMPLÉTÉES !',
+    oneBodyNextMapBtn: 'Map suivante →',
+    oneBodyPreMatchTitle: 'Mission : Choisir la carte',
+    oneBodyPreMatchSub: 'L’hôte choisit la carte avant de lancer le braquage.',
     oneBodyVaultRewardLabel: 'Prime du Coffre',
     oneBodyFreeBonusLabel: 'Bonus Diamant',
     oneBodyStakeLostLabel: 'Mise perdue dans le coffre',
@@ -2047,6 +2067,16 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     oneBodyKeypadClear: 'CLR',
     oneBodyKeypadOk: 'OK',
     oneBodyRestoring3D: 'Restoring 3D…',
+    oneBodyMapSelectorLabel: 'Heist Map',
+    oneBodyMapRandom: 'Random',
+    oneBodyMapLockedHint: '🔒 Beat "{map}" to unlock this map!',
+    oneBodyMapRandomUnlockBadge: 'Unlock 2 maps',
+    oneBodyMapRandomLockedHint: '🔒 Unlock 2 maps to enable Random mode!',
+    oneBodyMapUnlockedBanner: '🔓 NEW MAP UNLOCKED: {map}!',
+    oneBodyAllMapsMasteredBanner: '👑 ALL 5 HEISTS MASTERED!',
+    oneBodyNextMapBtn: 'Next Map →',
+    oneBodyPreMatchTitle: 'Mission: Choose Map',
+    oneBodyPreMatchSub: 'The host selects the heist map before launching.',
     oneBodyVaultRewardLabel: 'Vault Reward',
     oneBodyFreeBonusLabel: 'Diamond Bonus',
     oneBodyStakeLostLabel: 'Stake lost to the vault',
@@ -2725,6 +2755,16 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     oneBodyKeypadClear: 'مسح',
     oneBodyKeypadOk: 'تأكيد',
     oneBodyRestoring3D: 'جاري استعادة المشهد ثلاثي الأبعاد…',
+    oneBodyMapSelectorLabel: 'خريطة المهمة',
+    oneBodyMapRandom: 'عشوائي',
+    oneBodyMapLockedHint: '🔒 أنجِز «{map}» لفتح هذه الخريطة!',
+    oneBodyMapRandomUnlockBadge: 'افتح خريطتين',
+    oneBodyMapRandomLockedHint: '🔒 افتح خريطتين لتفعيل الوضع العشوائي!',
+    oneBodyMapUnlockedBanner: '🔓 تم فتح خريطة جديدة: {map}!',
+    oneBodyAllMapsMasteredBanner: '👑 أتممت كل الخرائط الخمس!',
+    oneBodyNextMapBtn: 'الخريطة التالية ←',
+    oneBodyPreMatchTitle: 'المهمة: اختر الخريطة',
+    oneBodyPreMatchSub: 'يختار المضيف الخريطة قبل بدء التسلل.',
     oneBodyVaultRewardLabel: 'مكافأة الخزنة',
     oneBodyFreeBonusLabel: 'مكافأة الماسة',
     oneBodyStakeLostLabel: 'تم خسارة الرهان في الخزنة',

@@ -19,7 +19,7 @@ import {
   shortestAngleLerp,
   toHeistState,
 } from './oneBodySync';
-import { AGENT_SPAWN } from './oneBodyMap';
+import { AGENT_SPAWN, BANK_SPAWN, LAB_SPAWN, PENTHOUSE_SPAWN } from './oneBodyMap';
 
 describe('OneBody Step 5 Multiplayer Sync & Role Locking', () => {
   it('detects solo / duo / trio modes automatically from player count (including 4P rotating Co-Pilot)', () => {
@@ -206,6 +206,60 @@ describe('OneBody Step 5 Multiplayer Sync & Role Locking', () => {
     assert.equal(liveDoc.rotY, AGENT_SPAWN.yaw);
     assert.equal(liveDoc.moving, false);
     assert.equal(liveDoc.bumpDir, null);
+
+    // Cyber Bank map propagation & spawn coordinates
+    const bankState = createInitialOneBodyState(
+      ['seat-0', 'seat-1', 'seat-2'],
+      1_700_000_200_000,
+      rng,
+      'bank'
+    );
+    assert.equal(bankState.mapId, 'bank');
+    const bankLiveDoc = createInitialAgentLiveDoc(
+      bankState.matchId,
+      getOneBodySeatKey(1),
+      1_700_000_200_000,
+      'bank'
+    );
+    assert.equal(bankLiveDoc.x, BANK_SPAWN.x);
+    assert.equal(bankLiveDoc.z, BANK_SPAWN.z);
+    assert.equal(bankLiveDoc.rotY, BANK_SPAWN.yaw);
+
+    // Secret Lab map propagation & SW spawn coordinates
+    const labState = createInitialOneBodyState(
+      ['seat-0', 'seat-1', 'seat-2'],
+      1_700_000_300_000,
+      rng,
+      'lab'
+    );
+    assert.equal(labState.mapId, 'lab');
+    const labLiveDoc = createInitialAgentLiveDoc(
+      labState.matchId,
+      getOneBodySeatKey(1),
+      1_700_000_300_000,
+      'lab'
+    );
+    assert.equal(labLiveDoc.x, LAB_SPAWN.x);
+    assert.equal(labLiveDoc.z, LAB_SPAWN.z);
+    assert.equal(labLiveDoc.rotY, LAB_SPAWN.yaw);
+
+    // Cyber Penthouse map propagation & SE Private Elevator Lobby spawn coordinates
+    const penthouseState = createInitialOneBodyState(
+      ['seat-0', 'seat-1', 'seat-2'],
+      1_700_000_400_000,
+      rng,
+      'penthouse'
+    );
+    assert.equal(penthouseState.mapId, 'penthouse');
+    const penthouseLiveDoc = createInitialAgentLiveDoc(
+      penthouseState.matchId,
+      getOneBodySeatKey(1),
+      1_700_000_400_000,
+      'penthouse'
+    );
+    assert.equal(penthouseLiveDoc.x, PENTHOUSE_SPAWN.x);
+    assert.equal(penthouseLiveDoc.z, PENTHOUSE_SPAWN.z);
+    assert.equal(penthouseLiveDoc.rotY, PENTHOUSE_SPAWN.yaw);
   });
 
   it('interpolates shortest yaw angle across +/-PI wrap boundary and maps wall bump directions', () => {

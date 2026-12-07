@@ -87,7 +87,7 @@
         },
         "onebodyState": {
           "type": ["object", "null"],
-          "description": "Authoritative low-frequency La Galère / Agent 404 asymmetrical coop heist snapshot (mode, startedAt, timePenaltySec, swapIndex, roleOrder, roleAssignments, station progress, alerts, finalTimeLeftSec, finalGrade, cough/alert events)."
+          "description": "Authoritative low-frequency La Galère / Agent 404 asymmetrical coop heist snapshot (mapId: 'museum'|'bank'|'lab'|'penthouse', mode, startedAt, timePenaltySec, swapIndex, roleOrder, roleAssignments, station progress, alerts, finalTimeLeftSec, finalGrade, cough/alert events)."
         },
         "selectedStake": {
           "type": "number",

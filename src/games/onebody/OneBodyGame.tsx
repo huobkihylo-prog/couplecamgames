@@ -30,16 +30,27 @@ import {
 import {
   AGENT_MAX_SPEED,
   AGENT_RADIUS,
-  AGENT_SPAWN,
-  MUSEUM_STATIONS,
+  type OneBodyMapChoice,
+  type OneBodyMapDef,
+  type OneBodyMapId,
   type OneBodyRole,
   type OneBodyStationId,
   type StationDef,
   computeSurveillanceCameraParams,
   findNearestStation,
-  getActiveMuseumWalls,
+  getActiveMapWalls,
+  getOneBodyMap,
+  isValidOneBodyMapId,
   moveAgentWithWallSlide,
 } from './oneBodyMap';
+import {
+  type OneBodyMapConfig,
+  getCompletedOneBodyMaps,
+  getNextUnlockedMapAfter,
+  markOneBodyMapCompleted,
+  resolveUnlockedOneBodyMapId,
+  sanitizeOneBodyMapChoice,
+} from './oneBodyProgression';
 import {
   ALERT_TIME_PENALTY_SEC,
   COURT_CIRCUIT_INTERVAL_SEC,
@@ -86,6 +97,7 @@ import {
   toHeistState,
 } from './oneBodySync';
 import {
+  type MuseumSceneRefs,
   buildAgentRig,
   buildFirstPersonHandsRig,
   buildMuseumGroup,
@@ -98,7 +110,6 @@ import {
 import {
   ALERT_IMMUNITY_MS,
   COUGH_COOLDOWN_MS,
-  MUSEUM_GUARDS,
   type SecurityAlertKind,
 } from './oneBodySecurityLogic';
 import {
@@ -129,6 +140,9 @@ export interface OneBodyGameProps {
   syncedState?: OneBodyMultiplayerState | null;
   speakingPeerIds?: string[];
   activeStake?: ActiveMatchStake | null;
+  activeSoloMapId?: OneBodyMapId;
+  selectedMapChoice?: OneBodyMapChoice;
+  onSelectMapChoice?: (choice: OneBodyMapChoice) => void;
   onReportSoloOutcome?: (params: {
     matchId: string;
     outcome: 'victory' | 'defeat';
@@ -136,7 +150,7 @@ export interface OneBodyGameProps {
     timeLeftSec: number;
   }) => void;
   onPatchOneBodyState?: (fields: Record<string, unknown>, matchEnded?: boolean) => Promise<void>;
-  onRematchOneBody?: () => Promise<void>;
+  onRematchOneBody?: (mapChoice?: OneBodyMapChoice) => Promise<void>;
   onReturnToRoomMenu: () => void;
   onLeaveRoom?: () => void;
 }
@@ -157,7 +171,6 @@ interface TestMultiplayerHarness {
   testStake?: number;
 }
 
-const MUSEUM_BG_HEX = 0x060a14;
 const VOID_BG_HEX = 0x02030a;
 const COUGH_BUBBLE_DURATION_MS = 1200;
 const ALARM_FLASH_DURATION_MS = 400;
@@ -225,7 +238,9 @@ function readAutostartMultiplayerHarness(): TestMultiplayerHarness | null {
       isHost: idx === 0,
     }));
     const playerIds = players.map((p) => getOneBodySeatKey(p.seat));
-    const initialState = createInitialOneBodyState(playerIds, Date.now());
+    const rawMapParam = params.get('testMap');
+    const harnessMapId: OneBodyMapId = isValidOneBodyMapId(rawMapParam) ? rawMapParam : 'museum';
+    const initialState = createInitialOneBodyState(playerIds, Date.now(), Math.random, harnessMapId);
 
     const rawRole = params.get('testRole') as OneBodyAssignedRole | null;
     let localPlayerId = playerIds[0];
@@ -258,6 +273,11 @@ function readAutostartMultiplayerHarness(): TestMultiplayerHarness | null {
       initialState.matchPhase = 'defeat';
       initialState.finalTimeLeftSec = 0;
       initialState.finalGrade = null;
+    }
+    if (params.get('testVaultOpen') === '1') {
+      initialState.keypadSolved = true;
+      initialState.vaultLockSolved = true;
+      initialState.vaultDoorOpen = true;
     }
     const rawStation = params.get('testNearStation') as OneBodyStationId | null;
     const rawStake = Number(params.get('testStake'));
@@ -294,19 +314,46 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
   syncedState = null,
   speakingPeerIds = [],
   activeStake = null,
+  activeSoloMapId = 'museum',
+  selectedMapChoice,
+  onSelectMapChoice,
   onReportSoloOutcome,
   onPatchOneBodyState,
   onRematchOneBody,
   onReturnToRoomMenu,
   onLeaveRoom,
 }) => {
-  const { dir, t } = useI18n();
+  const { lang, dir, t } = useI18n();
   const isRTL = dir === 'rtl';
 
   const initialTimingsRef = useRef(readInitialHeistTimings());
   const harnessRef = useRef<TestMultiplayerHarness | null>(readAutostartMultiplayerHarness());
   const [harnessState, setHarnessState] = useState<OneBodyMultiplayerState | null>(
     () => harnessRef.current?.initialState ?? null
+  );
+  const [completedMaps, setCompletedMaps] = useState<OneBodyMapId[]>(() =>
+    getCompletedOneBodyMaps()
+  );
+  const [newlyUnlockedMap, setNewlyUnlockedMap] = useState<OneBodyMapConfig | null>(null);
+  const victoryUnlockMatchIdRef = useRef<string | null>(null);
+  const completedMapsRef = useRef<OneBodyMapId[]>(completedMaps);
+  completedMapsRef.current = completedMaps;
+
+  const [localMapChoice, setLocalMapChoice] = useState<OneBodyMapChoice>(() =>
+    sanitizeOneBodyMapChoice(selectedMapChoice ?? 'museum', getCompletedOneBodyMaps())
+  );
+  const effectiveMapChoice: OneBodyMapChoice = sanitizeOneBodyMapChoice(
+    selectedMapChoice ?? localMapChoice,
+    completedMaps
+  );
+
+  const handleSelectMapChoice = useCallback(
+    (nextChoice: OneBodyMapChoice) => {
+      const safeChoice = sanitizeOneBodyMapChoice(nextChoice, completedMapsRef.current);
+      setLocalMapChoice(safeChoice);
+      onSelectMapChoice?.(safeChoice);
+    },
+    [onSelectMapChoice]
   );
 
   // Resolve active Solo vs Real Firestore Multiplayer vs Autostart Test Harness
@@ -327,6 +374,13 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
   const effectiveMode: OneBodySyncMode = effectiveIsSolo
     ? 'solo'
     : effectiveSyncedState?.mode ?? 'solo';
+
+  const activeMapDef: OneBodyMapDef = useMemo(() => {
+    const targetId = effectiveSyncedState?.mapId ?? activeSoloMapId;
+    return getOneBodyMap(targetId);
+  }, [activeSoloMapId, effectiveSyncedState?.mapId]);
+  const activeMapId: OneBodyMapId = activeMapDef.id;
+  const activeMapName: string = activeMapDef.names[lang] ?? activeMapDef.names.en;
 
   const assignedRole: OneBodyAssignedRole | null = useMemo(() => {
     if (effectiveMode === 'solo' || !effectiveSyncedState) return null;
@@ -423,6 +477,10 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
   usingHarnessRef.current = usingHarness;
   const syncedStateRef = useRef<OneBodyMultiplayerState | null>(effectiveSyncedState);
   syncedStateRef.current = effectiveSyncedState;
+  const activeMapDefRef = useRef<OneBodyMapDef>(activeMapDef);
+  activeMapDefRef.current = activeMapDef;
+  const effectiveMapChoiceRef = useRef<OneBodyMapChoice>(effectiveMapChoice);
+  effectiveMapChoiceRef.current = effectiveMapChoice;
 
   const sfxMutedRef = useRef<boolean>(false);
   const heistStateRef = useRef<HeistState>(heistState);
@@ -482,18 +540,35 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
     }
   }, [activeStake?.gameKey, activeStake?.matchId]);
 
+  // Team Unlock Rule: record map completion once per matchId on EVERY seated player's client on Victory
+  const activeMatchIdForProgression = effectiveSyncedState?.matchId ?? soloMatchIdRef.current;
+  useEffect(() => {
+    if (matchPhase !== 'victory') {
+      setNewlyUnlockedMap(null);
+      return;
+    }
+    if (victoryUnlockMatchIdRef.current === activeMatchIdForProgression) {
+      return;
+    }
+    victoryUnlockMatchIdRef.current = activeMatchIdForProgression;
+    const { updated, newlyUnlocked } = markOneBodyMapCompleted(activeMapId);
+    completedMapsRef.current = updated;
+    setCompletedMaps(updated);
+    setNewlyUnlockedMap(newlyUnlocked);
+  }, [activeMapId, activeMatchIdForProgression, matchPhase]);
+
   // Live bridge refs for Cough button -> Three.js security system (driven by simulation dt)
   const securityRef = useRef<OneBodySecurityController | null>(null);
   const agentPosRef = useRef<{ x: number; z: number }>({
-    x: AGENT_SPAWN.x,
-    z: AGENT_SPAWN.z,
+    x: activeMapDef.spawn.x,
+    z: activeMapDef.spawn.z,
   });
   const coughCooldownRemRef = useRef<number>(0);
   const coughBubbleRemRef = useRef<number>(0);
   const lastCountdownTextRef = useRef<string>('');
   const coughBubbleWorldRef = useRef<{ x: number; z: number }>({
-    x: AGENT_SPAWN.x,
-    z: AGENT_SPAWN.z,
+    x: activeMapDef.spawn.x,
+    z: activeMapDef.spawn.z,
   });
 
   // Helper that patches either real Firestore or the local autostart harness
@@ -745,7 +820,8 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
     if (mp.lastAlert && mp.lastAlert.id !== lastSeenAlertIdRef.current) {
       lastSeenAlertIdRef.current = mp.lastAlert.id;
       pendingSnapToSpawnRef.current = true;
-      securityRef.current?.releaseSpawnCampers(AGENT_SPAWN.x, AGENT_SPAWN.z);
+      const curSpawn = activeMapDefRef.current.spawn;
+      securityRef.current?.releaseSpawnCampers(curSpawn.x, curSpawn.z);
       triggerSecurityAlert(mp.lastAlert.reason, mp.alertsCount);
     } else if (mp.alertsCount !== alertCount) {
       setAlertCount(mp.alertsCount);
@@ -933,55 +1009,80 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
     vaultWheelAngleRef.current = angleRad;
   }, []);
 
-  const handleReplay = useCallback(() => {
-    if (!effectiveIsSoloRef.current) {
-      if (!effectiveIsHostRef.current) return;
-      if (usingHarnessRef.current && harnessRef.current) {
-        const playerIds = harnessRef.current.players.map((p) => getOneBodySeatKey(p.seat));
-        setHarnessState(createInitialOneBodyState(playerIds, Date.now()));
+  const launchRematch = useCallback(
+    (overrideChoice?: OneBodyMapChoice) => {
+      const chosenMapOption = sanitizeOneBodyMapChoice(
+        overrideChoice ?? effectiveMapChoiceRef.current,
+        completedMapsRef.current
+      );
+      setNewlyUnlockedMap(null);
+      if (!effectiveIsSoloRef.current) {
+        if (!effectiveIsHostRef.current) return;
+        if (usingHarnessRef.current && harnessRef.current) {
+          const playerIds = harnessRef.current.players.map((p) => getOneBodySeatKey(p.seat));
+          const nextMapId = resolveUnlockedOneBodyMapId(
+            chosenMapOption,
+            completedMapsRef.current,
+            activeMapDefRef.current.id
+          );
+          setHarnessState(createInitialOneBodyState(playerIds, Date.now(), Math.random, nextMapId));
+          return;
+        }
+        void onRematchOneBody?.(chosenMapOption);
         return;
       }
-      void onRematchOneBody?.();
-      return;
-    }
 
-    soloOutcomeReportedRef.current = false;
-    soloMatchIdRef.current = `onebody-solo-${Date.now()}`;
-    void onRematchOneBody?.();
+      soloOutcomeReportedRef.current = false;
+      soloMatchIdRef.current = `onebody-solo-${Date.now()}`;
+      void onRematchOneBody?.(chosenMapOption);
 
-    stopAllOneBodyContinuousAudio();
-    clearAllInputsRef.current?.();
-    const fresh = createInitialHeistState();
-    const { heistSec, swapSec } = initialTimingsRef.current;
+      stopAllOneBodyContinuousAudio();
+      clearAllInputsRef.current?.();
+      const fresh = createInitialHeistState();
+      const { heistSec, swapSec } = initialTimingsRef.current;
 
-    heistStateRef.current = fresh;
-    vaultWheelAngleRef.current = null;
-    matchPhaseRef.current = 'playing';
-    timeLeftRef.current = heistSec;
-    lastDisplayTimeSecRef.current = Math.ceil(heistSec);
-    courtCircuitRemRef.current = swapSec;
-    lastDisplaySwapSecRef.current = Math.ceil(swapSec);
-    lastSwapWarningStepRef.current = null;
+      heistStateRef.current = fresh;
+      vaultWheelAngleRef.current = null;
+      matchPhaseRef.current = 'playing';
+      timeLeftRef.current = heistSec;
+      lastDisplayTimeSecRef.current = Math.ceil(heistSec);
+      courtCircuitRemRef.current = swapSec;
+      lastDisplaySwapSecRef.current = Math.ceil(swapSec);
+      lastSwapWarningStepRef.current = null;
 
-    setMatchPhase('playing');
-    setDisplayTimeSec(Math.ceil(heistSec));
-    setDisplaySwapSec(Math.ceil(swapSec));
-    setSwapWarningStep(null);
-    setSwapsSurvived(0);
-    setGlitchFlashActive(false);
-    setNewRoleBanner(null);
-    setShowPenaltyBadge(false);
-    setDiamondCutProgress(0);
-    setHeistState(fresh);
-    setWireOrder(generateWireCutSequence());
-    setTumblerTargets(generateSafeTumblerTargets());
-    setAlertCount(0);
-    setActiveAlert(null);
-    setMilestoneToast(null);
-    setRunSeq((n) => n + 1);
-    resetRunSignalRef.current = true;
-    playOneBodyRoleSwitch(sfxMutedRef.current);
-  }, [onRematchOneBody]);
+      setMatchPhase('playing');
+      setDisplayTimeSec(Math.ceil(heistSec));
+      setDisplaySwapSec(Math.ceil(swapSec));
+      setSwapWarningStep(null);
+      setSwapsSurvived(0);
+      setGlitchFlashActive(false);
+      setNewRoleBanner(null);
+      setShowPenaltyBadge(false);
+      setDiamondCutProgress(0);
+      setHeistState(fresh);
+      setWireOrder(generateWireCutSequence());
+      setTumblerTargets(generateSafeTumblerTargets());
+      setAlertCount(0);
+      setActiveAlert(null);
+      setMilestoneToast(null);
+      setRunSeq((n) => n + 1);
+      resetRunSignalRef.current = true;
+      playOneBodyRoleSwitch(sfxMutedRef.current);
+    },
+    [onRematchOneBody]
+  );
+
+  const handleReplay = useCallback(() => {
+    launchRematch();
+  }, [launchRematch]);
+
+  const handlePlayNextMap = useCallback(
+    (nextMapId: OneBodyMapId) => {
+      handleSelectMapChoice(nextMapId);
+      launchRematch(nextMapId);
+    },
+    [handleSelectMapChoice, launchRematch]
+  );
 
   // Mount Three.js WebGL scene once
   useEffect(() => {
@@ -1045,14 +1146,15 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
     renderer.domElement.style.touchAction = 'none';
     container.appendChild(renderer.domElement);
 
+    const initialMapDef = activeMapDefRef.current;
     const scene = new THREE.Scene();
-    const museumBgColor = new THREE.Color(MUSEUM_BG_HEX);
+    const museumBgColor = new THREE.Color(initialMapDef.theme.bgHex);
     const voidBgColor = new THREE.Color(VOID_BG_HEX);
     scene.background = museumBgColor.clone();
-    const fog = new THREE.FogExp2(MUSEUM_BG_HEX, 0.014);
+    const fog = new THREE.FogExp2(initialMapDef.theme.bgHex, 0.014);
     scene.fog = fog;
 
-    // Studio IBL environment kept on all devices (metals + crystal diamond gleam reliably)
+    // Studio IBL environment kept on all devices (metals + crystal diamond + 24K gold gleam reliably)
     const pmrem = new THREE.PMREMGenerator(renderer);
     const roomEnv = new RoomEnvironment();
     const envRT = pmrem.fromScene(roomEnv, 0.04);
@@ -1064,7 +1166,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
     const camera = new THREE.PerspectiveCamera(42, initialW / initialH, 0.08, 120);
     scene.add(camera);
 
-    // --- Studio Neon Museum Lighting (1 shadow caster + <= 4 localized accent pools) ---
+    // --- Studio Lighting (1 shadow caster + <= 4 localized accent pools per map) ---
     const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x0f172a, 0.9);
     scene.add(hemiLight);
 
@@ -1083,54 +1185,185 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
     }
     scene.add(keyLight);
 
-    // Localized museum accent light pools (inside museumGroup so they turn off in blind Legs void)
+    // Dynamic Zero-Leak Map World Builder (keeps WebGLRenderer, RoomEnvironment, and Agent rig intact on rematch)
     const maxAnisotropy = renderer.capabilities.getMaxAnisotropy();
-    const museum = buildMuseumGroup(maxAnisotropy, !isSoftwareGl, isMobileGpu);
-    scene.add(museum.museumGroup);
 
-    // Step 2: Dynamic Museum Security (5 Neon Lasers, 2 Patrolling Guards + Cones, Pooled Cough Ripples)
-    // Added INSIDE museumGroup so hiding museumGroup in blind "Les Jambes" keeps all hazards 100% invisible!
-    const security = buildMuseumSecuritySystem(!isSoftwareGl);
-    museum.museumGroup.add(security.securityGroup);
-    securityRef.current = security;
+    interface MountedMapWorld {
+      mapDef: OneBodyMapDef;
+      museum: MuseumSceneRefs;
+      security: OneBodySecurityController;
+      diamondLight: THREE.PointLight;
+      laserLight: THREE.PointLight;
+      vaultFrontLight: THREE.PointLight;
+      exitLight: THREE.PointLight;
+    }
 
-    const diamondLight = new THREE.PointLight(0x38bdf8, 8.5, 11, 1.7);
-    diamondLight.position.set(0, 3.3, -5.3);
-    museum.museumGroup.add(diamondLight);
+    const mountMapWorld = (nextMapDef: OneBodyMapDef): MountedMapWorld => {
+      const nextMuseum = buildMuseumGroup(maxAnisotropy, !isSoftwareGl, isMobileGpu, nextMapDef);
+      scene.add(nextMuseum.museumGroup);
 
-    const laserLight = new THREE.PointLight(0xff7a1a, 4.8, 8, 1.8);
-    laserLight.position.set(-9.6, 2.3, -2.4);
-    museum.museumGroup.add(laserLight);
+      const isBankMap = nextMapDef.theme.architectureStyle === 'bank';
+      const isLabMap = nextMapDef.theme.architectureStyle === 'lab';
+      const isPenthouseMap = nextMapDef.theme.architectureStyle === 'penthouse';
+      const isRiadMap = nextMapDef.theme.architectureStyle === 'riad';
 
-    const vaultFrontLight = new THREE.PointLight(0x22d3ee, 4.6, 9, 1.8);
-    vaultFrontLight.position.set(0, 2.5, -0.3);
-    museum.museumGroup.add(vaultFrontLight);
+      // Dynamic Map Security added INSIDE museumGroup so blind "Les Jambes" hides 100% of hazards!
+      const nextSecurity = buildMuseumSecuritySystem(
+        !isSoftwareGl,
+        nextMapDef.lasers,
+        nextMapDef.guards,
+        isRiadMap ? 'brass' : 'cyber'
+      );
+      nextMuseum.museumGroup.add(nextSecurity.securityGroup);
+      securityRef.current = nextSecurity;
 
-    const exitLight = new THREE.PointLight(0x10b981, 4.4, 8, 1.8);
-    exitLight.position.set(0, 2.1, 6.85);
-    museum.museumGroup.add(exitLight);
+      const isVerticalDoor = nextMapDef.vaultDoor.d > nextMapDef.vaultDoor.w;
+      const diamondStation = nextMapDef.stations.find((s) => s.id === 'diamond_case');
+      const laserStation = nextMapDef.stations.find((s) => s.id === 'laser_box');
+
+      if (isRiadMap) {
+        hemiLight.color.setHex(0xfff1d6);
+        hemiLight.groundColor.setHex(0x6b442a);
+        hemiLight.intensity = 1.04;
+        keyLight.color.setHex(0xffe4b5);
+        keyLight.intensity = 1.22;
+      } else if (isLabMap) {
+        hemiLight.color.setHex(0x6ee7b7);
+        hemiLight.groundColor.setHex(0x042f2e);
+        hemiLight.intensity = 0.92;
+        keyLight.color.setHex(0xe0f2fe);
+        keyLight.intensity = 1.35;
+      } else if (isPenthouseMap) {
+        hemiLight.color.setHex(0xfda4af);
+        hemiLight.groundColor.setHex(0x1f0a29);
+        hemiLight.intensity = 0.92;
+        keyLight.color.setHex(0xe0f2fe);
+        keyLight.intensity = 1.35;
+      } else {
+        hemiLight.color.setHex(0x93c5fd);
+        hemiLight.groundColor.setHex(0x0f172a);
+        hemiLight.intensity = 0.9;
+        keyLight.color.setHex(0xe0f2fe);
+        keyLight.intensity = 1.35;
+      }
+
+      const nextDiamondLight = new THREE.PointLight(
+        nextMapDef.theme.diamondLightHex,
+        isRiadMap ? 7.8 : isPenthouseMap ? 9.2 : isLabMap ? 9.0 : 8.5,
+        12,
+        1.65
+      );
+      nextDiamondLight.position.set(
+        diamondStation?.x ?? 0,
+        3.3,
+        diamondStation?.z ?? -5.3
+      );
+      nextMuseum.museumGroup.add(nextDiamondLight);
+
+      const nextLaserLight = new THREE.PointLight(
+        isRiadMap ? 0xf59e0b : 0xff7a1a,
+        isRiadMap ? 5.2 : 4.8,
+        8,
+        1.8
+      );
+      nextLaserLight.position.set(
+        (laserStation?.x ?? -11.12) + (laserStation?.normalX ?? 1) * 1.5,
+        2.3,
+        (laserStation?.z ?? -2.4) + (laserStation?.normalZ ?? 0) * 1.5
+      );
+      nextMuseum.museumGroup.add(nextLaserLight);
+
+      // Spotlight pooling outside the vault door (West for Z-axis doors, North for Riad SW vault, South for other X-axis doors)
+      const nextVaultFrontLight = new THREE.PointLight(
+        nextMapDef.theme.vaultDoorLightHex,
+        isRiadMap ? 6.8 : isBankMap ? 7.5 : isLabMap || isPenthouseMap ? 6.4 : 4.6,
+        isBankMap || isRiadMap ? 12 : isLabMap || isPenthouseMap ? 10 : 9,
+        1.7
+      );
+      if (isVerticalDoor) {
+        nextVaultFrontLight.position.set(
+          nextMapDef.vaultDoor.x - 1.5,
+          2.7,
+          nextMapDef.vaultDoor.z
+        );
+      } else if (isRiadMap) {
+        nextVaultFrontLight.position.set(
+          nextMapDef.vaultDoor.x,
+          2.7,
+          nextMapDef.vaultDoor.z - 1.5
+        );
+      } else {
+        nextVaultFrontLight.position.set(
+          nextMapDef.vaultDoor.x,
+          isBankMap || isPenthouseMap ? 2.9 : 2.5,
+          nextMapDef.vaultDoor.z + 1.5
+        );
+      }
+      nextMuseum.museumGroup.add(nextVaultFrontLight);
+
+      const nextExitLight = new THREE.PointLight(
+        isRiadMap ? 0xfbbf24 : 0x10b981,
+        isRiadMap ? 5.2 : 4.4,
+        8,
+        1.8
+      );
+      nextExitLight.position.set(nextMapDef.exitZone.x, 2.1, nextMapDef.exitZone.z);
+      nextMuseum.museumGroup.add(nextExitLight);
+
+      if (isLabMap) {
+        // Dedicated emerald bio-energy core pool inside museumGroup (auto-hidden when blind & auto-disposed on switch)
+        const coreLight = new THREE.PointLight(0x10b981, 8.2, 14, 1.55);
+        coreLight.position.set(-2.2, 2.5, -0.4);
+        nextMuseum.museumGroup.add(coreLight);
+      } else if (isPenthouseMap) {
+        // Shimmering turquoise-aqua pool glow radiating over the central Infinity Pool & Fire-Pit
+        const poolLight = new THREE.PointLight(0x22d3ee, 7.6, 13, 1.55);
+        poolLight.position.set(1.6, 2.3, 2.2);
+        nextMuseum.museumGroup.add(poolLight);
+      } else if (isRiadMap) {
+        // Warm golden Marrakech courtyard lantern glow over the Central Marble Fountain & Orange Trees
+        const courtyardLight = new THREE.PointLight(0xf59e0b, 6.0, 17, 1.45);
+        courtyardLight.position.set(0, 3.4, 0);
+        nextMuseum.museumGroup.add(courtyardLight);
+      }
+
+      museumBgColor.setHex(nextMapDef.theme.bgHex);
+      fog.color.setHex(nextMapDef.theme.bgHex);
+
+      return {
+        mapDef: nextMapDef,
+        museum: nextMuseum,
+        security: nextSecurity,
+        diamondLight: nextDiamondLight,
+        laserLight: nextLaserLight,
+        vaultFrontLight: nextVaultFrontLight,
+        exitLight: nextExitLight,
+      };
+    };
+
+    let activeWorld = mountMapWorld(initialMapDef);
 
     // Optional test harness starting position near a station (or preserve live agent pose on WebGL restore)
     const testNearStationId = harnessRef.current?.nearStation ?? null;
     const testNearStationDef = testNearStationId
-      ? MUSEUM_STATIONS.find((s) => s.id === testNearStationId) ?? null
+      ? activeWorld.mapDef.stations.find((s) => s.id === testNearStationId) ?? null
       : null;
     const restoringWebGl = webglRestoreSeq > 0;
     const startX = restoringWebGl
       ? agentPosRef.current.x
       : testNearStationDef
         ? testNearStationDef.x + testNearStationDef.normalX * 1.15
-        : AGENT_SPAWN.x;
+        : activeWorld.mapDef.spawn.x;
     const startZ = restoringWebGl
       ? agentPosRef.current.z
       : testNearStationDef
         ? testNearStationDef.z + testNearStationDef.normalZ * 1.15
-        : AGENT_SPAWN.z;
+        : activeWorld.mapDef.spawn.z;
 
     // Build Secret Agent rig & attach dedicated blind-mode glow light
     const agentRig = buildAgentRig(!isSoftwareGl);
     agentRig.root.position.set(startX, 0, startZ);
-    agentRig.root.rotation.y = AGENT_SPAWN.yaw;
+    agentRig.root.rotation.y = activeWorld.mapDef.spawn.yaw;
     scene.add(agentRig.root);
 
     const blindAgentLight = new THREE.PointLight(0x22d3ee, 0, 9, 1.5);
@@ -1147,7 +1380,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
       z: startZ,
       vx: 0,
       vz: 0,
-      yaw: AGENT_SPAWN.yaw,
+      yaw: activeWorld.mapDef.spawn.yaw,
       stridePhase: 0,
       speedNorm: 0,
       bumpAlpha: 0,
@@ -1155,8 +1388,8 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
       lastBumpAtMs: 0,
       cameraShake: 0,
       invulnerableRemSec: 0,
-      vaultDoorSlide: 0,
-      vitrineLift: 0,
+      vaultDoorSlide: heistStateRef.current.vaultDoorOpen ? 1 : 0,
+      vitrineLift: heistStateRef.current.hasDiamond ? 1.05 : 0,
     };
 
     // Pre-allocated scratch vectors (zero per-frame allocations)
@@ -1341,14 +1574,31 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
       const activeRoleNow = roleRef.current;
       let stillPlaying = matchPhaseRef.current === 'playing' && (isSolo || mp !== null);
 
-      // 0. Handle Replay / Rematch Reset inside Three.js simulation loop (zero WebGL remount)
+      // 0a. Zero-Leak Dynamic Map Rebuild when activeMapId changes (e.g. Host switches map on Rematch)
+      if (activeMapDefRef.current.id !== activeWorld.mapDef.id) {
+        scene.remove(activeWorld.museum.museumGroup);
+        disposeObject3D(activeWorld.museum.museumGroup);
+        activeWorld = mountMapWorld(activeMapDefRef.current);
+        currentRoleApplied = null;
+        currentHandsHadStation = null;
+        snapNextCameraFrame = true;
+        resetRunSignalRef.current = true;
+      }
+
+      const mapDef = activeWorld.mapDef;
+      const museum = activeWorld.museum;
+      const security = activeWorld.security;
+      const diamondLight = activeWorld.diamondLight;
+      const exitLight = activeWorld.exitLight;
+
+      // 0b. Handle Replay / Rematch Reset inside Three.js simulation loop (zero WebGL remount)
       if (resetRunSignalRef.current) {
         resetRunSignalRef.current = false;
-        agentState.x = AGENT_SPAWN.x;
-        agentState.z = AGENT_SPAWN.z;
+        agentState.x = mapDef.spawn.x;
+        agentState.z = mapDef.spawn.z;
         agentState.vx = 0;
         agentState.vz = 0;
-        agentState.yaw = AGENT_SPAWN.yaw;
+        agentState.yaw = mapDef.spawn.yaw;
         agentState.bumpAlpha = 0;
         agentState.cameraShake = 0;
         agentState.invulnerableRemSec = 0;
@@ -1359,7 +1609,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
         setCoughCoolingDown(false);
         setCoughCountdownLabel('');
         for (let i = 0; i < security.guards.length; i++) {
-          const def = MUSEUM_GUARDS[i];
+          const def = mapDef.guards[i];
           const g = security.guards[i];
           if (def && g) {
             g.x = def.startX;
@@ -1379,11 +1629,11 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
       if (pendingSnapToSpawnRef.current) {
         pendingSnapToSpawnRef.current = false;
         agentState.invulnerableRemSec = ALERT_IMMUNITY_MS / 1000;
-        agentState.x = AGENT_SPAWN.x;
-        agentState.z = AGENT_SPAWN.z;
+        agentState.x = mapDef.spawn.x;
+        agentState.z = mapDef.spawn.z;
         agentState.vx = 0;
         agentState.vz = 0;
-        agentState.yaw = AGENT_SPAWN.yaw;
+        agentState.yaw = mapDef.spawn.yaw;
         agentState.bumpAlpha = 0;
         agentState.cameraShake = 0.28;
       }
@@ -1537,7 +1787,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
       // 1. Movement Physics (Local Authority when Solo Legs OR Multiplayer assigned 'legs'; Smooth 60fps Interpolation otherwise)
       const isLocalLegsAuthority = canControlLegs(mode, myAssignedRole, activeRoleNow);
       const heist = heistStateRef.current;
-      const activeWalls = getActiveMuseumWalls(heist.vaultDoorOpen);
+      const activeWalls = getActiveMapWalls(mapDef, heist.vaultDoorOpen);
 
       let frameSpeed = 0;
 
@@ -1695,14 +1945,14 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
         if (secRes.trippedLaserId || secRes.spottingGuardId) {
           const kind: SecurityAlertKind = secRes.trippedLaserId ? 'laser' : 'guard';
           agentState.invulnerableRemSec = ALERT_IMMUNITY_MS / 1000;
-          agentState.x = AGENT_SPAWN.x;
-          agentState.z = AGENT_SPAWN.z;
+          agentState.x = mapDef.spawn.x;
+          agentState.z = mapDef.spawn.z;
           agentState.vx = 0;
           agentState.vz = 0;
-          agentState.yaw = AGENT_SPAWN.yaw;
+          agentState.yaw = mapDef.spawn.yaw;
           agentState.bumpAlpha = 0;
           agentState.cameraShake = 0.28;
-          security.releaseSpawnCampers(AGENT_SPAWN.x, AGENT_SPAWN.z);
+          security.releaseSpawnCampers(mapDef.spawn.x, mapDef.spawn.z);
 
           if (isSolo) {
             const penalizedSec = applySecurityAlertPenalty(
@@ -1775,7 +2025,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
         heist.hasDiamond &&
         !heist.extracted
       ) {
-        const nextHeist = evaluateExtraction(heist, agentState.x, agentState.z);
+        const nextHeist = evaluateExtraction(heist, agentState.x, agentState.z, mapDef.exitZone);
         if (nextHeist.extracted) {
           heistStateRef.current = nextHeist;
           setHeistState(nextHeist);
@@ -1840,7 +2090,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
       }
 
       // 3. Continuous Station Proximity Check (<= 2.5 units)
-      const nearest = findNearestStation(agentState.x, agentState.z, MUSEUM_STATIONS);
+      const nearest = findNearestStation(agentState.x, agentState.z, mapDef.stations);
       const nearestId: OneBodyStationId | null = nearest ? nearest.station.id : null;
       if (nearestId !== lastStationIdRef.current) {
         lastStationIdRef.current = nearestId;
@@ -1860,6 +2110,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
         currentRoleApplied = activeRoleNow;
         currentHandsHadStation = handsHasStation;
 
+        const isRiadScene = mapDef.theme.architectureStyle === 'riad';
         if (activeRoleNow === 'eyes') {
           museum.museumGroup.visible = true;
           agentRig.root.visible = true;
@@ -1867,9 +2118,9 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
           fpHands.root.visible = false;
           scene.background = museumBgColor;
           fog.color.copy(museumBgColor);
-          fog.density = 0.013;
-          hemiLight.intensity = 0.92;
-          keyLight.intensity = 1.35;
+          fog.density = isRiadScene ? 0.008 : 0.013;
+          hemiLight.intensity = isRiadScene ? 1.04 : 0.92;
+          keyLight.intensity = isRiadScene ? 1.22 : 1.35;
           blindAgentLight.intensity = 0;
           snapNextCameraFrame = true;
         } else if (activeRoleNow === 'legs') {
@@ -1892,9 +2143,9 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
           fpHands.root.visible = !handsHasStation;
           scene.background = museumBgColor;
           fog.color.copy(museumBgColor);
-          fog.density = 0.018;
-          hemiLight.intensity = 1.05;
-          keyLight.intensity = 1.45;
+          fog.density = isRiadScene ? 0.011 : 0.018;
+          hemiLight.intensity = isRiadScene ? 1.12 : 1.05;
+          keyLight.intensity = isRiadScene ? 1.32 : 1.45;
           blindAgentLight.intensity = 0;
           if (isFirstSwitch) {
             snapNextCameraFrame = true;
@@ -1966,9 +2217,10 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
         const targetDoorSlide = heist.vaultDoorOpen ? 1 : 0;
         agentState.vaultDoorSlide +=
           (targetDoorSlide - agentState.vaultDoorSlide) * Math.min(1, dt * 4.5);
-        const leafOffsetX = 0.725 + agentState.vaultDoorSlide * 1.42;
-        museum.vaultDoorLeft.position.x = -leafOffsetX;
-        museum.vaultDoorRight.position.x = leafOffsetX;
+        const leafOffset =
+          museum.vaultDoorClosedOffset + agentState.vaultDoorSlide * museum.vaultDoorSlideDist;
+        museum.vaultDoorLeft.position.x = -leafOffset;
+        museum.vaultDoorRight.position.x = leafOffset;
 
         const leftUnlockedColor = heist.vaultLockSolved ? COLOR_LED_GREEN : COLOR_LED_RED;
         const rightUnlockedColor = heist.keypadSolved ? COLOR_LED_GREEN : COLOR_LED_RED;
@@ -2037,20 +2289,121 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
           kpMat.emissiveIntensity = 0.7 + 1.6 * (0.5 + 0.5 * Math.sin(elapsed * 4.5));
         }
 
+        const isRiadStyle = mapDef.theme.architectureStyle === 'riad';
         const exitPulse = 0.5 + 0.5 * Math.sin(elapsed * (heist.hasDiamond ? 8.5 : 4.2));
-        museum.exitPadMat.emissiveIntensity = heist.hasDiamond ? 0.52 + exitPulse * 0.42 : 0.24;
-        museum.exitNeonMat.emissiveIntensity = heist.hasDiamond ? 2.8 + exitPulse * 1.1 : 1.85;
-        exitLight.intensity = heist.hasDiamond ? 9.5 + exitPulse * 3.0 : 4.4;
+        museum.exitPadMat.emissiveIntensity = isRiadStyle
+          ? heist.hasDiamond
+            ? 0.36 + exitPulse * 0.26
+            : 0.14
+          : heist.hasDiamond
+            ? 0.52 + exitPulse * 0.42
+            : 0.24;
+        museum.exitNeonMat.emissiveIntensity = isRiadStyle
+          ? heist.hasDiamond
+            ? 1.15 + exitPulse * 0.48
+            : 0.28
+          : heist.hasDiamond
+            ? 2.8 + exitPulse * 1.1
+            : 1.85;
+        exitLight.intensity = heist.hasDiamond ? 9.5 + exitPulse * 3.0 : isRiadStyle ? 5.2 : 4.4;
 
         museum.exitChevrons.forEach((chev, idx) => {
           const wave = 0.5 + 0.5 * Math.sin(elapsed * (heist.hasDiamond ? 7.5 : 4.2) - idx * 1.3);
           (chev.material as THREE.MeshBasicMaterial).opacity =
             (heist.hasDiamond ? 0.55 : 0.32) + wave * (heist.hasDiamond ? 0.45 : 0.68);
         });
+
+        // Secret Lab animated centerpiece: counter-rotating Holographic Bio-Server Core, Cryo Pods & NW Beacons
+        if (museum.labCoreRingEmerald) {
+          museum.labCoreRingEmerald.rotation.z = elapsed * 0.85;
+          museum.labCoreRingEmerald.rotation.y = elapsed * 0.4;
+        }
+        if (museum.labCoreRingMagenta) {
+          museum.labCoreRingMagenta.rotation.z = -elapsed * 0.72;
+          museum.labCoreRingMagenta.rotation.y = -elapsed * 0.5;
+        }
+        if (museum.labCoreEnergyColumn) {
+          const coreMat = museum.labCoreEnergyColumn.material as THREE.MeshStandardMaterial;
+          coreMat.emissiveIntensity = 1.9 + 0.65 * Math.sin(elapsed * 2.8);
+        }
+        if (museum.labCoreServerLeds && museum.labCoreServerLeds.length > 0) {
+          for (let i = 0; i < museum.labCoreServerLeds.length; i++) {
+            const ledMat = museum.labCoreServerLeds[i].material as THREE.MeshStandardMaterial;
+            const pulse = 0.5 + 0.5 * Math.sin(elapsed * (3.1 + (i % 4) * 1.1) + i * 0.9);
+            ledMat.emissiveIntensity = pulse > 0.62 ? 2.3 : 0.45;
+          }
+        }
+        if (museum.labCryoCores && museum.labCryoCores.length > 0) {
+          for (let i = 0; i < museum.labCryoCores.length; i++) {
+            const core = museum.labCryoCores[i];
+            core.position.y = 1.12 + Math.sin(elapsed * 2.0 + i * 1.45) * 0.08;
+            core.rotation.y = elapsed * 0.9 + i * 0.8;
+          }
+        }
+        if (museum.labExitBeacons && museum.labExitBeacons.length > 0) {
+          for (let i = 0; i < museum.labExitBeacons.length; i++) {
+            const beaconMat = museum.labExitBeacons[i].material as THREE.MeshStandardMaterial;
+            beaconMat.emissiveIntensity = heist.hasDiamond
+              ? 2.4 + 1.0 * Math.sin(elapsed * 7.0 + i * 0.8)
+              : 1.4 + 0.65 * Math.sin(elapsed * 2.8 + i * 0.8);
+          }
+        }
+
+        // Cyber Penthouse animated centerpiece: Infinity Pool shimmer, Fire-Pit flame core & NE Helipad aviation beacons
+        if (museum.penthousePoolWaterMat) {
+          museum.penthousePoolWaterMat.emissiveIntensity = 0.85 + 0.22 * Math.sin(elapsed * 2.2);
+        }
+        if (museum.penthouseFireCore) {
+          museum.penthouseFireCore.rotation.y = elapsed * 1.1;
+          museum.penthouseFireCore.position.y = 1.24 + Math.sin(elapsed * 3.8) * 0.04;
+          const fireMat = museum.penthouseFireCore.material as THREE.MeshStandardMaterial;
+          fireMat.emissiveIntensity = 1.25 + 0.3 * Math.sin(elapsed * 5.2);
+        }
+        if (museum.penthouseFireHalo) {
+          museum.penthouseFireHalo.rotation.z = elapsed * 0.65;
+          museum.penthouseFireHalo.rotation.y = elapsed * 0.45;
+        }
+        if (museum.penthouseHelipadBeacons && museum.penthouseHelipadBeacons.length > 0) {
+          for (let i = 0; i < museum.penthouseHelipadBeacons.length; i++) {
+            const bMat = museum.penthouseHelipadBeacons[i].material as THREE.MeshStandardMaterial;
+            const blink = Math.sin(elapsed * (heist.hasDiamond ? 8.5 : 3.8) + i * 1.57);
+            bMat.emissiveIntensity = heist.hasDiamond
+              ? blink > 0 ? 3.2 : 1.0
+              : blink > 0.25 ? 2.4 : 0.65;
+          }
+        }
+
+        // Royal Riad animated centerpiece: turquoise fountain shimmer, gentle water-jet plume, expanding ripple & flickering brass lanterns
+        if (museum.riadWaterMat) {
+          museum.riadWaterMat.emissiveIntensity = 0.28 + 0.14 * Math.sin(elapsed * 2.4);
+        }
+        if (museum.riadWaterJet) {
+          const jetPulse = 0.9 + 0.16 * Math.sin(elapsed * 6.2);
+          museum.riadWaterJet.scale.set(1, jetPulse, 1);
+          museum.riadWaterJet.rotation.y = elapsed * 1.6;
+        }
+        if (museum.riadWaterRipple) {
+          const ripPhase = (elapsed * 0.55) % 1;
+          const ripScale = 0.65 + ripPhase * 1.55;
+          museum.riadWaterRipple.scale.set(ripScale, ripScale, 1);
+          (museum.riadWaterRipple.material as THREE.MeshBasicMaterial).opacity =
+            (1 - ripPhase) * 0.62;
+        }
+        if (museum.riadLanternFlames && museum.riadLanternFlames.length > 0) {
+          for (let i = 0; i < museum.riadLanternFlames.length; i++) {
+            const fMat = museum.riadLanternFlames[i].material as THREE.MeshStandardMaterial;
+            fMat.emissiveIntensity =
+              1.75 + 0.45 * Math.sin(elapsed * (5.2 + (i % 3) * 1.1) + i * 1.7);
+          }
+        }
         museum.exitCurtains.forEach((curtain) => {
-          (curtain.material as THREE.MeshBasicMaterial).opacity = heist.hasDiamond
-            ? 0.28 + 0.14 * Math.sin(elapsed * 5.2)
-            : 0.12 + 0.07 * Math.sin(elapsed * 2.6);
+          (curtain.material as THREE.MeshBasicMaterial).opacity = isRiadStyle
+            ? heist.hasDiamond
+              ? 0.2 + 0.1 * Math.sin(elapsed * 5.2)
+              : 0.06 + 0.03 * Math.sin(elapsed * 2.6)
+            : heist.hasDiamond
+              ? 0.28 + 0.14 * Math.sin(elapsed * 5.2)
+              : 0.12 + 0.07 * Math.sin(elapsed * 2.6);
         });
 
         const posAttr = museum.dustPoints.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -2356,6 +2709,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
     <div
       dir={isRTL ? 'rtl' : 'ltr'}
       data-testid="onebody-game"
+      data-map-id={activeMapId}
       data-mode={effectiveMode}
       data-assigned-role={assignedRole ?? 'solo'}
       data-phase={matchPhase}
@@ -2515,17 +2869,29 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
                   alertCount > 0 ? 'text-rose-400' : 'text-amber-400'
                 }`}
               />
-              <span>{t.oneBodyAlertsLabel}:</span>
+              <span className="hidden sm:inline">{t.oneBodyAlertsLabel}:</span>
               <span dir="ltr">{alertCount}</span>
             </div>
 
             {activeRole === 'eyes' && (
               <div
                 data-testid="onebody-cctv-badge"
-                className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#07101f]/90 border border-rose-500/45 text-[11px] font-mono font-bold tracking-wider text-rose-200 shadow-[0_4px_14px_rgba(0,0,0,0.45)]"
+                className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-lg bg-[#07101f]/92 border text-[10px] sm:text-[11px] font-bold tracking-wider shadow-[0_4px_14px_rgba(0,0,0,0.45)] max-w-[148px] sm:max-w-none truncate ${
+                  activeMapId === 'bank'
+                    ? 'border-amber-400/60 text-amber-100'
+                    : 'border-rose-500/45 text-rose-200'
+                }`}
               >
-                <span className="w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_8px_#f43f5e]" />
-                <span>{t.oneBodyCctvRec}</span>
+                <span className="w-2 h-2 rounded-full bg-rose-500 shadow-[0_0_8px_#f43f5e] shrink-0" />
+                <span dir="ltr" className="hidden sm:inline font-mono text-rose-200">
+                  CAM-01
+                </span>
+                <span aria-hidden="true" className="hidden sm:inline opacity-50">
+                  •
+                </span>
+                <span className="truncate">
+                  {lang === 'ar' ? activeMapName : activeMapName.toUpperCase()}
+                </span>
               </div>
             )}
 
@@ -2857,7 +3223,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
           </div>
         )}
 
-      {/* Step 4/5/6: AAA Victory & Defeat Debrief Screens (VIP Coin Payout Pill + Post-Game 300x250 Ad Slot) */}
+      {/* Step 4/5/6 + Multi-Map: AAA Victory & Defeat Debrief Screens (Host Map Selector + Sequential Unlocks + VIP Coin Payout + Post-Game Ad) */}
       {(matchPhase === 'victory' || matchPhase === 'defeat') && (
         <OneBodyEndOverlay
           outcome={matchPhase}
@@ -2869,7 +3235,14 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
           sfxMuted={sfxMuted}
           isMultiplayer={!effectiveIsSolo}
           isHost={effectiveIsHost}
+          activeMapId={activeMapId}
+          selectedMapChoice={effectiveMapChoice}
+          completedMaps={completedMaps}
+          newlyUnlockedMap={newlyUnlockedMap}
+          nextUnlockedMap={getNextUnlockedMapAfter(activeMapId, completedMaps)}
+          onSelectMapChoice={handleSelectMapChoice}
           onPlayAgain={handleReplay}
+          onPlayNextMap={handlePlayNextMap}
           onReturnToSalon={onReturnToRoomMenu}
           onLeaveMatch={onLeaveRoom ?? onReturnToRoomMenu}
         />
