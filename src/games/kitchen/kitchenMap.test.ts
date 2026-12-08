@@ -8,6 +8,7 @@ import {
   RIAD_KITCHEN_MAP,
   buildSolidCounterRects,
   findTargetedCounterTile,
+  getKitchenMap,
   isWalkableTileKind,
   resolveKitchenMovement,
   tileKey,
@@ -133,3 +134,18 @@ test('findTargetedCounterTile highlights the exact counter directly in front of 
   assert.equal(targetIsland?.row, 4);
   assert.equal(targetIsland?.kind, 'cutting_board');
 });
+
+test('getKitchenMap always returns a valid KitchenMapDef fallback for unknown, random, or non-string ids', () => {
+  assert.equal(getKitchenMap('riad_kitchen').id, 'riad_kitchen');
+  assert.equal(getKitchenMap('jemaa_night').id, 'jemaa_night');
+  assert.equal(getKitchenMap('royal_wedding').id, 'royal_wedding');
+
+  assert.equal(getKitchenMap('random').id, 'riad_kitchen');
+  assert.equal(getKitchenMap(undefined).id, 'riad_kitchen');
+  assert.equal(getKitchenMap(null).id, 'riad_kitchen');
+  assert.equal(getKitchenMap('').id, 'riad_kitchen');
+  assert.equal(getKitchenMap('nonexistent_map').id, 'riad_kitchen');
+  assert.equal(getKitchenMap(42).id, 'riad_kitchen');
+  assert.equal(getKitchenMap({}).id, 'riad_kitchen');
+});
+

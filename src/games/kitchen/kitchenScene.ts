@@ -1,11 +1,10 @@
 import * as THREE from 'three';
 import {
-  KITCHEN_DIRTY_RETURN_TILE,
-  KITCHEN_WASH_SINK_TILE,
   tileKey,
   tileToWorld,
   type KitchenCarryItem,
   type KitchenMapDef,
+  type KitchenMapId,
   type KitchenTileDef,
 } from './kitchenMap';
 import type { IngredientId } from './kitchenRecipes';
@@ -137,6 +136,233 @@ function createMoroccanZelligeTexture(maxAnisotropy: number): THREE.CanvasTextur
     drawCornerDiamond(size, 0);
     drawCornerDiamond(0, size);
     drawCornerDiamond(size, size);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(7, 5);
+  tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+export interface KitchenSceneAtmosphere {
+  bgHex: number;
+  fogDensity: number;
+  hemiSky: number;
+  hemiGround: number;
+  hemiIntensity: number;
+  keyColor: number;
+  keyIntensity: number;
+  hearthColor: number;
+  hearthIntensity: number;
+  rimColor: number;
+  rimIntensity: number;
+}
+
+/**
+ * Returns the 100% NON-NEON warm atmospheric lighting & backdrop palette for each Moroccan kitchen.
+ */
+export function getKitchenSceneAtmosphere(mapId: KitchenMapId): KitchenSceneAtmosphere {
+  if (mapId === 'jemaa_night') {
+    return {
+      bgHex: 0x120e1d,
+      fogDensity: 0.013,
+      hemiSky: 0xffd28c,
+      hemiGround: 0x3b2417,
+      hemiIntensity: 0.94,
+      keyColor: 0xffcb7d,
+      keyIntensity: 1.32,
+      hearthColor: 0xff8a30,
+      hearthIntensity: 1.48,
+      rimColor: 0xd97706,
+      rimIntensity: 0.62,
+    };
+  }
+  if (mapId === 'royal_wedding') {
+    return {
+      bgHex: 0x261b14,
+      fogDensity: 0.0095,
+      hemiSky: 0xfff9eb,
+      hemiGround: 0x8a6d3b,
+      hemiIntensity: 1.2,
+      keyColor: 0xfff6e0,
+      keyIntensity: 1.44,
+      hearthColor: 0xf5b942,
+      hearthIntensity: 1.18,
+      rimColor: 0x0f766e,
+      rimIntensity: 0.52,
+    };
+  }
+  // Map #1 (`riad_kitchen`) — exact original warm sunlit Marrakech palette
+  return {
+    bgHex: 0x261a14,
+    fogDensity: 0.011,
+    hemiSky: 0xfff3db,
+    hemiGround: 0x6b3e26,
+    hemiIntensity: 1.05,
+    keyColor: 0xfff5e4,
+    keyIntensity: 1.35,
+    hearthColor: 0xffa94d,
+    hearthIntensity: 1.1,
+    rimColor: 0x14b8a6,
+    rimIntensity: 0.45,
+  };
+}
+
+/**
+ * Procedural 256x256 warm Marrakech sandstone & terracotta plaza cobblestone floor texture
+ * for Jemaa el-Fna Night Market — zero external images.
+ */
+function createJemaaCobblestoneTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    // Deep warm mortar bed
+    ctx.fillStyle = '#4A3122';
+    ctx.fillRect(0, 0, size, size);
+
+    const palette = ['#8C6245', '#7B543B', '#A17554', '#6F4B34', '#946849'];
+    const rows = 4;
+    const rowH = size / rows;
+
+    for (let r = 0; r < rows; r++) {
+      const offset = r % 2 === 0 ? 0 : 32;
+      const cols = 4;
+      const colW = size / cols;
+      for (let c = -1; c <= cols; c++) {
+        const x = c * colW + offset;
+        const y = r * rowH;
+        const color = palette[(r * 5 + (c + 2) * 3) % palette.length];
+        ctx.fillStyle = color;
+        const pad = 3.5;
+        ctx.beginPath();
+        ctx.roundRect(x + pad, y + pad, colW - pad * 2, rowH - pad * 2, 7);
+        ctx.fill();
+
+        // Warm top bevel highlight catching golden bazaar lantern light
+        ctx.strokeStyle = 'rgba(255, 224, 178, 0.16)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(x + pad + 4, y + pad + 2);
+        ctx.lineTo(x + colW - pad - 4, y + pad + 2);
+        ctx.stroke();
+
+        // Subtle lower shadow edge
+        ctx.strokeStyle = 'rgba(28, 16, 10, 0.28)';
+        ctx.beginPath();
+        ctx.moveTo(x + pad + 4, y + rowH - pad - 2);
+        ctx.lineTo(x + colW - pad - 4, y + rowH - pad - 2);
+        ctx.stroke();
+      }
+    }
+
+    // Subtle sandstone mineral grain speckles
+    for (let i = 0; i < 240; i++) {
+      const gx = (i * 59) % size;
+      const gy = (i * 107) % size;
+      ctx.fillStyle = i % 3 === 0 ? 'rgba(255, 214, 153, 0.08)' : 'rgba(30, 18, 12, 0.1)';
+      ctx.fillRect(gx, gy, 2.5, 2.5);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(7, 5);
+  tex.anisotropy = Math.min(8, Math.max(1, maxAnisotropy));
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Procedural 256x256 polished cream Carrara marble floor inlaid with 24K antique-gold
+ * & deep emerald Moroccan octagram medallions for Royal Wedding Banquet — zero external images.
+ */
+function createRoyalMarbleTexture(maxAnisotropy: number): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+
+  if (ctx) {
+    // Luminous polished cream Carrara marble base
+    ctx.fillStyle = '#F4EDE1';
+    ctx.fillRect(0, 0, size, size);
+
+    // Delicate warm marble veining across the slab
+    ctx.strokeStyle = 'rgba(196, 174, 142, 0.28)';
+    ctx.lineWidth = 1.6;
+    for (let v = 0; v < 7; v++) {
+      ctx.beginPath();
+      const startY = v * 38 + 12;
+      ctx.moveTo(0, startY);
+      ctx.bezierCurveTo(size * 0.3, startY - 14, size * 0.65, startY + 18, size, startY - 6);
+      ctx.stroke();
+    }
+
+    // Double antique-gold filigree tile border
+    ctx.strokeStyle = '#C99A3B';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(3, 3, size - 6, size - 6);
+    ctx.strokeStyle = 'rgba(15, 118, 110, 0.38)';
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(11, 11, size - 22, size - 22);
+
+    const drawRoyalMedallion = (cx: number, cy: number, radius: number) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      const s = radius * 1.42;
+
+      // Outer 24K gold octagram halo
+      ctx.fillStyle = '#C99A3B';
+      ctx.fillRect(-s * 0.56, -s * 0.56, s * 1.12, s * 1.12);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-s * 0.56, -s * 0.56, s * 1.12, s * 1.12);
+
+      // Deep emerald palace core octagram
+      ctx.fillStyle = '#0F766E';
+      ctx.fillRect(-s * 0.44, -s * 0.44, s * 0.88, s * 0.88);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-s * 0.44, -s * 0.44, s * 0.88, s * 0.88);
+
+      // Luminous ivory & gold rosette center
+      ctx.fillStyle = '#FBF6EC';
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 0.34, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#D4A43E';
+      ctx.beginPath();
+      ctx.arc(0, 0, radius * 0.16, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    // Grand centerpiece octagram + 4 corner gold inlays
+    drawRoyalMedallion(size / 2, size / 2, 34);
+    const drawCornerInlay = (cx: number, cy: number) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = '#C99A3B';
+      ctx.fillRect(-10, -10, 20, 20);
+      ctx.fillStyle = '#0F766E';
+      ctx.fillRect(-5, -5, 10, 10);
+      ctx.restore();
+    };
+    drawCornerInlay(0, 0);
+    drawCornerInlay(size, 0);
+    drawCornerInlay(0, size);
+    drawCornerInlay(size, size);
   }
 
   const tex = new THREE.CanvasTexture(canvas);
@@ -825,15 +1051,77 @@ export function createCarryItemMesh(item: KitchenCarryItem, enableShadows: boole
   return g;
 }
 
+export interface KitchenChefSlotTheme {
+  slot: 0 | 1 | 2 | 3;
+  apronHex: number;
+  trimHex: number;
+  hatStyle: 'fez' | 'toque';
+  ringColor: number;
+  ringHexCss: string;
+  pillBgCss: string;
+}
+
+export const KITCHEN_CHEF_SLOT_THEMES: readonly KitchenChefSlotTheme[] = [
+  {
+    slot: 0,
+    apronHex: 0x0f766e, // Emerald
+    trimHex: 0xd4a23c, // Gold
+    hatStyle: 'fez',
+    ringColor: 0x10b981,
+    ringHexCss: '#10B981',
+    pillBgCss: 'rgba(15, 118, 110, 0.94)',
+  },
+  {
+    slot: 1,
+    apronHex: 0x1d4ed8, // Royal Sapphire
+    trimHex: 0xd4a23c, // Gold
+    hatStyle: 'toque',
+    ringColor: 0x38bdf8,
+    ringHexCss: '#38BDF8',
+    pillBgCss: 'rgba(29, 78, 216, 0.94)',
+  },
+  {
+    slot: 2,
+    apronHex: 0xc2592b, // Terracotta Saffron
+    trimHex: 0xfef3c7, // Cream
+    hatStyle: 'fez',
+    ringColor: 0xf59e0b,
+    ringHexCss: '#F59E0B',
+    pillBgCss: 'rgba(180, 83, 9, 0.94)',
+  },
+  {
+    slot: 3,
+    apronHex: 0x7e22ce, // Amethyst Plum
+    trimHex: 0xd4a23c, // Gold
+    hatStyle: 'toque',
+    ringColor: 0xec4899,
+    ringHexCss: '#EC4899',
+    pillBgCss: 'rgba(126, 34, 206, 0.94)',
+  },
+] as const;
+
+export function getKitchenChefSlotTheme(slotIndex: number): KitchenChefSlotTheme {
+  const safe = ((Math.trunc(slotIndex) % 4) + 4) % 4;
+  return KITCHEN_CHEF_SLOT_THEMES[safe];
+}
+
 /**
  * Builds the charming 3D Low-Poly Moroccan Chef avatar with white culinary jacket,
- * emerald/gold apron, bobbing walk animation, outstretched carrying hands, and choice of
- * traditional red Moroccan Fez (`tarboush`) or white Chef Toque.
+ * slot-distinct apron & embroidered belt, glowing color-coded floor ring, bobbing walk animation,
+ * outstretched carrying hands, and traditional red Moroccan Fez (`tarboush`) or white Chef Toque.
  */
 export function buildKitchenChefRig(
-  hatStyle: 'fez' | 'toque',
+  slotOrHat: number | 'fez' | 'toque',
   enableShadows: boolean,
 ): KitchenChefRig {
+  const theme: KitchenChefSlotTheme =
+    typeof slotOrHat === 'number'
+      ? getKitchenChefSlotTheme(slotOrHat)
+      : slotOrHat === 'toque'
+        ? KITCHEN_CHEF_SLOT_THEMES[1]
+        : KITCHEN_CHEF_SLOT_THEMES[0];
+  const hatStyle = typeof slotOrHat === 'number' ? theme.hatStyle : slotOrHat;
+
   const root = new THREE.Group();
   const bodyGroup = new THREE.Group();
   root.add(bodyGroup);
@@ -846,7 +1134,7 @@ export function buildKitchenChefRig(
 
   // Soft contact shadow disc grounded at floor level (prevents floating)
   const shadowDisc = new THREE.Mesh(
-    new THREE.CircleGeometry(0.46, 20),
+    new THREE.CircleGeometry(0.45, 20),
     new THREE.MeshBasicMaterial({
       color: 0x2c1b0e,
       transparent: true,
@@ -858,9 +1146,31 @@ export function buildKitchenChefRig(
   shadowDisc.position.y = 0.018;
   root.add(shadowDisc);
 
+  // Crisp glowing player-colored ground ring for instant multi-chef spatial clarity
+  const floorRing = new THREE.Mesh(
+    new THREE.RingGeometry(0.46, 0.58, 28),
+    new THREE.MeshBasicMaterial({
+      color: theme.ringColor,
+      transparent: true,
+      opacity: 0.92,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -2,
+    }),
+  );
+  floorRing.rotation.x = -Math.PI / 2;
+  floorRing.position.y = 0.025;
+  root.add(floorRing);
+
   const jacketMat = new THREE.MeshStandardMaterial({ color: 0xfdfbf7, roughness: 0.58, metalness: 0.02 });
-  const apronMat = new THREE.MeshStandardMaterial({ color: 0x0f766e, roughness: 0.62, metalness: 0.05 });
-  const goldTrimMat = new THREE.MeshStandardMaterial({ color: 0xd4a23c, roughness: 0.3, metalness: 0.72 });
+  const apronMat = new THREE.MeshStandardMaterial({ color: theme.apronHex, roughness: 0.62, metalness: 0.05 });
+  const trimMat = new THREE.MeshStandardMaterial({
+    color: theme.trimHex,
+    roughness: theme.trimHex === 0xfef3c7 ? 0.45 : 0.3,
+    metalness: theme.trimHex === 0xfef3c7 ? 0.18 : 0.72,
+  });
   const skinMat = new THREE.MeshStandardMaterial({ color: 0xe6b58a, roughness: 0.64, metalness: 0.02 });
   const shoeMat = new THREE.MeshStandardMaterial({ color: 0x451a03, roughness: 0.72, metalness: 0.05 });
   const darkDetailMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.1 });
@@ -879,8 +1189,8 @@ export function buildKitchenChefRig(
   lowerBody.position.y = 0.36;
   bodyGroup.add(lowerBody);
 
-  // Gold embroidered Moroccan waist belt
-  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.295, 0.295, 0.08, 12), goldTrimMat);
+  // Embroidered Moroccan waist belt
+  const belt = new THREE.Mesh(new THREE.CylinderGeometry(0.295, 0.295, 0.08, 12), trimMat);
   belt.position.y = 0.58;
   bodyGroup.add(belt);
 
@@ -889,16 +1199,16 @@ export function buildKitchenChefRig(
   torso.position.y = 0.84;
   bodyGroup.add(torso);
 
-  // Front brass jacket buttons
+  // Front brass/cream jacket buttons
   for (const bx of [-0.07, 0.07]) {
     for (const by of [0.74, 0.88]) {
-      const btn = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), goldTrimMat);
+      const btn = new THREE.Mesh(new THREE.SphereGeometry(0.024, 6, 6), trimMat);
       btn.position.set(bx, by, 0.275);
       bodyGroup.add(btn);
     }
   }
 
-  // Scarf / neck collar
+  // Scarf / neck collar matching apron color
   const collar = new THREE.Mesh(new THREE.TorusGeometry(0.17, 0.042, 7, 12), apronMat);
   collar.rotation.x = Math.PI / 2;
   collar.position.y = 1.07;
@@ -926,7 +1236,7 @@ export function buildKitchenChefRig(
     fez.position.y = 1.58;
     bodyGroup.add(fez);
 
-    const fezBand = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.018, 6, 12), goldTrimMat);
+    const fezBand = new THREE.Mesh(new THREE.TorusGeometry(0.215, 0.018, 6, 12), trimMat);
     fezBand.rotation.x = Math.PI / 2;
     fezBand.position.y = 1.46;
     bodyGroup.add(fezBand);
@@ -939,6 +1249,11 @@ export function buildKitchenChefRig(
     const toqueBand = setShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.21, 0.22, 0.16, 12), jacketMat));
     toqueBand.position.y = 1.52;
     bodyGroup.add(toqueBand);
+
+    const toqueTrim = new THREE.Mesh(new THREE.TorusGeometry(0.218, 0.015, 6, 12), apronMat);
+    toqueTrim.rotation.x = Math.PI / 2;
+    toqueTrim.position.y = 1.46;
+    bodyGroup.add(toqueTrim);
 
     const puffOffsets: Array<[number, number, number, number]> = [
       [0, 1.72, 0, 0.2],
@@ -1110,6 +1425,7 @@ export function buildRiadKitchenScene(
   map: KitchenMapDef,
   maxAnisotropy: number,
   enableShadows: boolean,
+  maxFxParticles = 72,
 ): BuiltKitchenScene {
   const root = new THREE.Group();
   const plateStackVisuals = new Map<string, THREE.Group[]>();
@@ -1126,50 +1442,56 @@ export function buildRiadKitchenScene(
 
   const totalW = map.cols * map.tileSize;
   const totalD = map.rows * map.tileSize;
+  const isJemaa = map.theme === 'jemaa_night';
+  const isRoyal = map.theme === 'royal_wedding';
 
-  // Shared Moroccan Riad materials (100% NON-NEON, warm sunlit Marrakech palette)
-  const zelligeTex = createMoroccanZelligeTexture(maxAnisotropy);
+  // Theme-specific 100% NON-NEON Moroccan materials (Map #1 Riad stays 100% unchanged!)
+  const floorTex = isJemaa
+    ? createJemaaCobblestoneTexture(maxAnisotropy)
+    : isRoyal
+      ? createRoyalMarbleTexture(maxAnisotropy)
+      : createMoroccanZelligeTexture(maxAnisotropy);
   const floorMat = new THREE.MeshStandardMaterial({
-    map: zelligeTex,
+    map: floorTex,
     color: 0xffffff,
-    roughness: 0.44,
-    metalness: 0.06,
+    roughness: isJemaa ? 0.64 : isRoyal ? 0.24 : 0.44,
+    metalness: isJemaa ? 0.04 : isRoyal ? 0.14 : 0.06,
   });
 
   const tadelaktWallMat = new THREE.MeshStandardMaterial({
-    color: 0xe2ccb0,
-    roughness: 0.86,
-    metalness: 0.02,
+    color: isJemaa ? 0x6f4331 : isRoyal ? 0xf2e7d5 : 0xe2ccb0,
+    roughness: isJemaa ? 0.9 : isRoyal ? 0.68 : 0.86,
+    metalness: isRoyal ? 0.05 : 0.02,
   });
   const terracottaCopingMat = new THREE.MeshStandardMaterial({
-    color: 0xc2542d,
-    roughness: 0.68,
-    metalness: 0.05,
+    color: isJemaa ? 0x4b2a1b : isRoyal ? 0xc99a3b : 0xc2542d,
+    roughness: isJemaa ? 0.78 : isRoyal ? 0.32 : 0.68,
+    metalness: isRoyal ? 0.72 : 0.05,
   });
   const cedarMat = new THREE.MeshStandardMaterial({
-    color: 0x6b3e26,
-    roughness: 0.74,
-    metalness: 0.05,
+    color: isJemaa ? 0x4e2d1a : isRoyal ? 0x0c5952 : 0x6b3e26,
+    roughness: isJemaa ? 0.82 : isRoyal ? 0.56 : 0.74,
+    metalness: isRoyal ? 0.12 : 0.05,
   });
   const cedarDarkMat = new THREE.MeshStandardMaterial({
-    color: 0x4a2918,
-    roughness: 0.78,
-    metalness: 0.04,
+    color: isJemaa ? 0x2b2523 : isRoyal ? 0xf4ece0 : 0x4a2918,
+    roughness: isJemaa ? 0.54 : isRoyal ? 0.62 : 0.78,
+    metalness: isJemaa ? 0.58 : 0.04,
   });
   const marbleTopMat = new THREE.MeshStandardMaterial({
-    color: 0xede2cf,
-    roughness: 0.42,
-    metalness: 0.05,
+    color: isJemaa ? 0xb87240 : isRoyal ? 0xf8f3e9 : 0xede2cf,
+    roughness: isJemaa ? 0.34 : isRoyal ? 0.24 : 0.42,
+    metalness: isJemaa ? 0.44 : isRoyal ? 0.1 : 0.05,
   });
   const emeraldZelligeMat = new THREE.MeshStandardMaterial({
-    color: 0x0f766e,
-    roughness: 0.34,
-    metalness: 0.14,
+    color: isJemaa ? 0x9b2226 : isRoyal ? 0x0f766e : 0x0f766e,
+    roughness: isJemaa ? 0.58 : 0.34,
+    metalness: isJemaa ? 0.08 : 0.14,
   });
   const brassMat = new THREE.MeshStandardMaterial({
-    color: 0xc89b3c,
-    roughness: 0.28,
-    metalness: 0.84,
+    color: isRoyal ? 0xd9a83e : 0xc89b3c,
+    roughness: isRoyal ? 0.22 : 0.28,
+    metalness: isRoyal ? 0.88 : 0.84,
   });
   const castIronMat = new THREE.MeshStandardMaterial({
     color: 0x262626,
@@ -1179,7 +1501,7 @@ export function buildRiadKitchenScene(
   const emberGlowMat = new THREE.MeshStandardMaterial({
     color: 0xea580c,
     emissive: 0xd9480f,
-    emissiveIntensity: 0.72,
+    emissiveIntensity: isJemaa ? 0.92 : 0.72,
     roughness: 0.7,
     metalness: 0.02,
   });
@@ -1203,7 +1525,7 @@ export function buildRiadKitchenScene(
     opacity: 0.85,
   });
 
-  // 1. Zellige Mosaic Floor + Warm Riad Courtyard Plinth Base
+  // 1. Procedural Floor + Courtyard / Plaza / Palace Plinth Base
   const floorMesh = setShadow(
     new THREE.Mesh(new THREE.PlaneGeometry(totalW, totalD), floorMat),
     false,
@@ -1213,16 +1535,19 @@ export function buildRiadKitchenScene(
   floorMesh.position.y = 0;
   root.add(floorMesh);
 
+  const plinthMat = isRoyal
+    ? new THREE.MeshStandardMaterial({ color: 0x0f5e56, roughness: 0.45, metalness: 0.16 })
+    : terracottaCopingMat;
   const plinthMesh = new THREE.Mesh(
     new THREE.BoxGeometry(totalW + 0.9, 0.5, totalD + 0.9),
-    terracottaCopingMat,
+    plinthMat,
   );
   plinthMesh.position.y = -0.26;
   root.add(plinthMesh);
 
-  // 2. Warm Marrakech Tadelakt Architecture Walls (North, West, East with Serving Pass Arch Cutout)
+  // 2. Warm Moroccan Perimeter Architecture Walls (North, West, East with Dynamic Serving Pass Arch Cutout)
   // South edge has NO tall wall so the angled ~52° camera has a 100% unobstructed view of South counters!
-  const wallH = 3.1;
+  const wallH = isJemaa ? 2.85 : isRoyal ? 3.35 : 3.1;
   const wallThick = 0.44;
   const halfW = totalW / 2;
   const halfD = totalD / 2;
@@ -1243,7 +1568,7 @@ export function buildRiadKitchenScene(
   northCoping.position.set(0, wallH + 0.1, -halfD - wallThick / 2);
   root.add(northCoping);
 
-  // Decorative carved cedarwood dado & Moroccan relief arches along North wall
+  // Decorative dado & pilasters along North wall
   const northDado = new THREE.Mesh(
     new THREE.BoxGeometry(totalW, 0.42, 0.08),
     emeraldZelligeMat,
@@ -1252,7 +1577,10 @@ export function buildRiadKitchenScene(
   root.add(northDado);
 
   for (let ax = -7.2; ax <= 7.21; ax += 3.6) {
-    const pilaster = new THREE.Mesh(new THREE.BoxGeometry(0.24, wallH - 0.15, 0.16), cedarMat);
+    const pilaster = new THREE.Mesh(
+      new THREE.BoxGeometry(0.24, wallH - 0.15, 0.16),
+      isRoyal ? brassMat : cedarMat,
+    );
     pilaster.position.set(ax, wallH / 2, -halfD + 0.06);
     root.add(pilaster);
   }
@@ -1273,11 +1601,16 @@ export function buildRiadKitchenScene(
   westCoping.position.set(-halfW - wallThick / 2, wallH + 0.1, 0);
   root.add(westCoping);
 
-  // East wall split into North segment, South segment, and arched lintel over the 2-tile Serving Pass Window!
-  const passStartZ = tileToWorld(13, 4, map.cols, map.rows, map.tileSize).z - map.tileSize * 0.5;
-  const passEndZ = tileToWorld(13, 5, map.cols, map.rows, map.tileSize).z + map.tileSize * 0.5;
-  const eastNorthLen = passStartZ - -halfD;
-  const eastSouthLen = halfD - passEndZ;
+  // East wall split dynamically around the map's Serving Pass Window!
+  const passTiles = map.tiles
+    .filter((t) => t.kind === 'serving_pass')
+    .sort((a, b) => a.row - b.row);
+  const firstPassRow = passTiles.length > 0 ? passTiles[0].row : 4;
+  const lastPassRow = passTiles.length > 0 ? passTiles[passTiles.length - 1].row : 5;
+  const passStartZ = tileToWorld(map.cols - 1, firstPassRow, map.cols, map.rows, map.tileSize).z - map.tileSize * 0.5;
+  const passEndZ = tileToWorld(map.cols - 1, lastPassRow, map.cols, map.rows, map.tileSize).z + map.tileSize * 0.5;
+  const eastNorthLen = Math.max(0.2, passStartZ - -halfD);
+  const eastSouthLen = Math.max(0.2, halfD - passEndZ);
 
   const eastWallN = setShadow(
     new THREE.Mesh(new THREE.BoxGeometry(wallThick, wallH, eastNorthLen), tadelaktWallMat),
@@ -1295,11 +1628,11 @@ export function buildRiadKitchenScene(
   eastWallS.position.set(halfW + wallThick / 2, wallH / 2, passEndZ + eastSouthLen / 2);
   root.add(eastWallS);
 
-  // Serving Pass Window overhead cedarwood & brass arch lintel
+  // Serving Pass Window overhead cedarwood / gilded arch lintel
   const passSpan = passEndZ - passStartZ;
   const eastLintel = new THREE.Mesh(
     new THREE.BoxGeometry(wallThick + 0.08, 0.72, passSpan + 0.24),
-    cedarMat,
+    isRoyal ? brassMat : cedarMat,
   );
   eastLintel.position.set(halfW + wallThick / 2, wallH - 0.36, (passStartZ + passEndZ) / 2);
   root.add(eastLintel);
@@ -1311,7 +1644,7 @@ export function buildRiadKitchenScene(
   eastCoping.position.set(halfW + wallThick / 2, wallH + 0.1, 0);
   root.add(eastCoping);
 
-  // 3. Hanging Pierced-Brass Moroccan Lanterns (Fanous) along North & West/East walls
+  // 3. Hanging Pierced-Brass Moroccan Lanterns (Fanous) + Theme-Specific Perimeter Architecture
   const addBrassLantern = (lx: number, ly: number, lz: number) => {
     const lantern = new THREE.Group();
     lantern.position.set(lx, ly, lz);
@@ -1327,7 +1660,7 @@ export function buildRiadKitchenScene(
     const flameMat = new THREE.MeshStandardMaterial({
       color: 0xfef08a,
       emissive: 0xf59e0b,
-      emissiveIntensity: 1.05,
+      emissiveIntensity: isJemaa ? 1.35 : 1.05,
       roughness: 0.2,
     });
     const core = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.1, 0.26, 6), flameMat);
@@ -1355,6 +1688,224 @@ export function buildRiadKitchenScene(
   addBrassLantern(-halfW + 0.42, 2.7, 2.6);
   addBrassLantern(halfW - 0.42, 2.7, 0);
 
+  // Map #2: Jemaa el-Fna Night Market Bazaar Decor (100% NON-BLOCKING outer perimeter only!)
+  if (isJemaa) {
+    const crimsonAwningMat = new THREE.MeshStandardMaterial({ color: 0x9b2226, roughness: 0.85, metalness: 0.02 });
+    const saffronAwningMat = new THREE.MeshStandardMaterial({ color: 0xe9a024, roughness: 0.82, metalness: 0.04 });
+    const stringWireMat = new THREE.MeshStandardMaterial({ color: 0x1c1917, roughness: 0.9 });
+
+    // Striped crimson & saffron canvas market awning valances along outer North back edge
+    const northStripes = 16;
+    const stripeW = totalW / northStripes;
+    for (let i = 0; i < northStripes; i++) {
+      const mat = i % 2 === 0 ? crimsonAwningMat : saffronAwningMat;
+      const sx = -halfW + stripeW * (i + 0.5);
+      const slope = new THREE.Mesh(new THREE.BoxGeometry(stripeW - 0.02, 0.07, 1.05), mat);
+      slope.position.set(sx, wallH + 0.02, -halfD + 0.25);
+      slope.rotation.x = 0.34;
+      root.add(slope);
+
+      const valance = new THREE.Mesh(new THREE.BoxGeometry(stripeW - 0.02, 0.28, 0.06), mat);
+      valance.position.set(sx, wallH - 0.26, -halfD + 0.72);
+      root.add(valance);
+    }
+
+    // Striped market awning valances framing outer West & East edges
+    const sideStripes = 10;
+    const sideStripeD = totalD / sideStripes;
+    for (let i = 0; i < sideStripes; i++) {
+      const mat = i % 2 === 0 ? crimsonAwningMat : saffronAwningMat;
+      const sz = -halfD + sideStripeD * (i + 0.5);
+
+      const westSlope = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.07, sideStripeD - 0.02), mat);
+      westSlope.position.set(-halfW + 0.2, wallH + 0.02, sz);
+      westSlope.rotation.z = -0.34;
+      root.add(westSlope);
+
+      const eastSlope = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.07, sideStripeD - 0.02), mat);
+      eastSlope.position.set(halfW - 0.2, wallH + 0.02, sz);
+      eastSlope.rotation.z = 0.34;
+      root.add(eastSlope);
+    }
+
+    // Warm string-light festoon cables & glowing golden bulbs along North & West border posts
+    const northCable = new THREE.Mesh(new THREE.BoxGeometry(totalW - 0.8, 0.03, 0.03), stringWireMat);
+    northCable.position.set(0, wallH - 0.42, -halfD + 0.74);
+    root.add(northCable);
+
+    const westCable = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.03, totalD - 0.8), stringWireMat);
+    westCable.position.set(-halfW + 0.68, wallH - 0.42, 0);
+    root.add(westCable);
+
+    const addWarmBulb = (bx: number, by: number, bz: number) => {
+      const bulbMat = new THREE.MeshStandardMaterial({
+        color: 0xfff3c4,
+        emissive: 0xf59e0b,
+        emissiveIntensity: 1.5,
+        roughness: 0.15,
+      });
+      const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), bulbMat);
+      bulb.position.set(bx, by, bz);
+      root.add(bulb);
+      lanternFlames.push(bulb);
+    };
+    for (let x = -halfW + 1.1; x <= halfW - 1.0; x += 1.65) {
+      const sag = Math.sin(((x + halfW) / totalW) * Math.PI) * 0.14;
+      addWarmBulb(x, wallH - 0.52 - sag, -halfD + 0.74);
+    }
+    for (let z = -halfD + 1.2; z <= halfD - 1.2; z += 1.8) {
+      addWarmBulb(-halfW + 0.68, wallH - 0.54, z);
+    }
+
+    // Extra hanging lanterns framing bazaar entrance
+    addBrassLantern(-2.8, 2.55, -halfD + 0.55);
+    addBrassLantern(2.8, 2.55, -halfD + 0.55);
+
+    // Miniature low-poly Moroccan spice cones (saffron, paprika, cumin) on non-blocking outer NW & NE corner ledges
+    const spiceColors = [0xf59e0b, 0xb91c1c, 0xb45309, 0xd97706];
+    const addSpiceCluster = (cx: number, cz: number) => {
+      const ledge = new THREE.Mesh(new THREE.BoxGeometry(1.45, 0.18, 0.62), cedarMat);
+      ledge.position.set(cx, 1.55, cz);
+      root.add(ledge);
+      for (let s = 0; s < 3; s++) {
+        const sx = cx + (s - 1) * 0.42;
+        const bowl = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.18, 0.12, 0.1, 10),
+          new THREE.MeshStandardMaterial({ color: 0x9a4b29, roughness: 0.72 }),
+        );
+        bowl.position.set(sx, 1.69, cz);
+        root.add(bowl);
+
+        const cone = new THREE.Mesh(
+          new THREE.ConeGeometry(0.16, 0.28, 10),
+          new THREE.MeshStandardMaterial({ color: spiceColors[s % spiceColors.length], roughness: 0.88 }),
+        );
+        cone.position.set(sx, 1.86, cz);
+        root.add(cone);
+      }
+    };
+    addSpiceCluster(-halfW + 1.15, -halfD - 0.08);
+    addSpiceCluster(halfW - 1.15, -halfD - 0.08);
+  }
+
+  // Map #3: Royal Wedding Banquet Palace Architecture (100% NON-BLOCKING outer perimeter only!)
+  if (isRoyal) {
+    const gebsMat = new THREE.MeshStandardMaterial({ color: 0xfbf5ea, roughness: 0.55, metalness: 0.05 });
+    const roseMat = new THREE.MeshStandardMaterial({ color: 0xbe123c, roughness: 0.52, metalness: 0.04 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.65 });
+
+    // Ornate carved horseshoe arch pilasters along North wall & East wall
+    for (let ax = -5.4; ax <= 5.41; ax += 3.6) {
+      const archRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.12, 8, 18, Math.PI * 1.15), gebsMat);
+      archRing.rotation.z = -Math.PI * 0.075;
+      archRing.position.set(ax, 2.25, -halfD + 0.08);
+      root.add(archRing);
+
+      const goldKeystone = new THREE.Mesh(new THREE.OctahedronGeometry(0.14, 0), brassMat);
+      goldKeystone.position.set(ax, 3.18, -halfD + 0.12);
+      root.add(goldKeystone);
+    }
+
+    // Ornate gold horseshoe arch framing the East Banquet Serving Pass
+    const passMidZ = (passStartZ + passEndZ) / 2;
+    const passArch = new THREE.Mesh(new THREE.TorusGeometry(passSpan * 0.48, 0.13, 8, 18, Math.PI), brassMat);
+    passArch.rotation.y = Math.PI / 2;
+    passArch.position.set(halfW + 0.02, wallH - 0.72, passMidZ);
+    root.add(passArch);
+
+    // Gleaming golden conical Moroccan Taifor banquet domes on outer North/East decorative corner pedestals
+    const addTaiforDome = (tx: number, ty: number, tz: number) => {
+      const group = new THREE.Group();
+      group.position.set(tx, ty, tz);
+
+      const tray = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.38, 0.1, 14), brassMat);
+      tray.position.y = 0.05;
+      group.add(tray);
+
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(0.4, 0.72, 14), brassMat);
+      cone.position.y = 0.46;
+      group.add(cone);
+
+      const band = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.032, 6, 14), emeraldZelligeMat);
+      band.rotation.x = Math.PI / 2;
+      band.position.y = 0.26;
+      group.add(band);
+
+      const finial = new THREE.Mesh(new THREE.SphereGeometry(0.09, 10, 10), brassMat);
+      finial.position.y = 0.85;
+      group.add(finial);
+
+      root.add(group);
+    };
+    addTaiforDome(-halfW - 0.22, wallH + 0.2, -halfD - 0.22);
+    addTaiforDome(halfW + 0.22, wallH + 0.2, -halfD - 0.22);
+    addTaiforDome(0, wallH + 0.2, -halfD - 0.22);
+
+    // Brass wedding candelabras on outer North & West wall pilasters
+    const addWeddingCandelabra = (cx: number, cy: number, cz: number) => {
+      const cand = new THREE.Group();
+      cand.position.set(cx, cy, cz);
+
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.12, 0.18, 0.08, 10), brassMat);
+      cand.add(base);
+      const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.05, 0.42, 8), brassMat);
+      stem.position.y = 0.22;
+      cand.add(stem);
+
+      const crossBar = new THREE.Mesh(new THREE.BoxGeometry(0.44, 0.035, 0.035), brassMat);
+      crossBar.position.y = 0.4;
+      cand.add(crossBar);
+
+      for (const offset of [-0.18, 0, 0.18]) {
+        const candle = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.18, 8), gebsMat);
+        candle.position.set(offset, 0.5, 0);
+        cand.add(candle);
+
+        const flame = new THREE.Mesh(
+          new THREE.ConeGeometry(0.038, 0.11, 7),
+          new THREE.MeshStandardMaterial({
+            color: 0xfffbeb,
+            emissive: 0xf59e0b,
+            emissiveIntensity: 1.45,
+            roughness: 0.15,
+          }),
+        );
+        flame.position.set(offset, 0.64, 0);
+        cand.add(flame);
+        lanternFlames.push(flame);
+      }
+
+      root.add(cand);
+    };
+    addWeddingCandelabra(-3.6, wallH + 0.2, -halfD - 0.18);
+    addWeddingCandelabra(3.6, wallH + 0.2, -halfD - 0.18);
+
+    // Ruby-rose floral accents on non-blocking outer corner pedestals & serving pass lintel
+    const addFloralCluster = (fx: number, fy: number, fz: number) => {
+      const cluster = new THREE.Group();
+      cluster.position.set(fx, fy, fz);
+      const bush = new THREE.Mesh(new THREE.SphereGeometry(0.24, 9, 8), leafMat);
+      bush.scale.set(1.2, 0.72, 1.1);
+      cluster.add(bush);
+      const offsets: Array<[number, number, number]> = [
+        [-0.14, 0.08, 0.08],
+        [0.14, 0.1, -0.04],
+        [0, 0.16, 0.02],
+        [0.05, 0.06, 0.15],
+      ];
+      for (const [rx, ry, rz] of offsets) {
+        const rose = new THREE.Mesh(new THREE.SphereGeometry(0.085, 7, 7), roseMat);
+        rose.position.set(rx, ry, rz);
+        cluster.add(rose);
+      }
+      root.add(cluster);
+    };
+    addFloralCluster(-halfW + 0.18, wallH + 0.24, -halfD + 0.18);
+    addFloralCluster(halfW - 0.18, wallH + 0.24, -halfD + 0.18);
+    addFloralCluster(halfW + 0.12, wallH + 0.24, passStartZ);
+    addFloralCluster(halfW + 0.12, wallH + 0.24, passEndZ);
+  }
+
   // 4. Build All 14 x 10 Station Counters & Specialized Props
   const counterW = map.tileSize - 0.04;
   const counterBaseH = KITCHEN_COUNTER_HEIGHT - 0.12;
@@ -1369,7 +1920,7 @@ export function buildRiadKitchenScene(
     const isTrash = tile.kind === 'trash_bin';
 
     if (!isTrash) {
-      // Rich Atlas Cedarwood counter cabinet body
+      // Counter cabinet body (Riad Atlas Cedar / Jemaa Weathered Cedar / Royal Emerald Velvet)
       const cabinet = setShadow(
         new THREE.Mesh(new THREE.BoxGeometry(counterW, counterBaseH, counterW), cedarMat),
         true,
@@ -1378,15 +1929,15 @@ export function buildRiadKitchenScene(
       cabinet.position.y = counterBaseH / 2;
       tileGroup.add(cabinet);
 
-      // Decorative recessed cedar trim molding
+      // Decorative recessed plinth/base molding (Riad Dark Cedar / Jemaa Wrought Iron / Royal Carved Gebs)
       const kick = new THREE.Mesh(
-        new THREE.BoxGeometry(counterW + 0.02, 0.1, counterW + 0.02),
+        new THREE.BoxGeometry(counterW + 0.02, isRoyal ? 0.16 : 0.1, counterW + 0.02),
         cedarDarkMat,
       );
-      kick.position.y = 0.05;
+      kick.position.y = isRoyal ? 0.08 : 0.05;
       tileGroup.add(kick);
 
-      // Honed Moroccan cream travertine worktop slab (slightly inset to reveal crisp station grid seams)
+      // Worktop slab (Riad Travertine / Jemaa Hammered Copper / Royal Ivory Marble)
       const topSlab = setShadow(
         new THREE.Mesh(new THREE.BoxGeometry(counterW - 0.02, 0.12, counterW - 0.02), marbleTopMat),
         true,
@@ -1395,11 +1946,23 @@ export function buildRiadKitchenScene(
       topSlab.position.y = KITCHEN_COUNTER_HEIGHT - 0.06;
       tileGroup.add(topSlab);
 
-      // Subtle emerald zellige accent tile strip on central island edges
-      if (tile.col >= 6 && tile.col <= 7 && tile.row >= 4 && tile.row <= 5) {
+      // Brushed-gold edge trim under worktop on Royal Wedding counters
+      if (isRoyal) {
+        const goldEdge = new THREE.Mesh(
+          new THREE.BoxGeometry(counterW + 0.015, 0.045, counterW + 0.015),
+          brassMat,
+        );
+        goldEdge.position.y = KITCHEN_COUNTER_HEIGHT - 0.135;
+        tileGroup.add(goldEdge);
+      }
+
+      // Interior island / spine accent strip (dynamic for all 3 layouts!)
+      const isInteriorCounter =
+        tile.col > 0 && tile.col < map.cols - 1 && tile.row > 0 && tile.row < map.rows - 1;
+      if (isInteriorCounter) {
         const trimBand = new THREE.Mesh(
           new THREE.BoxGeometry(counterW + 0.02, 0.08, counterW + 0.02),
-          emeraldZelligeMat,
+          isRoyal ? brassMat : emeraldZelligeMat,
         );
         trimBand.position.y = KITCHEN_COUNTER_HEIGHT - 0.18;
         tileGroup.add(trimBand);
@@ -1594,8 +2157,8 @@ export function buildRiadKitchenScene(
       arrowTail.position.set(-0.12, KITCHEN_COUNTER_HEIGHT + 0.05, 0);
       tileGroup.add(arrowTail);
 
-      // Gleaming brass service bell on top serving tile corner
-      if (tile.row === 4) {
+      // Gleaming brass service bell on first (top) serving pass tile corner
+      if (tile.row === firstPassRow) {
         const bellBase = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 0.04, 12), castIronMat);
         bellBase.position.set(-0.36, KITCHEN_COUNTER_HEIGHT + 0.06, -0.38);
         tileGroup.add(bellBase);
@@ -1661,8 +2224,8 @@ export function buildRiadKitchenScene(
       tileGroup.add(knifeHandle);
     }
 
-    // Add grime-marked Dirty Plate Return Stack on East return slot (13,6)
-    if (tile.col === KITCHEN_DIRTY_RETURN_TILE.col && tile.row === KITCHEN_DIRTY_RETURN_TILE.row) {
+    // Add grime-marked Dirty Plate Return Stack on active map's dirty-return slot
+    if (tile.col === map.dirtyReturnTile.col && tile.row === map.dirtyReturnTile.row) {
       const dirtyMeshes: THREE.Group[] = [];
       for (let d = 0; d < 4; d++) {
         const dp = createCarryItemMesh({ id: `return-dirty-${d}`, kind: 'plate', dirty: true }, enableShadows);
@@ -1675,8 +2238,8 @@ export function buildRiadKitchenScene(
       plateStackVisuals.set(`dirty:${tileKey(tile.col, tile.row)}`, dirtyMeshes);
     }
 
-    // Add submerged Dirty Plates waiting to be scrubbed in Wash Sink (13,7)
-    if (tile.col === KITCHEN_WASH_SINK_TILE.col && tile.row === KITCHEN_WASH_SINK_TILE.row) {
+    // Add submerged Dirty Plates waiting to be scrubbed in active map's Wash Sink
+    if (tile.kind === 'wash_sink') {
       const sinkMeshes: THREE.Group[] = [];
       for (let d = 0; d < 4; d++) {
         const dp = createCarryItemMesh({ id: `sink-dirty-${d}`, kind: 'plate', dirty: true }, false);
@@ -1710,18 +2273,21 @@ export function buildRiadKitchenScene(
     renderedItemIds.set(tileKey(tile.col, tile.row), null);
   }
 
-  // Add pre-allocated steam/smoke puffs for all North heating tiles (including Griddle)
-  const griddleWorld = tileToWorld(8, 0, map.cols, map.rows, map.tileSize);
-  steamPuffs.push({
-    mesh: new THREE.Mesh(
-      new THREE.SphereGeometry(0.13, 7, 7),
-      new THREE.MeshBasicMaterial({ color: 0xfff7ed, transparent: true, opacity: 0.0, depthWrite: false }),
-    ),
-    baseX: griddleWorld.x,
-    baseZ: griddleWorld.z,
-    phase: 1.9,
-    speed: 0.8,
-  });
+  // Add pre-allocated steam/smoke puffs dynamically for every griddle_pan tile on the active map
+  for (const tile of map.tiles) {
+    if (tile.kind !== 'griddle_pan') continue;
+    const griddleWorld = tileToWorld(tile.col, tile.row, map.cols, map.rows, map.tileSize);
+    steamPuffs.push({
+      mesh: new THREE.Mesh(
+        new THREE.SphereGeometry(0.13, 7, 7),
+        new THREE.MeshBasicMaterial({ color: 0xfff7ed, transparent: true, opacity: 0.0, depthWrite: false }),
+      ),
+      baseX: griddleWorld.x,
+      baseZ: griddleWorld.z,
+      phase: 1.9,
+      speed: 0.8,
+    });
+  }
 
   for (const puff of steamPuffs) {
     puff.mesh.position.set(puff.baseX, KITCHEN_COUNTER_HEIGHT + 0.65, puff.baseZ);
@@ -1776,7 +2342,8 @@ export function buildRiadKitchenScene(
 
   const fxPool: KitchenFxParticle[] = [];
   const fxGeom = new THREE.OctahedronGeometry(0.082, 0);
-  for (let i = 0; i < 72; i++) {
+  const fxCount = Math.max(18, Math.min(72, Math.round(maxFxParticles)));
+  for (let i = 0; i < fxCount; i++) {
     const mat = new THREE.MeshBasicMaterial({
       color: 0xfef08a,
       transparent: true,
@@ -2028,14 +2595,31 @@ export function buildRiadKitchenScene(
     serveShakeTimer = 0.36;
   };
 
-  // Track active cooking status per heating tile for lid rattle + steam/smoke coloring
-  const heatingTileKeys: Array<{ key: string; puffIdx: number; isTea: boolean }> = [
-    { key: '2,0', puffIdx: 0, isTea: false },
-    { key: '4,0', puffIdx: 1, isTea: false },
-    { key: '6,0', puffIdx: 2, isTea: false },
-    { key: '10,0', puffIdx: 3, isTea: true },
-    { key: '8,0', puffIdx: 4, isTea: false },
-  ];
+  // Dynamically map every heating tile on the active kitchen layout to its pre-allocated steam puff
+  const heatingTileKeys: Array<{ key: string; puffIdx: number; isTea: boolean }> = [];
+  let puffCursor = 0;
+  for (const tile of map.tiles) {
+    if (
+      tile.kind === 'majmar_stove' ||
+      tile.kind === 'couscous_pot' ||
+      tile.kind === 'tea_burner'
+    ) {
+      heatingTileKeys.push({
+        key: tileKey(tile.col, tile.row),
+        puffIdx: puffCursor++,
+        isTea: tile.kind === 'tea_burner',
+      });
+    }
+  }
+  for (const tile of map.tiles) {
+    if (tile.kind === 'griddle_pan') {
+      heatingTileKeys.push({
+        key: tileKey(tile.col, tile.row),
+        puffIdx: puffCursor++,
+        isTea: false,
+      });
+    }
+  }
   const cookStatusByKey = new Map<string, string>();
   const tileCoordsByKey = new Map<string, { col: number; row: number }>();
   for (const tile of map.tiles) {
@@ -2292,6 +2876,10 @@ export function buildRiadKitchenScene(
     updateAmbience,
     dispose: () => {
       disposeObject3D(root);
+      floorTex.dispose();
     },
   };
 }
+
+/** Alias for theme-aware multi-kitchen scene builder (keeps buildRiadKitchenScene intact). */
+export const buildKitchenScene = buildRiadKitchenScene;

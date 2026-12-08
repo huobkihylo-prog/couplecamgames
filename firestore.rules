@@ -25,7 +25,7 @@ service cloud.firestore {
     }
 
     function isValidActiveGame(val) {
-      return val == null || (val is string && val in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody']);
+      return val == null || (val is string && val in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen']);
     }
 
     function isValidGameMode(val) {
@@ -230,26 +230,14 @@ service cloud.firestore {
           'matchPhase', 'finalTimeLeftSec', 'finalGrade', 'lastCough', 'lastAlert', 'updatedAt'
         ]) &&
         ob.matchId is string && ob.matchId.size() >= 1 && ob.matchId.size() <= 80 &&
-        (!('mapId' in ob) || ob.mapId in ['museum', 'bank', 'lab', 'penthouse']) &&
+        (!('mapId' in ob) || ob.mapId in ['museum', 'bank', 'lab', 'penthouse', 'riad']) &&
         ob.mode in ['solo', 'duo', 'trio'] &&
         ob.startedAt is int && ob.startedAt > 0 &&
-        ob.timePenaltySec is number && ob.timePenaltySec >= 0 && ob.timePenaltySec <= 600 &&
         ob.swapIndex is int && ob.swapIndex >= 0 && ob.swapIndex <= 64 &&
         ob.roleOrder is list && ob.roleOrder.size() >= 1 && ob.roleOrder.size() <= 4 &&
         ob.roleAssignments is map && ob.roleAssignments.size() >= 1 && ob.roleAssignments.size() <= 4 &&
-        ob.secretCode is string && ob.secretCode.size() == 4 &&
-        ob.wireOrder is list && ob.wireOrder.size() == 4 &&
-        ob.tumblerTargets is list && ob.tumblerTargets.size() == 3 &&
-        ob.lasersDisabled is bool && ob.keypadSolved is bool &&
-        ob.vaultLockSolved is bool && ob.vaultDoorOpen is bool &&
-        ob.hasDiamond is bool && ob.extracted is bool &&
-        ob.cutterProgress is number && ob.cutterProgress >= 0 && ob.cutterProgress <= 100 &&
-        ob.alertsCount is int && ob.alertsCount >= 0 && ob.alertsCount <= 64 &&
         ob.matchPhase in ['playing', 'victory', 'defeat'] &&
-        (!('finalTimeLeftSec' in ob) || ob.finalTimeLeftSec == null || (ob.finalTimeLeftSec is number && ob.finalTimeLeftSec >= 0 && ob.finalTimeLeftSec <= 600)) &&
-        (!('finalGrade' in ob) || ob.finalGrade == null || ob.finalGrade in ['S', 'A', 'B', 'C']) &&
-        (ob.lastCough == null || (ob.lastCough is map && ob.lastCough.keys().hasOnly(['id', 'x', 'z', 'at']))) &&
-        (ob.lastAlert == null || (ob.lastAlert is map && ob.lastAlert.keys().hasOnly(['id', 'reason', 'at']))) &&
+        ob.alertsCount is int && ob.alertsCount >= 0 && ob.alertsCount <= 64 &&
         ob.updatedAt is int && ob.updatedAt > 0
       );
     }
@@ -279,6 +267,84 @@ service cloud.firestore {
         data.updatedAt is int && data.updatedAt > 0;
     }
 
+    function isValidKitchenState(ks) {
+      return ks == null || (
+        ks is map &&
+        ks.size() == 1 &&
+        ks.keys().hasOnly(['mapId']) &&
+        ks.mapId in ['riad_kitchen', 'jemaa_night', 'royal_wedding']
+      );
+    }
+
+    function isValidKitchenProgression(kp) {
+      return kp is map &&
+        kp.size() == 2 &&
+        kp.keys().hasOnly(['completedMaps', 'bestStars']) &&
+        kp.completedMaps is list &&
+        kp.completedMaps.size() <= 10 &&
+        kp.bestStars is map &&
+        kp.bestStars.size() <= 10;
+    }
+
+    function isValidKitchenWorldDoc(data) {
+      return data is map &&
+        data.size() >= 23 && data.size() <= 24 &&
+        data.keys().hasOnly([
+          'matchId', 'mapId', 'startedAt', 'actingHostId', 'playerCount', 'matchPhase',
+          'readyCountdownSec', 'shiftTimeLeftSec', 'score', 'comboStreak',
+          'servedCount', 'expiredCount', 'firesExtinguished', 'orders',
+          'nextOrderSeq', 'nextOrderSpawnSec', 'nextItemSeq', 'surfaces',
+          'chefsHeldItems', 'pendingDirtyReturns', 'lastEventSeq',
+          'lastEventType', 'lastEventPayload', 'updatedAt'
+        ]) &&
+        data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 80 &&
+        (!('mapId' in data) || data.mapId in ['riad_kitchen', 'jemaa_night', 'royal_wedding']) &&
+        data.startedAt is int && data.startedAt > 0 &&
+        data.actingHostId is string && data.actingHostId.matches('^seat-[0-3]$') &&
+        data.playerCount is int && data.playerCount >= 1 && data.playerCount <= 4 &&
+        data.matchPhase in ['ready', 'playing', 'ended'] &&
+        data.readyCountdownSec is number && data.readyCountdownSec >= 0 && data.readyCountdownSec <= 10 &&
+        data.shiftTimeLeftSec is number && data.shiftTimeLeftSec >= 0 && data.shiftTimeLeftSec <= 300 &&
+        data.score is int && data.score >= 0 && data.score <= 99999 &&
+        data.comboStreak is int && data.comboStreak >= 1 && data.comboStreak <= 99 &&
+        data.servedCount is int && data.servedCount >= 0 && data.servedCount <= 500 &&
+        data.expiredCount is int && data.expiredCount >= 0 && data.expiredCount <= 500 &&
+        data.firesExtinguished is int && data.firesExtinguished >= 0 && data.firesExtinguished <= 500 &&
+        data.orders is list && data.orders.size() <= 8 &&
+        data.nextOrderSeq is int && data.nextOrderSeq >= 1 &&
+        data.nextOrderSpawnSec is number && data.nextOrderSpawnSec >= 0 && data.nextOrderSpawnSec <= 60 &&
+        data.nextItemSeq is int && data.nextItemSeq >= 1 &&
+        data.surfaces is map && data.surfaces.size() <= 140 &&
+        data.chefsHeldItems is map && data.chefsHeldItems.size() <= 4 &&
+        data.pendingDirtyReturns is list && data.pendingDirtyReturns.size() <= 32 &&
+        data.lastEventSeq is int && data.lastEventSeq >= 0 &&
+        data.lastEventType in ['none', 'order_arrive', 'order_expire', 'serve', 'wrong_dish', 'fire_ignite', 'fire_out', 'final_30s', 'shift_end'] &&
+        (data.lastEventPayload == null || (data.lastEventPayload is map && data.lastEventPayload.size() <= 8)) &&
+        data.updatedAt is int && data.updatedAt > 0;
+    }
+
+    function isValidKitchenChefDoc(data) {
+      return data is map &&
+        data.size() == 13 &&
+        data.keys().hasOnly([
+          'matchId', 'playerId', 'seat', 'x', 'z', 'rotY', 'isMoving',
+          'isWorking', 'facingCol', 'facingRow', 'interactSeq', 'interactTile', 'updatedAt'
+        ]) &&
+        data.matchId is string && data.matchId.size() >= 1 && data.matchId.size() <= 80 &&
+        data.playerId is string && data.playerId.matches('^seat-[0-3]$') &&
+        data.seat is int && data.seat >= 0 && data.seat <= 3 &&
+        data.x is number && data.x >= -30 && data.x <= 30 &&
+        data.z is number && data.z >= -30 && data.z <= 30 &&
+        data.rotY is number && data.rotY >= -10 && data.rotY <= 10 &&
+        data.isMoving is bool &&
+        data.isWorking in ['none', 'chop', 'wash', 'extinguish'] &&
+        data.facingCol is int && data.facingCol >= -1 && data.facingCol <= 30 &&
+        data.facingRow is int && data.facingRow >= -1 && data.facingRow <= 30 &&
+        data.interactSeq is int && data.interactSeq >= 0 &&
+        (data.interactTile == null || (data.interactTile is map && data.interactTile.keys().hasOnly(['col', 'row']) && data.interactTile.col is int && data.interactTile.row is int)) &&
+        data.updatedAt is int && data.updatedAt > 0;
+    }
+
     function isValidSelectedStake(val) {
       return val is int && val in [0, 50, 100, 250, 500];
     }
@@ -292,7 +358,7 @@ service cloud.firestore {
           'participantIds', 'debitedMatchIds', 'settledMatchIds', 'payouts'
         ]) &&
         st.matchId is string && st.matchId.size() <= 80 &&
-        st.gameKey in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody'] &&
+        st.gameKey in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'] &&
         st.entryBet in [0, 50, 100, 250, 500] &&
         st.potTotal is int && st.potTotal >= 0 && st.potTotal <= 2000 &&
         st.participantIds is list && st.participantIds.size() >= 1 && st.participantIds.size() <= 4 &&
@@ -317,7 +383,7 @@ service cloud.firestore {
         data.keys().hasOnly([
           'hostName', 'guestName', 'players', 'presence', 'status', 'activeGame',
           'matchId', 'startedAt', 'matchEnded', 'scores', 'diceCount', 'gameMode',
-          'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState',
+          'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
           'selectedStake', 'activeStake', 'voice', 'voicePairs', 'latestReaction',
           'offer', 'answer', 'webrtcGen', 'hostHasAudio', 'guestHasAudio',
           'hostMicMuted', 'guestMicMuted', 'createdAt', 'updatedAt'
@@ -422,6 +488,7 @@ service cloud.firestore {
         (!('hez2State' in data) || isValidHez2State(data.hez2State)) &&
         (!('impostorState' in data) || isValidImpostorState(data.impostorState)) &&
         (!('onebodyState' in data) || isValidOneBodyState(data.onebodyState)) &&
+        (!('kitchenState' in data) || isValidKitchenState(data.kitchenState)) &&
         (!('activeStake' in data) || isValidActiveStake(data.activeStake)) &&
         (!('voice' in data) || isValidVoiceField(data.voice)) &&
         (!('voicePairs' in data) || isValidVoicePairs(data.voicePairs)) &&
@@ -451,6 +518,7 @@ service cloud.firestore {
         (!changed.hasAny(['hez2State']) || !('hez2State' in next) || isValidHez2State(next.hez2State)) &&
         (!changed.hasAny(['impostorState']) || !('impostorState' in next) || isValidImpostorState(next.impostorState)) &&
         (!changed.hasAny(['onebodyState']) || !('onebodyState' in next) || isValidOneBodyState(next.onebodyState)) &&
+        (!changed.hasAny(['kitchenState']) || !('kitchenState' in next) || isValidKitchenState(next.kitchenState)) &&
         (!changed.hasAny(['activeStake']) || !('activeStake' in next) || isValidActiveStake(next.activeStake)) &&
         (!changed.hasAny(['voice']) || !('voice' in next) || isValidVoiceField(next.voice)) &&
         (!changed.hasAny(['voicePairs']) || !('voicePairs' in next) || isValidVoicePairs(next.voicePairs)) &&
@@ -477,14 +545,14 @@ service cloud.firestore {
           ) ||
           // Action 2C: Active game state / scores / activeStake sync (diceCount & gameMode locked, stateVersion monotonic)
           (
-            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody'] &&
+            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'] &&
             next.activeGame == prev.activeGame &&
             next.status == 'playing' &&
             next.guestName == prev.guestName &&
             next.diceCount == prev.diceCount &&
             (!('gameMode' in prev) || !('gameMode' in next) || next.gameMode == prev.gameMode) &&
             changed.hasOnly([
-              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
               'matchId', 'startedAt', 'matchEnded', 'scores', 'activeStake', 'updatedAt'
             ]) &&
             (!changed.hasAny(['gameState']) || !('gameState' in prev) || isMonotonicGameState(prev.gameState, next.gameState)) &&
@@ -495,23 +563,23 @@ service cloud.firestore {
             (!changed.hasAny(['impostorState']) || !('impostorState' in prev) || isMonotonicTurnState(prev.impostorState, next.impostorState)) &&
             (!changed.hasAny(['onebodyState']) || !('onebodyState' in prev) || isMonotonicOneBodyState(prev.onebodyState, next.onebodyState))
           ) ||
-          // Action 2B: Host atomically launches any of the 7 games from Room Menu
+          // Action 2B: Host atomically launches any of the 8 games from Room Menu (or fresh launch after ended match)
           (
-            prev.activeGame == null &&
-            next.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody'] &&
+            (prev.activeGame == null || ('matchEnded' in prev && prev.matchEnded == true)) &&
+            next.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'] &&
             next.status == 'playing' &&
             next.guestName == prev.guestName &&
             changed.hasOnly([
               'activeGame', 'status', 'matchId', 'startedAt', 'matchEnded',
               'diceCount', 'gameMode',
-              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
               'activeStake', 'updatedAt'
             ]) &&
             (next.activeGame == 'parcheesi' || !changed.hasAny(['diceCount', 'gameMode']))
           ) ||
           // Action 1: Guest joins or rejoins room (seats 1..3) without mutating activeGame
           (
-            next.status == (prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody'] ? 'playing' : 'connected') &&
+            next.status == (prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'] ? 'playing' : 'connected') &&
             next.activeGame == prev.activeGame &&
             (next.guestName.size() >= 1 || ('players' in next && next.players.size() >= 2)) &&
             changed.hasOnly([
@@ -529,7 +597,7 @@ service cloud.firestore {
           ) ||
           // Action 2D: Host returns players from active game back to Room Menu
           (
-            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody'] &&
+            prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'] &&
             next.activeGame == null &&
             next.status in ['waiting', 'connected'] &&
             next.guestName == prev.guestName &&
@@ -540,10 +608,11 @@ service cloud.firestore {
             (!('hez2State' in next) || next.hez2State == null) &&
             (!('impostorState' in next) || next.impostorState == null) &&
             (!('onebodyState' in next) || next.onebodyState == null) &&
+            (!('kitchenState' in next) || next.kitchenState == null) &&
             (!('activeStake' in next) || next.activeStake == null) &&
             changed.hasOnly([
               'activeGame', 'status', 'matchId', 'startedAt', 'matchEnded',
-              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
               'activeStake', 'updatedAt'
             ])
           ) ||
@@ -581,10 +650,11 @@ service cloud.firestore {
             (!('hez2State' in next) || next.hez2State == null) &&
             (!('impostorState' in next) || next.impostorState == null) &&
             (!('onebodyState' in next) || next.onebodyState == null) &&
+            (!('kitchenState' in next) || next.kitchenState == null) &&
             (!('activeStake' in next) || next.activeStake == null) &&
             changed.hasOnly([
               'status', 'activeGame', 'matchId', 'startedAt', 'matchEnded',
-              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState',
+              'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
               'activeStake', 'updatedAt'
             ])
           )
@@ -675,6 +745,7 @@ service cloud.firestore {
         (!('hez2State' in incoming()) || incoming().hez2State == null) &&
         (!('impostorState' in incoming()) || incoming().impostorState == null) &&
         (!('onebodyState' in incoming()) || incoming().onebodyState == null) &&
+        (!('kitchenState' in incoming()) || incoming().kitchenState == null) &&
         (!('activeStake' in incoming()) || incoming().activeStake == null) &&
         (!('voice' in incoming()) || incoming().voice == null) &&
         (!('voicePairs' in incoming()) || incoming().voicePairs == null) &&
@@ -687,20 +758,28 @@ service cloud.firestore {
 
       allow delete: if false;
 
-      // Subcollection: /rooms/{code}/liveSync/{docId} (Isolated high-frequency OneBody agent position stream)
+      // Subcollection: /rooms/{code}/liveSync/{docId} (Isolated high-frequency OneBody & Kitchen live sync streams)
       match /liveSync/{docId} {
-        allow get: if isValidRoomCode(code) && docId == 'onebodyAgent';
+        allow get: if isValidRoomCode(code) && (
+          docId == 'onebodyAgent' ||
+          docId == 'kitchenWorld' ||
+          docId.matches('^kitchenChef_seat-[0-3]$')
+        );
         allow list: if false;
 
         allow create: if isValidRoomCode(code) &&
-          docId == 'onebodyAgent' &&
-          isValidOneBodyAgentDoc(incoming()) &&
-          roomExistsAndActive(code);
+          roomExistsAndActive(code) && (
+            (docId == 'onebodyAgent' && isValidOneBodyAgentDoc(incoming())) ||
+            (docId == 'kitchenWorld' && isValidKitchenWorldDoc(incoming())) ||
+            (docId.matches('^kitchenChef_seat-[0-3]$') && isValidKitchenChefDoc(incoming()) && docId == ('kitchenChef_' + incoming().playerId))
+          );
 
         allow update: if isValidRoomCode(code) &&
-          docId == 'onebodyAgent' &&
-          isValidOneBodyAgentDoc(incoming()) &&
-          roomExistsAndActive(code);
+          roomExistsAndActive(code) && (
+            (docId == 'onebodyAgent' && isValidOneBodyAgentDoc(incoming())) ||
+            (docId == 'kitchenWorld' && isValidKitchenWorldDoc(incoming())) ||
+            (docId.matches('^kitchenChef_seat-[0-3]$') && isValidKitchenChefDoc(incoming()) && docId == ('kitchenChef_' + incoming().playerId))
+          );
 
         allow delete: if false;
       }
@@ -810,6 +889,19 @@ service cloud.firestore {
           allow update, delete: if false;
         }
       }
+    }
+
+    // Collection: /users/{userId} (Owner-only granular kitchenProgression sync)
+    match /users/{userId} {
+      allow get: if request.auth != null && request.auth.uid == userId && isValidId(userId);
+      allow list: if false;
+      allow update: if request.auth != null &&
+        request.auth.uid == userId &&
+        isValidId(userId) &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['kitchenProgression']) &&
+        'kitchenProgression' in incoming() &&
+        isValidKitchenProgression(incoming().kitchenProgression);
+      allow create, delete: if false;
     }
   }
 }

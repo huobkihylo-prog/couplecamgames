@@ -20,6 +20,7 @@ import type { PeerMessage, RoomChatMessage } from '../types/duoplay';
 import { rollParchisiDice, startParchisiMatch } from '../game/parchisiLogic';
 import { createInitialPoolState } from '../game/poolRules';
 import { applyMirageAction, createInitialMirageState } from '../game/mirageEngine';
+import { createInitialOneBodyState } from '../games/onebody/oneBodySync';
 
 /**
  * Deterministic in-memory Firestore adapter for testing the complete Host/Guest lifecycle:
@@ -483,4 +484,106 @@ test('Anti-1s-auto-quit: atomic Pool/Mirage launch sets matchId/startedAt/matchE
   assert.equal(synced, true);
   assert.equal(state.guestSummary?.activeGame, 'mirage');
 });
+
+test('FirestoreRoomService atomic startKitchen & startOneBody (royal_riad) survive stale pre-launch snapshots and honor startedAtOverride', async () => {
+  const hub = new InMemoryFirestoreHub();
+  const state = {
+    hostSummary: null as RoomStateSummary | null,
+    guestSummary: null as RoomStateSummary | null,
+  };
+  const host = new FirestoreRoomService(
+    {
+      onStatusChange: () => {},
+      onRoomState: (s) => {
+        state.hostSummary = s;
+      },
+      onRemoteStream: () => {},
+      onMessage: () => {},
+    },
+    { adapter: hub.createAdapter() },
+  );
+  const guest = new FirestoreRoomService(
+    {
+      onStatusChange: () => {},
+      onRoomState: (s) => {
+        state.guestSummary = s;
+      },
+      onRemoteStream: () => {},
+      onMessage: () => {},
+    },
+    { adapter: hub.createAdapter() },
+  );
+
+  await host.createHostRoom('K7M2', 'ChefHost', null, false, 2, 0, 'simple', 1000, 0, 'pid-chef-host');
+  await guest.joinGuestRoom('K7M2', 'ChefGuest', null, false, 'golden', undefined, 1000, 'pid-chef-guest');
+
+  const syncedStartEpoch = 1_700_000_050_000;
+  const kitchenMatchId = 'kitchen_match_atomic_1';
+  host.armPendingLaunch('kitchen', kitchenMatchId, 8000);
+  const kitchenLaunched = await host.startKitchen(
+    kitchenMatchId,
+    null,
+    null,
+    null,
+    'jemaa_night',
+    syncedStartEpoch,
+  );
+  assert.equal(kitchenLaunched, true);
+  assert.equal(state.hostSummary?.status, 'playing');
+  assert.equal(state.hostSummary?.activeGame, 'kitchen');
+  assert.equal(state.hostSummary?.matchId, kitchenMatchId);
+  assert.equal(state.hostSummary?.startedAt, syncedStartEpoch);
+  assert.equal(state.hostSummary?.matchEnded, false);
+  assert.equal(state.hostSummary?.kitchenState?.mapId, 'jemaa_night');
+  assert.equal(state.guestSummary?.status, 'playing');
+  assert.equal(state.guestSummary?.activeGame, 'kitchen');
+  assert.equal(state.guestSummary?.matchId, kitchenMatchId);
+  assert.equal(state.guestSummary?.startedAt, syncedStartEpoch);
+  assert.equal(state.guestSummary?.kitchenState?.mapId, 'jemaa_night');
+
+  // Stale activeGame: null snapshot arriving after launch MUST be ignored while guard is armed
+  hub.emitRoom(
+    'K7M2',
+    {
+      ...structuredClone(hub.rooms.get('K7M2')!),
+      status: 'connected',
+      activeGame: null,
+      matchId: null,
+      kitchenState: null,
+    },
+    { hasPendingWrites: false },
+  );
+  assert.equal(state.hostSummary?.activeGame, 'kitchen');
+  assert.equal(state.hostSummary?.matchId, kitchenMatchId);
+
+  // Stale previous-match snapshot MUST also be ignored while guard is armed
+  hub.emitRoom(
+    'K7M2',
+    {
+      ...structuredClone(hub.rooms.get('K7M2')!),
+      status: 'playing',
+      activeGame: 'kitchen',
+      matchId: 'old_ended_match_0',
+      matchEnded: true,
+    },
+    { hasPendingWrites: false },
+  );
+  assert.equal(state.hostSummary?.matchId, kitchenMatchId);
+
+  // Explicit returnToRoomMenu() clears launch guard immediately and returns both to Salon
+  await host.returnToRoomMenu();
+  assert.equal(state.hostSummary?.activeGame, null);
+  assert.equal(state.guestSummary?.activeGame, null);
+
+  // Atomic OneBody launch with Map #5 ('riad') succeeds and syncs cleanly to Guest
+  const obInitial = createInitialOneBodyState(['seat-0', 'seat-1'], 1_700_000_060_000, () => 0.42, 'riad');
+  host.armPendingLaunch('onebody', obInitial.matchId, 8000);
+  const obLaunched = await host.startOneBody(obInitial, null, null);
+  assert.equal(obLaunched, true);
+  assert.equal(state.hostSummary?.activeGame, 'onebody');
+  assert.equal(state.hostSummary?.onebodyState?.mapId, 'riad');
+  assert.equal(state.guestSummary?.activeGame, 'onebody');
+  assert.equal(state.guestSummary?.onebodyState?.mapId, 'riad');
+});
+
 

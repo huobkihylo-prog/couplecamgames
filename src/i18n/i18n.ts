@@ -672,6 +672,29 @@ export interface TranslationDictionary {
   kitchenStatFiresExtinguished: string;
   kitchenPlayAgainBtn: string;
   kitchenBackToSalonBtn: string;
+  kitchenWaitingHostRematch: string;
+  kitchenSquadLabel: string;
+  kitchenCoopSyncing: string;
+  kitchenChefFallbackPrefix: string;
+  kitchenPreMatchTitle: string;
+  kitchenPreMatchSub: string;
+  kitchenStakePayoutPreview: string;
+  kitchenFreeTipPreview: string;
+  kitchenCoinRewardLabel: string;
+  kitchenCoinLostStakeLabel: string;
+  kitchenJoystickAria: string;
+  kitchenScoreboardBestScore: string;
+  kitchenScoreboardDishes: string;
+  kitchenEndSubtitleFailPrefix: string;
+  kitchenEndSubtitleFailSuffix: string;
+  kitchenMapSelectorLabel: string;
+  kitchenMapRandom: string;
+  kitchenMapLockedHint: string;
+  kitchenMapRandomUnlockBadge: string;
+  kitchenMapRandomLockedHint: string;
+  kitchenMapUnlockedBanner: string;
+  kitchenAllMapsMasteredBanner: string;
+  kitchenNextMapBtn: string;
   oneBodyBackToSalon: string;
   oneBodyRoleEyes: string;
   oneBodyRoleLegs: string;
@@ -1397,7 +1420,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenStationSink: 'Évier en Céramique',
     kitchenStationTrash: 'Poubelle',
     kitchenStationCounter: 'Plan de Travail',
-    kitchenWebglRecovering: 'Restauration de la cuisine 3D…',
+    kitchenWebglRecovering: 'Restauration 3D…',
     kitchenRulesTitle: 'Règles · La Cuisine en Feu',
     kitchenRulesSubtitle: '1 à 4 joueurs · Cuisine Marocaine 3D',
     kitchenRulesDesc1: 'Récupère les 5 ingrédients frais dans les caisses à gauche (Viande, Poulet, Légumes, Pâte, Menthe & Thé).',
@@ -1412,13 +1435,36 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenEndSuccessTitle: 'SERVICE RÉUSSI !',
     kitchenEndFailTitle: 'CUISINE FERMÉE !',
     kitchenEndSubtitleSuccess: 'Les invités du Riad se sont régalés !',
-    kitchenEndSubtitleFail: 'Atteins 250 pts pour décrocher la première étoile !',
+    kitchenEndSubtitleFail: 'Atteins le premier palier pour décrocher une étoile !',
     kitchenStatOrdersServed: 'Plats servis',
     kitchenStatTotalScore: 'Score total',
     kitchenStatExpiredOrders: 'Commandes ratées',
     kitchenStatFiresExtinguished: 'Feux éteints',
     kitchenPlayAgainBtn: 'Rejouer',
     kitchenBackToSalonBtn: 'Retour au Salon',
+    kitchenWaitingHostRematch: 'En attente de l’hôte pour rejouer…',
+    kitchenSquadLabel: 'Brigade',
+    kitchenCoopSyncing: 'Synchronisation de la cuisine…',
+    kitchenChefFallbackPrefix: 'Chef',
+    kitchenPreMatchTitle: 'Préparer le Service',
+    kitchenPreMatchSub: 'Choisis une partie gratuite ou une mise VIP coopérative',
+    kitchenStakePayoutPreview: 'Gains par étoile : 1★ 1,15× · 2★ 1,5× · 3★ 2×',
+    kitchenFreeTipPreview: 'Pourboire gratuit : 1★ +15 · 2★ +30 · 3★ +45',
+    kitchenCoinRewardLabel: 'Prime du Service',
+    kitchenCoinLostStakeLabel: 'Mise perdue',
+    kitchenJoystickAria: 'Joystick de déplacement du chef',
+    kitchenScoreboardBestScore: 'Record',
+    kitchenScoreboardDishes: 'Plats',
+    kitchenEndSubtitleFailPrefix: 'Atteins',
+    kitchenEndSubtitleFailSuffix: 'pts pour décrocher la première étoile !',
+    kitchenMapSelectorLabel: 'Cuisine',
+    kitchenMapRandom: 'Aléatoire',
+    kitchenMapLockedHint: '🔒 Obtiens au moins 1★ dans « {map} » pour débloquer !',
+    kitchenMapRandomUnlockBadge: '2 cuisines',
+    kitchenMapRandomLockedHint: '🔒 Débloque 2 cuisines pour activer le mode Aléatoire !',
+    kitchenMapUnlockedBanner: '🔓 NOUVELLE CUISINE DÉBLOQUÉE : {map} !',
+    kitchenAllMapsMasteredBanner: '👑 TOUTES LES CUISINES MAÎTRISÉES !',
+    kitchenNextMapBtn: 'Cuisine suivante',
     oneBodyBackToSalon: 'Retour au Salon',
     oneBodyRoleEyes: 'Les Yeux',
     oneBodyRoleLegs: 'Les Jambes',
@@ -2142,7 +2188,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenStationSink: 'Wash Sink',
     kitchenStationTrash: 'Trash Bin',
     kitchenStationCounter: 'Prep Counter',
-    kitchenWebglRecovering: 'Restoring 3D kitchen view…',
+    kitchenWebglRecovering: 'Restoring 3D…',
     kitchenRulesTitle: 'Rules · Tagine Chaos',
     kitchenRulesSubtitle: '1–4 Players · 3D Moroccan Kitchen',
     kitchenRulesDesc1: 'Grab fresh ingredients from the 5 West crates (Meat, Chicken, Veggies, Dough, Mint & Tea).',
@@ -2157,13 +2203,36 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenEndSuccessTitle: 'SHIFT COMPLETE!',
     kitchenEndFailTitle: 'KITCHEN CLOSED!',
     kitchenEndSubtitleSuccess: 'The Riad courtyard guests loved every dish!',
-    kitchenEndSubtitleFail: 'Score 250 pts to earn your first kitchen star!',
+    kitchenEndSubtitleFail: 'Reach the first goal to earn a kitchen star!',
     kitchenStatOrdersServed: 'Orders Served',
     kitchenStatTotalScore: 'Total Score',
     kitchenStatExpiredOrders: 'Expired Orders',
     kitchenStatFiresExtinguished: 'Fires Put Out',
     kitchenPlayAgainBtn: 'Play Again',
     kitchenBackToSalonBtn: 'Back to Salon',
+    kitchenWaitingHostRematch: 'Waiting for host to play again…',
+    kitchenSquadLabel: 'Kitchen Squad',
+    kitchenCoopSyncing: 'Syncing kitchen…',
+    kitchenChefFallbackPrefix: 'Chef',
+    kitchenPreMatchTitle: 'Shift Stake Setup',
+    kitchenPreMatchSub: 'Choose Free Mode or a co-op VIP Coin shift stake',
+    kitchenStakePayoutPreview: 'Star payouts: 1★ 1.15× · 2★ 1.5× · 3★ 2×',
+    kitchenFreeTipPreview: 'Free tip bonus: 1★ +15 · 2★ +30 · 3★ +45',
+    kitchenCoinRewardLabel: 'Shift Coin Reward',
+    kitchenCoinLostStakeLabel: 'Stake lost',
+    kitchenJoystickAria: 'Chef movement joystick',
+    kitchenScoreboardBestScore: 'Best',
+    kitchenScoreboardDishes: 'Dishes',
+    kitchenEndSubtitleFailPrefix: 'Score',
+    kitchenEndSubtitleFailSuffix: 'pts to earn your first kitchen star!',
+    kitchenMapSelectorLabel: 'Kitchen',
+    kitchenMapRandom: 'Random',
+    kitchenMapLockedHint: '🔒 Earn at least 1★ in "{map}" to unlock!',
+    kitchenMapRandomUnlockBadge: '2 kitchens',
+    kitchenMapRandomLockedHint: '🔒 Unlock 2 kitchens to enable Random mode!',
+    kitchenMapUnlockedBanner: '🔓 NEW KITCHEN UNLOCKED: {map}!',
+    kitchenAllMapsMasteredBanner: '👑 ALL 3 KITCHENS MASTERED!',
+    kitchenNextMapBtn: 'Next Kitchen',
     oneBodyBackToSalon: 'Back to Salon',
     oneBodyRoleEyes: 'The Eyes',
     oneBodyRoleLegs: 'The Legs',
@@ -2887,7 +2956,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenStationSink: 'حوض الغسيل',
     kitchenStationTrash: 'سلة المهملات',
     kitchenStationCounter: 'طاولة التحضير',
-    kitchenWebglRecovering: 'جارٍ استعادة المطبخ ثلاثي الأبعاد…',
+    kitchenWebglRecovering: 'جاري استعادة العرض 3D…',
     kitchenRulesTitle: 'قواعد · الكوزينة شاعلة!',
     kitchenRulesSubtitle: '1 إلى 4 لاعبين · مطبخ مغربي ثلاثي الأبعاد',
     kitchenRulesDesc1: 'خذ المكونات الخمسة الطازجة من الصناديق الخشبية (لحم، دجاج، خضار، عجين، نعناع وشاي).',
@@ -2902,13 +2971,36 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenEndSuccessTitle: 'نجح التحدي!',
     kitchenEndFailTitle: 'أُغلقت الكوزينة!',
     kitchenEndSubtitleSuccess: 'ضيوف الرياض استمتعوا بكل طبق مغربي!',
-    kitchenEndSubtitleFail: 'اجمع 250 نقطة لتحصل على أول نجمة!',
+    kitchenEndSubtitleFail: 'بلغ الهدف الأول لتحصل على أول نجمة!',
     kitchenStatOrdersServed: 'الأطباق المقدمة',
     kitchenStatTotalScore: 'مجموع النقاط',
     kitchenStatExpiredOrders: 'طلبات فائتة',
     kitchenStatFiresExtinguished: 'حرائق مُطفأة',
     kitchenPlayAgainBtn: 'العب مجدداً',
     kitchenBackToSalonBtn: 'العودة للصالون',
+    kitchenWaitingHostRematch: 'في انتظار المضيف لإعادة اللعب…',
+    kitchenSquadLabel: 'فريق المطبخ',
+    kitchenCoopSyncing: 'مزامنة المطبخ…',
+    kitchenChefFallbackPrefix: 'الشاف',
+    kitchenPreMatchTitle: 'إعداد تحدي الكوزينة',
+    kitchenPreMatchSub: 'اختر اللعب المجاني أو رهان عملات VIP التعاوني',
+    kitchenStakePayoutPreview: 'مضاعفة النجوم: 1★ ×1.15 · 2★ ×1.5 · 3★ ×2',
+    kitchenFreeTipPreview: 'إكرامية مجانية: 1★ +15 · 2★ +30 · 3★ +45',
+    kitchenCoinRewardLabel: 'مكافأة الخدمة',
+    kitchenCoinLostStakeLabel: 'الرهان ضاع',
+    kitchenJoystickAria: 'عصا تحريك الشاف',
+    kitchenScoreboardBestScore: 'أعلى نتيجة',
+    kitchenScoreboardDishes: 'أطباق',
+    kitchenEndSubtitleFailPrefix: 'اجمع',
+    kitchenEndSubtitleFailSuffix: 'نقطة لتحصل على أول نجمة!',
+    kitchenMapSelectorLabel: 'المطبخ',
+    kitchenMapRandom: 'عشوائي',
+    kitchenMapLockedHint: '🔒 احصل على نجمة ★ واحدة في «{map}» لفتح هذا المطبخ!',
+    kitchenMapRandomUnlockBadge: 'مطبخان',
+    kitchenMapRandomLockedHint: '🔒 افتح مطبخين لتفعيل الوضع العشوائي!',
+    kitchenMapUnlockedBanner: '🔓 تم فتح مطبخ جديد: {map}!',
+    kitchenAllMapsMasteredBanner: '👑 أتقنت كل المطابخ الثلاثة!',
+    kitchenNextMapBtn: 'المطبخ التالي',
     oneBodyBackToSalon: 'العودة إلى الصالون',
     oneBodyRoleEyes: 'العيون',
     oneBodyRoleLegs: 'الرجلين',

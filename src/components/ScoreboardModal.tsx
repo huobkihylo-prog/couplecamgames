@@ -164,6 +164,7 @@ export function ScoreboardModal({
       { key: 'mirage', label: t.lobbyGameShortMirage },
       { key: 'impostor', label: t.lobbyGameShortImpostor },
       { key: 'onebody', label: t.lobbyGameShortOneBody },
+      { key: 'kitchen', label: t.lobbyGameShortKitchen },
     ],
     [t],
   );
@@ -177,6 +178,7 @@ export function ScoreboardModal({
       mirage: t.lobbyGameShortMirage,
       impostor: t.lobbyGameShortImpostor,
       onebody: t.lobbyGameShortOneBody,
+      kitchen: t.lobbyGameShortKitchen,
     }),
     [t],
   );
@@ -429,6 +431,39 @@ export function ScoreboardModal({
                                   {formatHeistClock(row.bestTimeLeftSec)}
                                 </span>
                               )}
+                              {activeTab === 'kitchen' &&
+                                typeof row.bestStars === 'number' &&
+                                row.bestStars > 0 && (
+                                  <span
+                                    data-testid={`scoreboard-kitchen-stars-${row.id}`}
+                                    dir="ltr"
+                                    className="inline-flex items-center gap-0.5 px-1.5 py-0.2 rounded-md bg-[#FEF6DF] border border-[#E5B53B]/55 text-[#925C08] font-black text-[10px]"
+                                  >
+                                    {'★'.repeat(row.bestStars)}
+                                  </span>
+                                )}
+                              {activeTab === 'kitchen' &&
+                                typeof row.bestScore === 'number' &&
+                                row.bestScore > 0 && (
+                                  <span
+                                    data-testid={`scoreboard-kitchen-score-${row.id}`}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-[#E6FAF7] border border-[#14B8A6]/45 text-[#0F524F] font-extrabold text-[10px]"
+                                  >
+                                    <span>{t.kitchenScoreboardBestScore}:</span>
+                                    <span dir="ltr">{row.bestScore}</span>
+                                  </span>
+                                )}
+                              {activeTab === 'kitchen' &&
+                                typeof row.totalDishesServed === 'number' &&
+                                row.totalDishesServed > 0 && (
+                                  <span
+                                    data-testid={`scoreboard-kitchen-dishes-${row.id}`}
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.2 rounded-md bg-[#FFF1EB] border border-[#E67E53]/40 text-[#9A3412] font-extrabold text-[10px]"
+                                  >
+                                    <span>{t.kitchenScoreboardDishes}:</span>
+                                    <span dir="ltr">{row.totalDishesServed}</span>
+                                  </span>
+                                )}
                             </div>
                           </div>
                         </div>

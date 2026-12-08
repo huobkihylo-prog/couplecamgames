@@ -17,6 +17,7 @@ import type { MonopolyTokenId } from '../game/monopolyTypes';
 import type { PoolLaunchOptions } from '../game/poolTypes';
 import type { StakeTier } from '../game/coinsEngine';
 import type { OneBodyMapChoice } from '../games/onebody/oneBodyMap';
+import type { KitchenMapChoice } from '../games/kitchen/kitchenMap';
 import { RoomLobby } from './RoomLobby';
 
 export interface RoomMenuViewProps {
@@ -66,9 +67,11 @@ export interface RoomMenuViewProps {
   onStartHez2: () => void;
   onStartImpostor: () => void;
   onStartOneBody: (mapChoice?: OneBodyMapChoice) => void;
-  onStartKitchen: () => void;
+  onStartKitchen: (mapChoice?: KitchenMapChoice) => void;
   oneBodyMapChoice: OneBodyMapChoice;
   onSelectOneBodyMapChoice: (choice: OneBodyMapChoice) => void;
+  kitchenMapChoice: KitchenMapChoice;
+  onSelectKitchenMapChoice: (choice: KitchenMapChoice) => void;
   onToggleMic: () => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
@@ -121,6 +124,8 @@ export function RoomMenuView(props: RoomMenuViewProps) {
       onStartKitchen={props.onStartKitchen}
       oneBodyMapChoice={props.oneBodyMapChoice}
       onSelectOneBodyMapChoice={props.onSelectOneBodyMapChoice}
+      kitchenMapChoice={props.kitchenMapChoice}
+      onSelectKitchenMapChoice={props.onSelectKitchenMapChoice}
       onRetryVoiceCall={props.onRetryVoiceCall}
       onRequestLeaveRoom={props.onRequestLeaveRoom}
       onSendRoomReaction={props.onSendRoomReaction}

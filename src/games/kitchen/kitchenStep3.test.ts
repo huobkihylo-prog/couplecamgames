@@ -443,15 +443,15 @@ test('CO2 Extinguisher spray cone extinguishes fire in ~1.6s, increments firesEx
   assert.equal(pickedBurntPot.state.heldItem?.burnt, true);
 });
 
-test('180s Rush Clock triggers final30sTriggered at 30s, ends shift at 0s (freezing simulation), and star thresholds match 250/550/900', () => {
-  assert.equal(computeKitchenStars(0), 0);
-  assert.equal(computeKitchenStars(249), 0);
-  assert.equal(computeKitchenStars(250), 1);
-  assert.equal(computeKitchenStars(549), 1);
-  assert.equal(computeKitchenStars(550), 2);
-  assert.equal(computeKitchenStars(899), 2);
-  assert.equal(computeKitchenStars(900), 3);
-  assert.equal(computeKitchenStars(1450), 3);
+test('180s Rush Clock triggers final30sTriggered at 30s, ends shift at 0s (freezing simulation), and Solo star thresholds match 220/480/780', () => {
+  assert.equal(computeKitchenStars(0, 1), 0);
+  assert.equal(computeKitchenStars(219, 1), 0);
+  assert.equal(computeKitchenStars(220, 1), 1);
+  assert.equal(computeKitchenStars(479, 1), 1);
+  assert.equal(computeKitchenStars(480, 1), 2);
+  assert.equal(computeKitchenStars(779, 1), 2);
+  assert.equal(computeKitchenStars(780, 1), 3);
+  assert.equal(computeKitchenStars(1450, 1), 3);
 
   const base = createInitialKitchenState(RIAD_KITCHEN_MAP, {
     ordersEnabled: true,

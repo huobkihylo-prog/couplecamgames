@@ -1,6 +1,5 @@
 import {
-  KITCHEN_DIRTY_RETURN_TILE,
-  KITCHEN_PLATE_STACK_TILE,
+  RIAD_KITCHEN_MAP,
   crateIngredientForTile,
   isWalkableTileKind,
   tileKey,
@@ -25,17 +24,46 @@ export const DIRTY_PLATE_RETURN_DELAY_SEC = 3.5;
 export const MAX_PLATE_STACK = 6;
 export const MAX_DIRTY_STACK = 4;
 
-// Step 3: Rush Clock, Order Tickets, Combos, Fires & CO₂ Extinguisher constants
+// Step 3 & Step 4: Rush Clock, Order Tickets, Co-op Scaling, Combos, Fires & CO₂ Extinguisher constants
 export const KITCHEN_SHIFT_DURATION_SEC = 180;
 export const KITCHEN_READY_COUNTDOWN_SEC = 2.1;
 export const ORDER_PATIENCE_STANDARD_SEC = 55;
 export const ORDER_PATIENCE_COUSCOUS_SEC = 70;
 export const ORDER_EXPIRE_PENALTY_PTS = 30;
 export const ORDER_EMPTY_RESPAWN_SEC = 2.0;
-export const ORDER_SPAWN_START_INTERVAL_SEC = 14.0;
-export const ORDER_SPAWN_END_INTERVAL_SEC = 10.0;
+export const ORDER_SPAWN_START_INTERVAL_SEC = 15.0;
+export const ORDER_SPAWN_END_INTERVAL_SEC = 11.5;
 export const KITCHEN_MAX_COMBO = 4;
-export const KITCHEN_STAR_THRESHOLDS = [250, 550, 900] as const;
+
+export interface KitchenCoopScaling {
+  playerCount: number;
+  orderStartIntervalSec: number;
+  orderEndIntervalSec: number;
+  starThresholds: readonly [number, number, number];
+}
+
+export const KITCHEN_COOP_SCALING: Record<
+  'solo' | 'duo' | 'squad',
+  Omit<KitchenCoopScaling, 'playerCount'>
+> = {
+  solo: {
+    orderStartIntervalSec: 15.0,
+    orderEndIntervalSec: 11.5,
+    starThresholds: [220, 480, 780],
+  },
+  duo: {
+    orderStartIntervalSec: 12.5,
+    orderEndIntervalSec: 9.5,
+    starThresholds: [300, 650, 1050],
+  },
+  squad: {
+    orderStartIntervalSec: 10.0,
+    orderEndIntervalSec: 7.5,
+    starThresholds: [380, 820, 1300],
+  },
+};
+
+export const KITCHEN_STAR_THRESHOLDS = KITCHEN_COOP_SCALING.solo.starThresholds;
 
 export const FIRE_IGNITION_AFTER_BURNT_SEC = 3.5;
 export const FIRE_SPREAD_INTERVAL_SEC = 9.0;
@@ -71,6 +99,10 @@ export interface KitchenEngineSurface {
 
 export interface KitchenEngineState {
   heldItem: KitchenCarryItem | null;
+  /** Step 4 Multi-Chef held items keyed by canonical playerId (e.g. 'seat-0'..'seat-3' or 'local'). */
+  chefsHeldItems: Record<string, KitchenCarryItem | null>;
+  /** Number of seated chefs (1..4) governing order cadence and star thresholds. */
+  playerCount: number;
   surfaces: Record<string, KitchenEngineSurface>;
   nextItemSeq: number;
   servedCount: number;
@@ -96,6 +128,8 @@ export interface CreateKitchenStateOptions {
   ordersEnabled?: boolean;
   maxOrders?: number;
   skipCountdown?: boolean;
+  playerCount?: number;
+  playerIds?: readonly string[];
   rng?: () => number;
 }
 
@@ -105,9 +139,20 @@ export interface KitchenChefPose {
   yaw: number;
 }
 
+export interface KitchenChefWorkerInput {
+  playerId: string;
+  x: number;
+  z: number;
+  yaw: number;
+  workHeld: boolean;
+  targetTile: KitchenTileDef | null;
+}
+
 export interface KitchenSimulationOptions {
   maxOrders?: number;
   rng?: () => number;
+  /** Step 4: simultaneous worker inputs for all 1-4 seated chefs (chopping, washing, spraying CO₂). */
+  activeWorkers?: readonly KitchenChefWorkerInput[];
 }
 
 export type KitchenPrimaryOutcome =
@@ -152,6 +197,10 @@ export interface KitchenTickEvents {
   /** Tile keys where chop flecks or soap bubbles are actively emitting. */
   activeChopTileKey: string | null;
   activeWashTileKey: string | null;
+  /** Step 4 Multi-Chef active chop/wash/CO₂ spray lists. */
+  activeChopTileKeys: string[];
+  activeWashTileKeys: string[];
+  extinguishingPlayerIds: string[];
   /** Step 3 Order, Fire, Extinguisher & Rush Clock events. */
   orderArrived: boolean;
   orderExpired: boolean;
@@ -170,10 +219,28 @@ export interface KitchenTickEvents {
 
 export type KitchenWorkContext = 'chop' | 'wash' | 'extinguish' | 'none';
 
-export function computeKitchenStars(score: number): 0 | 1 | 2 | 3 {
-  if (score >= KITCHEN_STAR_THRESHOLDS[2]) return 3;
-  if (score >= KITCHEN_STAR_THRESHOLDS[1]) return 2;
-  if (score >= KITCHEN_STAR_THRESHOLDS[0]) return 1;
+export function getKitchenCoopScaling(playerCount: number = 1): KitchenCoopScaling {
+  const safeCount = Math.max(1, Math.min(4, Math.trunc(playerCount || 1)));
+  if (safeCount >= 3) {
+    return { playerCount: safeCount, ...KITCHEN_COOP_SCALING.squad };
+  }
+  if (safeCount === 2) {
+    return { playerCount: 2, ...KITCHEN_COOP_SCALING.duo };
+  }
+  return { playerCount: 1, ...KITCHEN_COOP_SCALING.solo };
+}
+
+export function getKitchenStarThresholds(
+  playerCount: number = 1,
+): readonly [number, number, number] {
+  return getKitchenCoopScaling(playerCount).starThresholds;
+}
+
+export function computeKitchenStars(score: number, playerCount: number = 1): 0 | 1 | 2 | 3 {
+  const thresholds = getKitchenStarThresholds(playerCount);
+  if (score >= thresholds[2]) return 3;
+  if (score >= thresholds[1]) return 2;
+  if (score >= thresholds[0]) return 1;
   return 0;
 }
 
@@ -228,11 +295,15 @@ export function pickNextOrderDish(
   return candidates[idx];
 }
 
-export function computeOrderSpawnIntervalSec(shiftElapsedSec: number): number {
+export function computeOrderSpawnIntervalSec(
+  shiftElapsedSec: number,
+  playerCount: number = 1,
+): number {
+  const scaling = getKitchenCoopScaling(playerCount);
   const progress = Math.max(0, Math.min(1, shiftElapsedSec / KITCHEN_SHIFT_DURATION_SEC));
   return (
-    ORDER_SPAWN_START_INTERVAL_SEC -
-    (ORDER_SPAWN_START_INTERVAL_SEC - ORDER_SPAWN_END_INTERVAL_SEC) * progress
+    scaling.orderStartIntervalSec -
+    (scaling.orderStartIntervalSec - scaling.orderEndIntervalSec) * progress
   );
 }
 
@@ -320,9 +391,24 @@ export function createInitialKitchenState(
   }
 
   const skipCountdown = options?.skipCountdown ?? !ordersEnabled;
+  const derivedCount = options?.playerIds?.length
+    ? options.playerIds.length
+    : (options?.playerCount ?? 1);
+  const playerCount = Math.max(1, Math.min(4, Math.trunc(derivedCount || 1)));
+  const scaling = getKitchenCoopScaling(playerCount);
+  const chefsHeldItems: Record<string, KitchenCarryItem | null> = {};
+  if (options?.playerIds && options.playerIds.length > 0) {
+    for (const pid of options.playerIds) {
+      chefsHeldItems[pid] = null;
+    }
+  } else {
+    chefsHeldItems.local = null;
+  }
 
   return {
     heldItem: null,
+    chefsHeldItems,
+    playerCount,
     surfaces,
     nextItemSeq: 1,
     servedCount: 0,
@@ -334,7 +420,7 @@ export function createInitialKitchenState(
     shiftTimeLeftSec: KITCHEN_SHIFT_DURATION_SEC,
     orders: initialOrders,
     nextOrderSeq,
-    nextOrderSpawnSec: ORDER_SPAWN_START_INTERVAL_SEC,
+    nextOrderSpawnSec: scaling.orderStartIntervalSec,
     comboStreak: 1,
     score: 0,
     expiredCount: 0,
@@ -479,16 +565,24 @@ function canPlaceOnTile(kind: KitchenTileKind, item: KitchenCarryItem): boolean 
 
 /**
  * Determines whether the secondary contextual Work button (`🔪 / 🫧 / 🧯`) is currently active
- * for the targeted tile (or holding the Fire Extinguisher anywhere).
+ * for the targeted tile (or holding the Fire Extinguisher anywhere) for a specific player.
  */
-export function getKitchenWorkContext(
+export function getKitchenWorkContextForPlayer(
   world: KitchenEngineState,
   tile: KitchenTileDef | null,
+  playerId?: string,
 ): KitchenWorkContext {
-  if (world.heldItem?.kind === 'fire_extinguisher') {
+  const held =
+    playerId && Object.prototype.hasOwnProperty.call(world.chefsHeldItems, playerId)
+      ? world.chefsHeldItems[playerId]
+      : playerId
+        ? null
+        : world.heldItem;
+
+  if (held?.kind === 'fire_extinguisher') {
     return 'extinguish';
   }
-  if (!tile || world.heldItem) return 'none';
+  if (!tile || held) return 'none';
   const key = tileKey(tile.col, tile.row);
   const surface = world.surfaces[key];
   if (!surface || surface.fireIntensity > 0) return 'none';
@@ -512,12 +606,61 @@ export function getKitchenWorkContext(
   return 'none';
 }
 
+export function getKitchenWorkContext(
+  world: KitchenEngineState,
+  tile: KitchenTileDef | null,
+): KitchenWorkContext {
+  return getKitchenWorkContextForPlayer(world, tile);
+}
+
+/**
+ * Authoritative multi-chef Take / Place / Smart-Plate / Load / Serve / Trash interaction
+ * scoped to a specific `playerId` so concurrent grabs from 2-4 chefs can NEVER duplicate items.
+ */
+export function interactPrimaryKitchenForPlayer(
+  world: KitchenEngineState,
+  tile: KitchenTileDef | null,
+  playerId: string,
+  localPlayerId?: string,
+  map: KitchenMapDef = RIAD_KITCHEN_MAP,
+): KitchenPrimaryResult {
+  const playerHeld = world.chefsHeldItems[playerId] ?? null;
+  const projectedWorld: KitchenEngineState = {
+    ...world,
+    heldItem: playerHeld,
+  };
+  const result = interactPrimaryKitchen(projectedWorld, tile, map);
+  if (result.outcome === 'blocked' && result.state === projectedWorld) {
+    return { ...result, state: world };
+  }
+  const nextChefsHeld: Record<string, KitchenCarryItem | null> = {
+    ...world.chefsHeldItems,
+    [playerId]: result.state.heldItem,
+  };
+  const localKey = localPlayerId ?? playerId;
+  const nextLocalHeld =
+    localKey === playerId
+      ? result.state.heldItem
+      : Object.prototype.hasOwnProperty.call(nextChefsHeld, localKey)
+        ? nextChefsHeld[localKey]
+        : world.heldItem;
+  return {
+    ...result,
+    state: {
+      ...result.state,
+      chefsHeldItems: nextChefsHeld,
+      heldItem: nextLocalHeld,
+    },
+  };
+}
+
 /**
  * Primary Take / Place / Smart-Plate / Load / Serve / Trash interaction (`✋` / `Space` / `E`).
  */
 export function interactPrimaryKitchen(
   world: KitchenEngineState,
   tile: KitchenTileDef | null,
+  map: KitchenMapDef = RIAD_KITCHEN_MAP,
 ): KitchenPrimaryResult {
   if (world.matchPhase !== 'playing') {
     return { state: world, outcome: 'blocked', affectedItem: null };
@@ -543,7 +686,7 @@ export function interactPrimaryKitchen(
   }
 
   const held = world.heldItem;
-  const dirtyReturnKey = tileKey(KITCHEN_DIRTY_RETURN_TILE.col, KITCHEN_DIRTY_RETURN_TILE.row);
+  const dirtyReturnKey = tileKey(map.dirtyReturnTile.col, map.dirtyReturnTile.row);
 
   // 1. Trash Bin: discard held ingredient OR empty burnt/loaded pot or plated food cleanly
   if (tile.kind === 'trash_bin') {
@@ -1059,6 +1202,9 @@ export function stepKitchenSimulation(
     dirtyPlateReturned: false,
     activeChopTileKey: null,
     activeWashTileKey: null,
+    activeChopTileKeys: [],
+    activeWashTileKeys: [],
+    extinguishingPlayerIds: [],
     orderArrived: false,
     orderExpired: false,
     fireIgnited: [],
@@ -1330,15 +1476,56 @@ export function stepKitchenSimulation(
     }
   }
 
-  // 1c. CO₂ Fire Extinguisher Spray Cone (holding Work while carrying fire_extinguisher)
+  // Build unified worker list (1-4P online co-op OR single local chef fallback)
+  const resolvedWorkers: Array<{
+    playerId: string;
+    x: number;
+    z: number;
+    yaw: number;
+    workHeld: boolean;
+    targetTile: KitchenTileDef | null;
+    heldItem: KitchenCarryItem | null;
+    hasPose: boolean;
+  }> =
+    simOptions?.activeWorkers && simOptions.activeWorkers.length > 0
+      ? simOptions.activeWorkers.map((w) => ({
+          playerId: w.playerId,
+          x: w.x,
+          z: w.z,
+          yaw: w.yaw,
+          workHeld: w.workHeld,
+          targetTile: w.targetTile,
+          heldItem: Object.prototype.hasOwnProperty.call(world.chefsHeldItems, w.playerId)
+            ? world.chefsHeldItems[w.playerId]
+            : null,
+          hasPose: true,
+        }))
+      : [
+          {
+            playerId: 'local',
+            x: chefPose?.x ?? 0,
+            z: chefPose?.z ?? 0,
+            yaw: chefPose?.yaw ?? 0,
+            workHeld,
+            targetTile,
+            heldItem: world.heldItem,
+            hasPose: Boolean(chefPose),
+          },
+        ];
+
+  // 1c. CO₂ Fire Extinguisher Spray Cone (any chef holding Work while carrying fire_extinguisher)
   let nextFiresExtinguished = world.firesExtinguished;
-  if (workHeld && world.heldItem?.kind === 'fire_extinguisher') {
+  for (let wi = 0; wi < resolvedWorkers.length; wi++) {
+    const worker = resolvedWorkers[wi];
+    if (!worker.workHeld || worker.heldItem?.kind !== 'fire_extinguisher') continue;
     events.extinguisherSpraying = true;
-    if (chefPose) {
-      const fx = Math.sin(chefPose.yaw);
-      const fz = Math.cos(chefPose.yaw);
-      const nozzleX = chefPose.x + fx * 0.45;
-      const nozzleZ = chefPose.z + fz * 0.45;
+    events.extinguishingPlayerIds.push(worker.playerId);
+
+    if (worker.hasPose) {
+      const fx = Math.sin(worker.yaw);
+      const fz = Math.cos(worker.yaw);
+      const nozzleX = worker.x + fx * 0.45;
+      const nozzleZ = worker.z + fz * 0.45;
       const maxReach = EXTINGUISHER_SPRAY_RANGE + map.tileSize * 0.45;
 
       for (const [fKey, fSurf] of Object.entries(nextSurfaces)) {
@@ -1401,16 +1588,22 @@ export function stepKitchenSimulation(
     events.fireCrackleTick = true;
   }
 
-  // 2. Advance Work Action (Chopping on Cutting Board OR Washing at Sink) while held
-  if (workHeld && targetTile && !world.heldItem) {
-    const tKey = tileKey(targetTile.col, targetTile.row);
+  // 2. Advance Work Action (Chopping on Cutting Board OR Washing at Sink) across all active workers
+  const processedWorkTiles = new Set<string>();
+  for (let wi = 0; wi < resolvedWorkers.length; wi++) {
+    const worker = resolvedWorkers[wi];
+    if (!worker.workHeld || !worker.targetTile || worker.heldItem) continue;
+
+    const wTile = worker.targetTile;
+    const tKey = tileKey(wTile.col, wTile.row);
+    if (processedWorkTiles.has(tKey)) continue;
     const surface = nextSurfaces[tKey];
 
     // Block chopping/washing on any tile currently on fire
     if (surface && surface.fireIntensity <= 0) {
       // 2a. Chopping (~1.8s hold, preserves partial progress if interrupted)
       if (
-        targetTile.kind === 'cutting_board' &&
+        wTile.kind === 'cutting_board' &&
         surface.item &&
         surface.item.kind === 'ingredient' &&
         surface.item.ingredientId &&
@@ -1418,7 +1611,9 @@ export function stepKitchenSimulation(
         !surface.item.chopped &&
         !surface.item.burnt
       ) {
-        events.activeChopTileKey = tKey;
+        processedWorkTiles.add(tKey);
+        if (!events.activeChopTileKey) events.activeChopTileKey = tKey;
+        events.activeChopTileKeys.push(tKey);
         const prevProgress = surface.item.chopProgress ?? 0;
         const nextProgress = Math.min(1, prevProgress + safeDt / CHOP_DURATION_SEC);
         const completed = nextProgress >= 1;
@@ -1444,8 +1639,10 @@ export function stepKitchenSimulation(
       }
 
       // 2b. Dishwashing at Wash Sink (~1.8s hold, preserves partial progress if interrupted)
-      if (targetTile.kind === 'wash_sink' && surface.dirtyPlateCount > 0) {
-        events.activeWashTileKey = tKey;
+      if (wTile.kind === 'wash_sink' && surface.dirtyPlateCount > 0) {
+        processedWorkTiles.add(tKey);
+        if (!events.activeWashTileKey) events.activeWashTileKey = tKey;
+        events.activeWashTileKeys.push(tKey);
         const prevWash = surface.washProgress;
         const nextWash = Math.min(1, prevWash + safeDt / WASH_DURATION_SEC);
 
@@ -1463,8 +1660,8 @@ export function stepKitchenSimulation(
             dirtyPlateCount: Math.max(0, surface.dirtyPlateCount - 1),
             washProgress: 0,
           };
-          // Pop sparkling Clean Plate straight back onto the Clean Plates Stack (13,2)
-          const plateStackKey = tileKey(KITCHEN_PLATE_STACK_TILE.col, KITCHEN_PLATE_STACK_TILE.row);
+          // Pop sparkling Clean Plate straight back onto the active map's Clean Plates Stack
+          const plateStackKey = tileKey(map.plateStackTile.col, map.plateStackTile.row);
           const stackSurface = nextSurfaces[plateStackKey];
           if (stackSurface) {
             nextSurfaces[plateStackKey] = {
@@ -1482,7 +1679,7 @@ export function stepKitchenSimulation(
     }
   }
 
-  // 3. Advance Dirty Plate Return Timers (3.5s after serving -> stacks on dirty-return counter 13,6)
+  // 3. Advance Dirty Plate Return Timers (3.5s after serving -> stacks on active map's dirty-return counter)
   let nextPending = world.pendingDirtyReturns;
   if (world.pendingDirtyReturns.length > 0) {
     const remaining: number[] = [];
@@ -1497,7 +1694,7 @@ export function stepKitchenSimulation(
     }
     nextPending = remaining;
     if (spawnedDirty > 0) {
-      const returnKey = tileKey(KITCHEN_DIRTY_RETURN_TILE.col, KITCHEN_DIRTY_RETURN_TILE.row);
+      const returnKey = tileKey(map.dirtyReturnTile.col, map.dirtyReturnTile.row);
       const retSurface = nextSurfaces[returnKey];
       if (retSurface) {
         ensureMutableSurfaces();
@@ -1574,7 +1771,7 @@ export function stepKitchenSimulation(
           },
         ];
         nextOrderSeq += 1;
-        nextOrderSpawnSec = computeOrderSpawnIntervalSec(shiftElapsedSec);
+        nextOrderSpawnSec = computeOrderSpawnIntervalSec(shiftElapsedSec, world.playerCount);
         events.orderArrived = true;
       }
     }

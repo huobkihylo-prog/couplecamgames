@@ -1,6 +1,8 @@
 import type { DishId, IngredientId, LocalizedText } from './kitchenRecipes';
 
-export type KitchenMapId = 'riad_kitchen';
+export type KitchenMapId = 'riad_kitchen' | 'jemaa_night' | 'royal_wedding';
+export type KitchenMapChoice = 'random' | KitchenMapId;
+export type KitchenMapTheme = 'riad' | 'jemaa_night' | 'royal_wedding';
 
 export type KitchenTileKind =
   | 'floor'
@@ -54,12 +56,17 @@ export interface KitchenCarryItem {
   burnt?: boolean;
 }
 
-/** East counter tile directly between the Serving Pass (13,5) and Wash Sink (13,7) where dirty plates return. */
-export const KITCHEN_DIRTY_RETURN_TILE = { col: 13, row: 6 } as const;
-/** East Clean Plates Stack tile. */
-export const KITCHEN_PLATE_STACK_TILE = { col: 13, row: 2 } as const;
-/** East Wash Sink tile. */
-export const KITCHEN_WASH_SINK_TILE = { col: 13, row: 7 } as const;
+export interface KitchenTileCoord {
+  readonly col: number;
+  readonly row: number;
+}
+
+/** Riad Kitchen (Map #1) East counter tile where dirty plates return. Kept for backward compatibility. */
+export const KITCHEN_DIRTY_RETURN_TILE: KitchenTileCoord = { col: 13, row: 6 } as const;
+/** Riad Kitchen (Map #1) East Clean Plates Stack tile. Kept for backward compatibility. */
+export const KITCHEN_PLATE_STACK_TILE: KitchenTileCoord = { col: 13, row: 2 } as const;
+/** Riad Kitchen (Map #1) East Wash Sink tile. Kept for backward compatibility. */
+export const KITCHEN_WASH_SINK_TILE: KitchenTileCoord = { col: 13, row: 7 } as const;
 
 export interface KitchenTileDef {
   col: number;
@@ -71,14 +78,32 @@ export interface KitchenTileDef {
   initialPlateCount?: number;
 }
 
+export interface KitchenSpawnPoint {
+  col: number;
+  row: number;
+  yaw: number;
+}
+
 export interface KitchenMapDef {
   id: KitchenMapId;
+  icon: string;
+  theme: KitchenMapTheme;
   cols: number;
   rows: number;
   tileSize: number;
   name: LocalizedText;
-  /** Spawn position in tile coordinates (col, row) and initial facing yaw (radians). */
-  spawn: { col: number; row: number; yaw: number };
+  /** Counter tile where served dirty plates return after 3.5s. */
+  dirtyReturnTile: KitchenTileCoord;
+  /** Clean plates stack tile where freshly washed plates reappear. */
+  plateStackTile: KitchenTileCoord;
+  /** Ceramic wash sink tile. */
+  washSinkTile: KitchenTileCoord;
+  /** Counter tile where the CO2 fire extinguisher starts. */
+  extinguisherHomeTile: KitchenTileCoord;
+  /** Primary spawn position in tile coordinates (col, row) and initial facing yaw (radians). */
+  spawn: KitchenSpawnPoint;
+  /** 4 spacious non-overlapping floor spawn tiles for 1-4P Co-op. */
+  spawns: readonly KitchenSpawnPoint[];
   tiles: readonly KitchenTileDef[];
 }
 
@@ -86,6 +111,7 @@ export const KITCHEN_GRID_COLS = 14;
 export const KITCHEN_GRID_ROWS = 10;
 export const KITCHEN_TILE_SIZE = 1.4;
 export const KITCHEN_CHEF_RADIUS = 0.42;
+export const KITCHEN_CHEF_SOFT_SEP_RADIUS = 0.38;
 
 export function tileKey(col: number, row: number): string {
   return `${col},${row}`;
@@ -213,8 +239,159 @@ function buildRiadKitchenTiles(): KitchenTileDef[] {
   return tiles;
 }
 
+function buildJemaaNightTiles(): KitchenTileDef[] {
+  const tiles: KitchenTileDef[] = [];
+
+  for (let row = 0; row < KITCHEN_GRID_ROWS; row++) {
+    for (let col = 0; col < KITCHEN_GRID_COLS; col++) {
+      let kind: KitchenTileKind = 'floor';
+      let initialItem: KitchenCarryItem | undefined;
+      let initialPlateCount: number | undefined;
+
+      if (row === 0) {
+        // North Hot-Grill Bazaar Row: 2 Majmar Stoves (cols 3,5), Couscoussier (7), Griddle (9), Tea Burner (11)
+        kind = 'counter';
+        if (col === 3) {
+          kind = 'majmar_stove';
+          initialItem = { id: 'init-tagine-1', kind: 'tagine_pot' };
+        } else if (col === 5) {
+          kind = 'majmar_stove';
+          initialItem = { id: 'init-tagine-2', kind: 'tagine_pot' };
+        } else if (col === 7) {
+          kind = 'couscous_pot';
+          initialItem = { id: 'init-couscoussier', kind: 'couscoussier' };
+        } else if (col === 9) {
+          kind = 'griddle_pan';
+        } else if (col === 11) {
+          kind = 'tea_burner';
+          initialItem = { id: 'init-berrad', kind: 'berrad_teapot' };
+        }
+      } else if (col === 0 && row >= 1 && row <= 8) {
+        // West Market Pantry: 5 Crates (rows 1..5), Cutting Board (row 7), Trash Bin (row 8)
+        kind = 'counter';
+        if (row === 1) kind = 'crate_meat';
+        else if (row === 2) kind = 'crate_chicken';
+        else if (row === 3) kind = 'crate_veggies';
+        else if (row === 4) kind = 'crate_dough';
+        else if (row === 5) kind = 'crate_mint_tea';
+        else if (row === 7) kind = 'cutting_board';
+        else if (row === 8) kind = 'trash_bin';
+      } else if (col === KITCHEN_GRID_COLS - 1 && row >= 1 && row <= 8) {
+        // East Night-Stall Service Window: Serving Pass (rows 2,3), Dirty Return (row 4), Plate Stack (row 5), Wash Sink (row 7)
+        kind = 'counter';
+        if (row === 2 || row === 3) {
+          kind = 'serving_pass';
+        } else if (row === 5) {
+          kind = 'plate_stack';
+          initialPlateCount = 4;
+        } else if (row === 7) {
+          kind = 'wash_sink';
+        }
+      } else if (row === KITCHEN_GRID_ROWS - 1) {
+        // South Street-Food Serving Edge: Open pass counters + CO2 Extinguisher at col 6
+        kind = 'counter';
+        if (col === 6) {
+          initialItem = { id: 'init-extinguisher', kind: 'fire_extinguisher' };
+        }
+      } else if (row === 3 && (col === 4 || col === 5)) {
+        // NW Staggered Mid-Stall Island: Cutting Board (4,3) + Counter (5,3)
+        kind = col === 4 ? 'cutting_board' : 'counter';
+      } else if (row === 6 && (col === 8 || col === 9)) {
+        // SE Staggered Mid-Stall Island: Counter (8,6) + Cutting Board (9,6)
+        kind = col === 9 ? 'cutting_board' : 'counter';
+      }
+
+      tiles.push({
+        col,
+        row,
+        kind,
+        ...(initialItem ? { initialItem } : {}),
+        ...(typeof initialPlateCount === 'number' ? { initialPlateCount } : {}),
+      });
+    }
+  }
+
+  return tiles;
+}
+
+function buildRoyalWeddingTiles(): KitchenTileDef[] {
+  const tiles: KitchenTileDef[] = [];
+
+  for (let row = 0; row < KITCHEN_GRID_ROWS; row++) {
+    for (let col = 0; col < KITCHEN_GRID_COLS; col++) {
+      let kind: KitchenTileKind = 'floor';
+      let initialItem: KitchenCarryItem | undefined;
+      let initialPlateCount: number | undefined;
+
+      if (row === 0) {
+        // North Banquet Wall: West Cutting Board (col 3), East Majmar Stoves (cols 7,9) & Couscoussier (col 11)
+        kind = 'counter';
+        if (col === 3) {
+          kind = 'cutting_board';
+        } else if (col === 7) {
+          kind = 'majmar_stove';
+          initialItem = { id: 'init-tagine-1', kind: 'tagine_pot' };
+        } else if (col === 9) {
+          kind = 'majmar_stove';
+          initialItem = { id: 'init-tagine-2', kind: 'tagine_pot' };
+        } else if (col === 11) {
+          kind = 'couscous_pot';
+          initialItem = { id: 'init-couscoussier', kind: 'couscoussier' };
+        }
+      } else if (col === 0 && row >= 1 && row <= 8) {
+        // West Prep & Pantry Wing: 5 Crates (rows 2..6) + Trash Bin (row 8)
+        kind = 'counter';
+        if (row === 2) kind = 'crate_meat';
+        else if (row === 3) kind = 'crate_chicken';
+        else if (row === 4) kind = 'crate_veggies';
+        else if (row === 5) kind = 'crate_dough';
+        else if (row === 6) kind = 'crate_mint_tea';
+        else if (row === 8) kind = 'trash_bin';
+      } else if (col === KITCHEN_GRID_COLS - 1 && row >= 1 && row <= 8) {
+        // East Banquet Service Wing: Serving Pass (rows 3,4), Dirty Return (row 5), Plate Stack (row 6), Wash Sink (row 8)
+        kind = 'counter';
+        if (row === 3 || row === 4) {
+          kind = 'serving_pass';
+        } else if (row === 6) {
+          kind = 'plate_stack';
+          initialPlateCount = 4;
+        } else if (row === 8) {
+          kind = 'wash_sink';
+        }
+      } else if (row === KITCHEN_GRID_ROWS - 1) {
+        // South Banquet Wall: West CO2 Extinguisher (col 4), East Griddle Pan (col 8) & Tea Burner (col 10)
+        kind = 'counter';
+        if (col === 4) {
+          initialItem = { id: 'init-extinguisher', kind: 'fire_extinguisher' };
+        } else if (col === 8) {
+          kind = 'griddle_pan';
+        } else if (col === 10) {
+          kind = 'tea_burner';
+          initialItem = { id: 'init-berrad', kind: 'berrad_teapot' };
+        }
+      } else if (col === 6 && row >= 3 && row <= 6) {
+        // Central Vertical Marble Pass-Through Spine (col 6, rows 3..6)
+        // Leaves 2-tile wide archways North (rows 1..2) & South (rows 7..8) for effortless flow
+        kind = row === 3 || row === 6 ? 'cutting_board' : 'counter';
+      }
+
+      tiles.push({
+        col,
+        row,
+        kind,
+        ...(initialItem ? { initialItem } : {}),
+        ...(typeof initialPlateCount === 'number' ? { initialPlateCount } : {}),
+      });
+    }
+  }
+
+  return tiles;
+}
+
 export const RIAD_KITCHEN_MAP: KitchenMapDef = {
   id: 'riad_kitchen',
+  icon: '🍲',
+  theme: 'riad',
   cols: KITCHEN_GRID_COLS,
   rows: KITCHEN_GRID_ROWS,
   tileSize: KITCHEN_TILE_SIZE,
@@ -223,10 +400,108 @@ export const RIAD_KITCHEN_MAP: KitchenMapDef = {
     en: 'Riad Kitchen',
     ar: 'مطبخ الرياض',
   },
-  // Open West-Central avenue (col 3, row 4.5), facing North-East / East toward the island & stoves
+  dirtyReturnTile: KITCHEN_DIRTY_RETURN_TILE,
+  plateStackTile: KITCHEN_PLATE_STACK_TILE,
+  washSinkTile: KITCHEN_WASH_SINK_TILE,
+  extinguisherHomeTile: { col: 9, row: 9 },
+  // Open West-Central avenue (col 3, row 4.5), facing East toward the island & stoves
   spawn: { col: 3, row: 4.5, yaw: Math.PI / 2 },
+  // 4 spacious non-overlapping floor positions around the central 2x2 prep island (6..7, 4..5)
+  spawns: [
+    { col: 3.5, row: 3.5, yaw: Math.PI * 0.5 },
+    { col: 9.5, row: 3.5, yaw: -Math.PI * 0.5 },
+    { col: 3.5, row: 6.5, yaw: Math.PI * 0.5 },
+    { col: 9.5, row: 6.5, yaw: -Math.PI * 0.5 },
+  ],
   tiles: buildRiadKitchenTiles(),
 };
+
+export const JEMAA_NIGHT_MAP: KitchenMapDef = {
+  id: 'jemaa_night',
+  icon: '🏮',
+  theme: 'jemaa_night',
+  cols: KITCHEN_GRID_COLS,
+  rows: KITCHEN_GRID_ROWS,
+  tileSize: KITCHEN_TILE_SIZE,
+  name: {
+    fr: 'Jemaa el-Fna (Nuit)',
+    en: 'Jemaa el-Fna Night',
+    ar: 'ساحة جامع الفنا ليلاً',
+  },
+  dirtyReturnTile: { col: 13, row: 4 },
+  plateStackTile: { col: 13, row: 5 },
+  washSinkTile: { col: 13, row: 7 },
+  extinguisherHomeTile: { col: 6, row: 9 },
+  spawn: { col: 2, row: 2, yaw: Math.PI * 0.5 },
+  spawns: [
+    { col: 2, row: 2, yaw: Math.PI * 0.5 },
+    { col: 11, row: 2, yaw: -Math.PI * 0.5 },
+    { col: 2, row: 7, yaw: Math.PI * 0.5 },
+    { col: 11, row: 7, yaw: -Math.PI * 0.5 },
+  ],
+  tiles: buildJemaaNightTiles(),
+};
+
+export const ROYAL_WEDDING_MAP: KitchenMapDef = {
+  id: 'royal_wedding',
+  icon: '👑',
+  theme: 'royal_wedding',
+  cols: KITCHEN_GRID_COLS,
+  rows: KITCHEN_GRID_ROWS,
+  tileSize: KITCHEN_TILE_SIZE,
+  name: {
+    fr: 'Mariage Royal',
+    en: 'Royal Wedding',
+    ar: 'مطبخ العرس الملكي',
+  },
+  dirtyReturnTile: { col: 13, row: 5 },
+  plateStackTile: { col: 13, row: 6 },
+  washSinkTile: { col: 13, row: 8 },
+  extinguisherHomeTile: { col: 4, row: 9 },
+  spawn: { col: 3, row: 3, yaw: Math.PI * 0.5 },
+  spawns: [
+    { col: 3, row: 3, yaw: Math.PI * 0.5 },
+    { col: 3, row: 6, yaw: Math.PI * 0.5 },
+    { col: 10, row: 3, yaw: -Math.PI * 0.5 },
+    { col: 10, row: 6, yaw: -Math.PI * 0.5 },
+  ],
+  tiles: buildRoyalWeddingTiles(),
+};
+
+export const KITCHEN_MAPS: Record<KitchenMapId, KitchenMapDef> = {
+  riad_kitchen: RIAD_KITCHEN_MAP,
+  jemaa_night: JEMAA_NIGHT_MAP,
+  royal_wedding: ROYAL_WEDDING_MAP,
+};
+
+export const KITCHEN_MAP_LIST: readonly KitchenMapDef[] = [
+  RIAD_KITCHEN_MAP,
+  JEMAA_NIGHT_MAP,
+  ROYAL_WEDDING_MAP,
+];
+
+export function isValidKitchenMapId(id: unknown): id is KitchenMapId {
+  return typeof id === 'string' && Object.prototype.hasOwnProperty.call(KITCHEN_MAPS, id);
+}
+
+export function getKitchenMap(id?: unknown): KitchenMapDef {
+  if (isValidKitchenMapId(id)) {
+    return KITCHEN_MAPS[id];
+  }
+  return RIAD_KITCHEN_MAP;
+}
+
+export function getKitchenSpawnForSlot(
+  map: KitchenMapDef,
+  slotIndex: number,
+  totalPlayers: number = 1,
+): KitchenSpawnPoint {
+  if (totalPlayers <= 1 || !map.spawns || map.spawns.length === 0) {
+    return map.spawn;
+  }
+  const safeIdx = ((Math.trunc(slotIndex) % map.spawns.length) + map.spawns.length) % map.spawns.length;
+  return map.spawns[safeIdx];
+}
 
 export interface SolidCounterRect {
   col: number;
@@ -318,6 +593,57 @@ export function resolveKitchenMovement(
     return { x: currentX, z: currentZ };
   }
   return { x, z };
+}
+
+/**
+ * Applies gentle anti-trap soft separation against teammates so chefs never clip inside
+ * each other while guaranteeing they can NEVER hard-block a colleague in a kitchen aisle.
+ */
+export function applySoftChefSeparation(
+  x: number,
+  z: number,
+  otherChefs: ReadonlyArray<{ x: number; z: number }>,
+  solids: readonly SolidCounterRect[],
+  map: KitchenMapDef = RIAD_KITCHEN_MAP,
+  softRadius: number = KITCHEN_CHEF_SOFT_SEP_RADIUS,
+): { x: number; z: number } {
+  if (otherChefs.length === 0) return { x, z };
+  const minDist = softRadius * 2;
+  let pushX = 0;
+  let pushZ = 0;
+
+  for (let i = 0; i < otherChefs.length; i++) {
+    const other = otherChefs[i];
+    const dx = x - other.x;
+    const dz = z - other.z;
+    const distSq = dx * dx + dz * dz;
+    if (distSq >= minDist * minDist) continue;
+    const dist = Math.sqrt(distSq);
+    // Soft fractional push (0.32 factor) keeps aisles smooth & non-trapping
+    const overlap = (minDist - dist) * 0.32;
+    if (dist > 1e-4) {
+      pushX += (dx / dist) * overlap;
+      pushZ += (dz / dist) * overlap;
+    } else {
+      // Deterministic tiny lateral nudge if perfectly stacked
+      pushX += (i % 2 === 0 ? 1 : -1) * 0.08;
+      pushZ += (i % 2 === 0 ? -1 : 1) * 0.06;
+    }
+  }
+
+  if (Math.abs(pushX) < 1e-5 && Math.abs(pushZ) < 1e-5) {
+    return { x, z };
+  }
+
+  return resolveKitchenMovement(
+    x,
+    z,
+    x + pushX,
+    z + pushZ,
+    KITCHEN_CHEF_RADIUS,
+    solids,
+    map,
+  );
 }
 
 /**

@@ -2,31 +2,44 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ArrowLeft, BookOpen, Volume2, VolumeX } from 'lucide-react';
+import type { RoomPlayerSlot } from '../../types/duoplay';
 import { useI18n } from '../../i18n/LanguageContext';
 import {
   KITCHEN_CHEF_RADIUS,
-  KITCHEN_DIRTY_RETURN_TILE,
-  RIAD_KITCHEN_MAP,
+  applySoftChefSeparation,
   buildSolidCounterRects,
   findTargetedCounterTile,
+  getKitchenMap,
+  getKitchenSpawnForSlot,
+  isValidKitchenMapId,
   resolveKitchenMovement,
   tileKey,
   tileToWorld,
   type KitchenCarryItem,
+  type KitchenMapChoice,
+  type KitchenMapDef,
+  type KitchenMapId,
   type KitchenTileDef,
   type KitchenTileKind,
 } from './kitchenMap';
 import {
+  getKitchenProgression,
+  getNextUnlockedKitchenMapAfter,
+  recordKitchenShiftProgression,
+  syncKitchenProgressionToUserProfile,
+} from './kitchenProgression';
+import {
   BURN_WARNING_WINDOW_SEC,
   KITCHEN_READY_COUNTDOWN_SEC,
   KITCHEN_SHIFT_DURATION_SEC,
-  KITCHEN_STAR_THRESHOLDS,
   computeKitchenStars,
   createInitialKitchenState,
   getBurningTileKeys,
-  getKitchenWorkContext,
-  interactPrimaryKitchen,
+  getKitchenStarThresholds,
+  getKitchenWorkContextForPlayer,
+  interactPrimaryKitchenForPlayer,
   stepKitchenSimulation,
+  type KitchenChefWorkerInput,
   type KitchenEngineState,
   type KitchenMatchPhase,
   type KitchenOrderTicket,
@@ -44,6 +57,8 @@ import {
   KITCHEN_COUNTER_HEIGHT,
   buildKitchenChefRig,
   buildRiadKitchenScene,
+  getKitchenChefSlotTheme,
+  getKitchenSceneAtmosphere,
   type BuiltKitchenScene,
   type KitchenChefRig,
 } from './kitchenScene';
@@ -69,12 +84,63 @@ import {
   playWashScrub,
   stopAllKitchenLoops,
 } from './kitchenAudio';
+import {
+  KitchenInteractDedupTracker,
+  KitchenMoveThrottle,
+  KitchenWorldPublishScheduler,
+  applyKitchenWorldSyncDocToState,
+  computeSyncedKitchenTiming,
+  createInitialKitchenChefDoc,
+  getKitchenSeatKey,
+  getShortChefLabel,
+  resolveActingKitchenHost,
+  serializeKitchenWorldToSyncDoc,
+  shortestAngleLerp,
+  shouldUseKitchenLiveSync,
+  subscribeKitchenChefsLive,
+  subscribeKitchenWorldLive,
+  writeKitchenChefLive,
+  writeKitchenWorldLive,
+  type KitchenChefLiveDoc,
+  type KitchenSharedEventType,
+  type KitchenSharedServeEventPayload,
+} from './kitchenSync';
 import { KitchenRecipeModal } from './KitchenRecipeModal';
-import { KitchenEndOverlay } from './KitchenEndOverlay';
+import { KitchenEndOverlay, type KitchenEndSquadChef } from './KitchenEndOverlay';
+import type { ActiveMatchStake } from '../../game/coinsEngine';
 
 export interface KitchenGameProps {
+  isSoloMode?: boolean;
+  isHost?: boolean;
+  roomCode?: string;
+  localPlayerId?: string;
+  localSeat?: number;
+  roomPlayers?: readonly RoomPlayerSlot[];
+  roomMatchId?: string | null;
+  roomStartedAt?: number | null;
+  activeMapId?: KitchenMapId;
+  selectedMapChoice?: KitchenMapChoice;
+  onSelectMapChoice?: (choice: KitchenMapChoice) => void;
+  activeStake?: ActiveMatchStake | null;
+  onRematchKitchen?: (mapChoice?: KitchenMapChoice) => Promise<void>;
+  onReportKitchenOutcome?: (params: {
+    matchId: string;
+    starsEarned: 0 | 1 | 2 | 3;
+    score: number;
+    dishesServed: number;
+    participantIds?: readonly string[];
+  }) => number;
   onReturnToRoomMenu: () => void;
   sfxMuted?: boolean;
+}
+
+interface SeatedChefInfo {
+  id: string;
+  seat: number;
+  name: string;
+  ringHex: string;
+  pillBgCss: string;
+  isLocal: boolean;
 }
 
 interface ProjectedStationBadge {
@@ -95,6 +161,16 @@ interface ProjectedStationBadge {
   hasMeat?: boolean;
   hasVeggies?: boolean;
   dirtyCount?: number;
+}
+
+interface ProjectedChefLabel {
+  id: string;
+  name: string;
+  ringHex: string;
+  pillBgCss: string;
+  isLocal: boolean;
+  leftPct: number;
+  topPct: number;
 }
 
 interface ServeToastState {
@@ -209,11 +285,12 @@ function describeHeldItem(
 
 function describeStationKind(
   tile: KitchenTileDef | null,
+  map: KitchenMapDef,
   lang: 'fr' | 'en' | 'ar',
   t: ReturnType<typeof useI18n>['t'],
 ): string | null {
   if (!tile || tile.kind === 'floor') return null;
-  if (tile.col === KITCHEN_DIRTY_RETURN_TILE.col && tile.row === KITCHEN_DIRTY_RETURN_TILE.row) {
+  if (tile.col === map.dirtyReturnTile.col && tile.row === map.dirtyReturnTile.row) {
     return `🍽️ ${t.kitchenStationDirtyReturn}`;
   }
   const kind: KitchenTileKind = tile.kind;
@@ -251,9 +328,98 @@ function describeStationKind(
   }
 }
 
-export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGameProps) {
+export function KitchenGame({
+  isSoloMode = true,
+  isHost = true,
+  roomCode = '',
+  localPlayerId: localPlayerIdProp,
+  localSeat = 0,
+  roomPlayers = [],
+  roomMatchId = null,
+  roomStartedAt = null,
+  activeMapId = 'riad_kitchen',
+  selectedMapChoice = 'riad_kitchen',
+  onSelectMapChoice,
+  activeStake = null,
+  onRematchKitchen,
+  onReportKitchenOutcome,
+  onReturnToRoomMenu,
+  sfxMuted = false,
+}: KitchenGameProps) {
   const { lang, t } = useI18n();
-  const map = RIAD_KITCHEN_MAP;
+  const [syncedRemoteMapId, setSyncedRemoteMapId] = useState<KitchenMapId | null>(null);
+  const resolvedMapId = syncedRemoteMapId ?? activeMapId;
+  const map = useMemo(() => getKitchenMap(resolvedMapId), [resolvedMapId]);
+  const primaryServeTile = useMemo(
+    () => map.tiles.find((tile) => tile.kind === 'serving_pass') ?? { col: 13, row: 4 },
+    [map],
+  );
+  const localPlayerId = localPlayerIdProp || getKitchenSeatKey(localSeat);
+
+  // Derive active 1-4 seated chefs (Solo strictly renders 1 local human chef — zero AI bots)
+  const seatedChefs = useMemo<SeatedChefInfo[]>(() => {
+    const fallbackPrefix = t.kitchenChefFallbackPrefix;
+    if (isSoloMode) {
+      const hostSlot = roomPlayers.find((p) => p.seat === 0) ?? roomPlayers[0];
+      const theme = getKitchenChefSlotTheme(0);
+      return [
+        {
+          id: getKitchenSeatKey(0),
+          seat: 0,
+          name: getShortChefLabel(hostSlot?.name || `${fallbackPrefix} 1`, 10, `${fallbackPrefix} 1`),
+          ringHex: theme.ringHexCss,
+          pillBgCss: theme.pillBgCss,
+          isLocal: true,
+        },
+      ];
+    }
+
+    const humans = roomPlayers
+      .filter((p) => !p.isAi)
+      .sort((a, b) => a.seat - b.seat)
+      .slice(0, 4);
+
+    if (humans.length === 0) {
+      const theme = getKitchenChefSlotTheme(localSeat);
+      return [
+        {
+          id: localPlayerId,
+          seat: localSeat,
+          name: `${fallbackPrefix} ${localSeat + 1}`,
+          ringHex: theme.ringHexCss,
+          pillBgCss: theme.pillBgCss,
+          isLocal: true,
+        },
+      ];
+    }
+
+    return humans.map((slot) => {
+      const pid = getKitchenSeatKey(slot.seat);
+      const theme = getKitchenChefSlotTheme(slot.seat);
+      return {
+        id: pid,
+        seat: slot.seat,
+        name: getShortChefLabel(slot.name, 10, `${fallbackPrefix} ${slot.seat + 1}`),
+        ringHex: theme.ringHexCss,
+        pillBgCss: theme.pillBgCss,
+        isLocal: pid === localPlayerId,
+      };
+    });
+  }, [isSoloMode, roomPlayers, localSeat, localPlayerId, t.kitchenChefFallbackPrefix]);
+
+  const seatedChefIds = useMemo(() => seatedChefs.map((c) => c.id), [seatedChefs]);
+  const playerCount = Math.max(1, Math.min(4, seatedChefs.length));
+  const liveSyncActive = shouldUseKitchenLiveSync(isSoloMode, roomCode, playerCount);
+  const actingHostId = useMemo(
+    () => resolveActingKitchenHost(seatedChefIds, getKitchenSeatKey(0)),
+    [seatedChefIds],
+  );
+  const isActingHost = !liveSyncActive || actingHostId === localPlayerId;
+  const canRematch = isSoloMode || isHost || isActingHost;
+
+  const [soloMatchSeq, setSoloMatchSeq] = useState(1);
+  const activeMatchId =
+    roomMatchId || (liveSyncActive ? `kitchen-room-${roomCode}` : `kitchen-solo-${soloMatchSeq}`);
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const joystickBaseRef = useRef<HTMLDivElement | null>(null);
@@ -278,18 +444,46 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
   const [serveToast, setServeToast] = useState<ServeToastState | null>(null);
   const [alertToast, setAlertToast] = useState<AlertToastState | null>(null);
   const [stationBadges, setStationBadges] = useState<ProjectedStationBadge[]>([]);
+  const [chefLabels, setChefLabels] = useState<ProjectedChefLabel[]>([]);
   const [contextLost, setContextLost] = useState(false);
+  const [webglRecoveryEpoch, setWebglRecoveryEpoch] = useState(0);
+  const [shiftPayoutCoins, setShiftPayoutCoins] = useState<number | undefined>(undefined);
+  const [newlyUnlockedMap, setNewlyUnlockedMap] = useState<KitchenMapDef | null>(null);
+  const [allMastered, setAllMastered] = useState(false);
+  const [nextUnlockedMap, setNextUnlockedMap] = useState<KitchenMapDef | null>(() =>
+    getNextUnlockedKitchenMapAfter(map.id, getKitchenProgression()),
+  );
+  const reportedOutcomeMatchIdRef = useRef<string | null>(null);
   const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
   const [chefDebugPos, setChefDebugPos] = useState<{ x: number; z: number }>(() => {
-    const start = tileToWorld(map.spawn.col, map.spawn.row, map.cols, map.rows, map.tileSize);
+    const sp = getKitchenSpawnForSlot(map, localSeat, playerCount);
+    const start = tileToWorld(sp.col, sp.row, map.cols, map.rows, map.tileSize);
     return { x: Number(start.x.toFixed(2)), z: Number(start.z.toFixed(2)) };
   });
 
-  // Mutable simulation refs decoupled from React 60Hz reconciliation
+  // Mutable simulation & sync refs decoupled from React 60Hz reconciliation
   const localMutedRef = useRef(localMuted);
   localMutedRef.current = localMuted;
   const recipesOpenRef = useRef(recipesOpen);
   recipesOpenRef.current = recipesOpen;
+  const seatedChefsRef = useRef<SeatedChefInfo[]>(seatedChefs);
+  seatedChefsRef.current = seatedChefs;
+  const liveSyncActiveRef = useRef(liveSyncActive);
+  liveSyncActiveRef.current = liveSyncActive;
+  const isActingHostRef = useRef(isActingHost);
+  isActingHostRef.current = isActingHost;
+  const actingHostIdRef = useRef(actingHostId);
+  actingHostIdRef.current = actingHostId;
+  const roomCodeRef = useRef(roomCode);
+  roomCodeRef.current = roomCode;
+  const activeMatchIdRef = useRef(activeMatchId);
+  activeMatchIdRef.current = activeMatchId;
+  const localPlayerIdRef = useRef(localPlayerId);
+  localPlayerIdRef.current = localPlayerId;
+  const localSeatRef = useRef(localSeat);
+  localSeatRef.current = localSeat;
+  const roomStartedAtRef = useRef(roomStartedAt);
+  roomStartedAtRef.current = roomStartedAt;
 
   const keysPressedRef = useRef<Set<string>>(new Set());
   const workPointerHeldRef = useRef(false);
@@ -302,31 +496,45 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
   const toastSeqRef = useRef(0);
 
   const chefPosRef = useRef<{ x: number; z: number; yaw: number }>((() => {
-    const start = tileToWorld(map.spawn.col, map.spawn.row, map.cols, map.rows, map.tileSize);
-    return { x: start.x, z: start.z, yaw: map.spawn.yaw };
+    const sp = getKitchenSpawnForSlot(map, localSeat, playerCount);
+    const start = tileToWorld(sp.col, sp.row, map.cols, map.rows, map.tileSize);
+    return { x: start.x, z: start.z, yaw: sp.yaw };
   })());
 
   const worldStateRef = useRef<KitchenEngineState>(
     createInitialKitchenState(map, {
       ordersEnabled: true,
       maxOrders: getResponsiveMaxOrders(),
+      playerCount,
+      playerIds: seatedChefIds,
     }),
   );
   const targetTileRef = useRef<KitchenTileDef | null>(null);
   const builtSceneRef = useRef<BuiltKitchenScene | null>(null);
-  const chefRigRef = useRef<KitchenChefRig | null>(null);
+  const sceneRef = useRef<THREE.Scene | null>(null);
+  const enableShadowsRef = useRef<boolean>(true);
+  const chefRigsMapRef = useRef<Map<string, KitchenChefRig>>(new Map());
 
-  // Sync initial 2 seeded orders on first mount
-  useEffect(() => {
-    setOrders(worldStateRef.current.orders);
-  }, []);
-
-  // Ensure continuous extinguisher loop stops immediately if player mutes mid-spray
-  useEffect(() => {
-    if (localMuted) {
-      playExtinguisherSpray(true, false);
-    }
-  }, [localMuted]);
+  // Isolated multiplayer liveSync state refs (ZERO writes in Solo/1P!)
+  const syncedStartedAtRef = useRef<number>(
+    roomStartedAt && roomStartedAt > 0
+      ? roomStartedAt
+      : Date.now() + Math.round(KITCHEN_READY_COUNTDOWN_SEC * 1000),
+  );
+  const remoteChefsDocRef = useRef<Map<string, KitchenChefLiveDoc>>(new Map());
+  const remoteSmoothPoseRef = useRef<Map<string, { x: number; z: number; yaw: number; speedRatio: number }>>(
+    new Map(),
+  );
+  const interactDedupRef = useRef<KitchenInteractDedupTracker>(new KitchenInteractDedupTracker());
+  const moveThrottleRef = useRef<KitchenMoveThrottle>(new KitchenMoveThrottle());
+  const worldPublishRef = useRef<KitchenWorldPublishScheduler>(new KitchenWorldPublishScheduler());
+  const localInteractSeqRef = useRef<number>(0);
+  const sharedEventSeqRef = useRef<number>(0);
+  const lastSharedEventTypeRef = useRef<KitchenSharedEventType>('none');
+  const lastSharedEventPayloadRef = useRef<KitchenSharedServeEventPayload | null>(null);
+  const lastAppliedEventSeqRef = useRef<number>(0);
+  const localClientLastCountdownRef = useRef<number>(3);
+  const localClientGoFlashedRef = useRef<boolean>(false);
 
   const tileLookup = useMemo(() => {
     const m = new Map<string, KitchenTileDef>();
@@ -383,11 +591,31 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
     }, 650);
   }, []);
 
+  const showServeToastRef = useRef(showServeToast);
+  showServeToastRef.current = showServeToast;
   const showAlertToastRef = useRef(showAlertToast);
   showAlertToastRef.current = showAlertToast;
   const flashGoBannerRef = useRef(flashGoBanner);
   flashGoBannerRef.current = flashGoBanner;
 
+  const recordSharedEvent = useCallback(
+    (type: KitchenSharedEventType, payload: KitchenSharedServeEventPayload | null = null) => {
+      sharedEventSeqRef.current += 1;
+      lastSharedEventTypeRef.current = type;
+      lastSharedEventPayloadRef.current = payload;
+      worldPublishRef.current.markDiscrete();
+    },
+    [],
+  );
+
+  // Keep local mute synchronized with extinguisher loop
+  useEffect(() => {
+    if (localMuted) {
+      playExtinguisherSpray(true, false);
+    }
+  }, [localMuted]);
+
+  // Global cleanup on unmount
   useEffect(() => {
     return () => {
       stopAllKitchenLoops();
@@ -403,8 +631,15 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
     };
   }, []);
 
-  const handlePlayAgain = useCallback(() => {
+  // Synchronized shift reset whenever activeMatchId changes (initial launch or Host synchronized rematch)
+  useEffect(() => {
     stopAllKitchenLoops();
+    setShiftPayoutCoins(undefined);
+    setNewlyUnlockedMap(null);
+    setAllMastered(false);
+    setNextUnlockedMap(getNextUnlockedKitchenMapAfter(map.id, getKitchenProgression()));
+    setSyncedRemoteMapId(null);
+    reportedOutcomeMatchIdRef.current = null;
     keysPressedRef.current.clear();
     workPointerHeldRef.current = false;
     activeWorkPointerIdRef.current = null;
@@ -412,18 +647,56 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
     joystickVecRef.current = { x: 0, z: 0 };
     setJoyKnob({ x: 0, y: 0 });
 
+    interactDedupRef.current.reset();
+    moveThrottleRef.current.reset();
+    worldPublishRef.current.reset();
+    remoteChefsDocRef.current.clear();
+    remoteSmoothPoseRef.current.clear();
+    localInteractSeqRef.current = 0;
+    sharedEventSeqRef.current = 0;
+    lastSharedEventTypeRef.current = 'none';
+    lastSharedEventPayloadRef.current = null;
+    lastAppliedEventSeqRef.current = 0;
+    localClientLastCountdownRef.current = 3;
+    localClientGoFlashedRef.current = false;
+
+    const currentChefs = seatedChefsRef.current;
+    const count = Math.max(1, Math.min(4, currentChefs.length));
+    const ids = currentChefs.map((c) => c.id);
+
+    const spawn = getKitchenSpawnForSlot(map, localSeatRef.current, count);
+    const startWorld = tileToWorld(spawn.col, spawn.row, map.cols, map.rows, map.tileSize);
+    chefPosRef.current = { x: startWorld.x, z: startWorld.z, yaw: spawn.yaw };
+    setChefDebugPos({ x: Number(startWorld.x.toFixed(2)), z: Number(startWorld.z.toFixed(2)) });
+
+    // Seed remote chefs' smooth starting poses at their non-overlapping spawns
+    for (const c of currentChefs) {
+      if (c.isLocal) continue;
+      const cSpawn = getKitchenSpawnForSlot(map, c.seat, count);
+      const cWorld = tileToWorld(cSpawn.col, cSpawn.row, map.cols, map.rows, map.tileSize);
+      remoteSmoothPoseRef.current.set(c.id, {
+        x: cWorld.x,
+        z: cWorld.z,
+        yaw: cSpawn.yaw,
+        speedRatio: 0,
+      });
+    }
+
     const freshWorld = createInitialKitchenState(map, {
       ordersEnabled: true,
       maxOrders: getResponsiveMaxOrders(),
+      playerCount: count,
+      playerIds: ids,
     });
     worldStateRef.current = freshWorld;
-
-    const start = tileToWorld(map.spawn.col, map.spawn.row, map.cols, map.rows, map.tileSize);
-    chefPosRef.current = { x: start.x, z: start.z, yaw: map.spawn.yaw };
-    setChefDebugPos({ x: Number(start.x.toFixed(2)), z: Number(start.z.toFixed(2)) });
+    const latestStartedAt = roomStartedAtRef.current;
+    syncedStartedAtRef.current =
+      latestStartedAt && latestStartedAt > 0
+        ? latestStartedAt
+        : Date.now() + Math.round(KITCHEN_READY_COUNTDOWN_SEC * 1000);
 
     builtSceneRef.current?.syncWorldItems(freshWorld);
-    chefRigRef.current?.setHeldItem(null);
+    chefRigsMapRef.current.forEach((rig) => rig.setHeldItem(null));
 
     setHeldItem(null);
     setWorkContext('none');
@@ -441,76 +714,413 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
     setServeToast(null);
     setAlertToast(null);
     setStationBadges([]);
+
+    // Immediately publish our own initial spawn document in online 2-4P co-op
+    if (liveSyncActiveRef.current && roomCodeRef.current) {
+      const initChefDoc = createInitialKitchenChefDoc(
+        activeMatchId,
+        localPlayerIdRef.current,
+        localSeatRef.current,
+        map,
+        count,
+        Date.now(),
+      );
+      void writeKitchenChefLive(roomCodeRef.current, initChefDoc).catch(() => {});
+    }
+  }, [activeMatchId, map]);
+
+  // Keep roomStartedAt synced if updated from Firestore room snapshot
+  useEffect(() => {
+    if (roomStartedAt && roomStartedAt > 0) {
+      syncedStartedAtRef.current = roomStartedAt;
+    }
+  }, [roomStartedAt]);
+
+  // Synchronize 3D Chef Rigs with active seatedChefs (1-4 distinct Moroccan Chefs)
+  const syncChefRigsWithScene = useCallback(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    const rigsMap = chefRigsMapRef.current;
+    const activeIds = new Set(seatedChefsRef.current.map((c) => c.id));
+
+    // Remove rigs for departed chefs
+    for (const [pid, rig] of rigsMap.entries()) {
+      if (!activeIds.has(pid)) {
+        scene.remove(rig.root);
+        rig.dispose();
+        rigsMap.delete(pid);
+      }
+    }
+
+    // Create rigs for newly seated chefs
+    const count = Math.max(1, seatedChefsRef.current.length);
+    for (const chef of seatedChefsRef.current) {
+      if (!rigsMap.has(chef.id)) {
+        const rig = buildKitchenChefRig(chef.seat, enableShadowsRef.current);
+        const sp = getKitchenSpawnForSlot(map, chef.seat, count);
+        const w = tileToWorld(sp.col, sp.row, map.cols, map.rows, map.tileSize);
+        if (chef.isLocal) {
+          rig.root.position.set(chefPosRef.current.x, 0, chefPosRef.current.z);
+          rig.root.rotation.y = chefPosRef.current.yaw;
+        } else {
+          rig.root.position.set(w.x, 0, w.z);
+          rig.root.rotation.y = sp.yaw;
+          if (!remoteSmoothPoseRef.current.has(chef.id)) {
+            remoteSmoothPoseRef.current.set(chef.id, {
+              x: w.x,
+              z: w.z,
+              yaw: sp.yaw,
+              speedRatio: 0,
+            });
+          }
+        }
+        scene.add(rig.root);
+        rigsMap.set(chef.id, rig);
+      }
+    }
   }, [map]);
+
+  useEffect(() => {
+    syncChefRigsWithScene();
+  }, [seatedChefs, syncChefRigsWithScene]);
+
+  // Apply an authoritative interaction outcome (used for both local Host interactions and remote intents on Host)
+  const executeAuthoritativeInteract = useCallback(
+    (actorPlayerId: string, tile: KitchenTileDef | null) => {
+      const result = interactPrimaryKitchenForPlayer(
+        worldStateRef.current,
+        tile,
+        actorPlayerId,
+        localPlayerIdRef.current,
+        map,
+      );
+      worldStateRef.current = result.state;
+      const isLocalActor = actorPlayerId === localPlayerIdRef.current;
+      const muted = localMutedRef.current;
+
+      if (result.outcome === 'blocked') {
+        if (isLocalActor) {
+          playKitchenBumpSoft(muted);
+        }
+        return;
+      }
+
+      if (result.outcome === 'invalid_serve') {
+        if (isLocalActor) {
+          playInvalidBuzz(muted);
+          builtSceneRef.current?.triggerServeShake();
+        }
+        return;
+      }
+
+      if (result.outcome === 'wrong_dish') {
+        playInvalidBuzz(muted);
+        builtSceneRef.current?.triggerServeShake();
+        showAlertToastRef.current('wrong_dish', 2000);
+        recordSharedEvent('wrong_dish', null);
+      } else if (result.outcome === 'served_dish' && result.servedDishId) {
+        const serveCol = tile?.col ?? 13;
+        const serveRow = tile?.row ?? 4;
+        const basePoints = result.basePoints ?? result.pointsAwarded ?? 100;
+        const tipBonus = result.tipBonus ?? 0;
+        const comboUsed = result.comboUsed ?? 1;
+        const points = result.pointsAwarded ?? 100;
+
+        playComboServe(muted, comboUsed);
+        builtSceneRef.current?.triggerServeSparkle(serveCol, serveRow);
+        setServedCount(result.state.servedCount);
+        setScore(result.state.score);
+        setComboStreak(result.state.comboStreak);
+        setOrders(result.state.orders);
+        showServeToastRef.current(result.servedDishId, basePoints, tipBonus, comboUsed, points);
+        recordSharedEvent('serve', {
+          dishId: result.servedDishId,
+          basePoints,
+          tipBonus,
+          comboUsed,
+          points,
+        });
+      } else if (
+        result.outcome === 'picked_crate' ||
+        result.outcome === 'picked_plate' ||
+        result.outcome === 'picked_dirty_plate' ||
+        result.outcome === 'picked_surface' ||
+        result.outcome === 'swapped_surface'
+      ) {
+        if (isLocalActor) playKitchenPickupPop(muted);
+        worldPublishRef.current.markDiscrete();
+      } else if (
+        result.outcome === 'placed_surface' ||
+        result.outcome === 'returned_plate' ||
+        result.outcome === 'dropped_dirty_sink' ||
+        result.outcome === 'added_ingredient' ||
+        result.outcome === 'plated_dish'
+      ) {
+        if (isLocalActor) playKitchenPlacePop(muted);
+        worldPublishRef.current.markDiscrete();
+      } else if (result.outcome === 'trashed_item') {
+        if (isLocalActor) playTrashDump(muted);
+        worldPublishRef.current.markDiscrete();
+      }
+
+      // Update 3D items & local HUD immediately
+      builtSceneRef.current?.syncWorldItems(result.state);
+      const localHeld = result.state.chefsHeldItems[localPlayerIdRef.current] ?? null;
+      if (localHeld?.kind !== 'fire_extinguisher') {
+        playExtinguisherSpray(muted, false);
+      }
+      chefRigsMapRef.current.forEach((rig, pid) => {
+        rig.setHeldItem(result.state.chefsHeldItems[pid] ?? null);
+      });
+      setHeldItem(localHeld);
+      setWorkContext(
+        getKitchenWorkContextForPlayer(result.state, targetTileRef.current, localPlayerIdRef.current),
+      );
+    },
+    [map, recordSharedEvent],
+  );
+
+  const executeAuthoritativeInteractRef = useRef(executeAuthoritativeInteract);
+  executeAuthoritativeInteractRef.current = executeAuthoritativeInteract;
+
+  // Isolated Firestore liveSync subscriptions (strictly bypassed in Solo / 1P -> ZERO reads/writes!)
+  const remotePlayerIdsKey = useMemo(
+    () => seatedChefs.filter((c) => !c.isLocal).map((c) => c.id).join(','),
+    [seatedChefs],
+  );
+
+  useEffect(() => {
+    if (!liveSyncActive || !roomCode) return;
+
+    const remoteIds = remotePlayerIdsKey ? remotePlayerIdsKey.split(',').filter(Boolean) : [];
+
+    const unsubWorld = subscribeKitchenWorldLive(
+      roomCode,
+      (docData) => {
+        if (!docData || docData.matchId !== activeMatchIdRef.current) return;
+
+        if (docData.startedAt > 0) {
+          syncedStartedAtRef.current = docData.startedAt;
+        }
+
+        if (docData.mapId && isValidKitchenMapId(docData.mapId) && docData.mapId !== map.id) {
+          setSyncedRemoteMapId(docData.mapId);
+        }
+
+        // Acting Host owns the simulation and never overwrites itself with stale echoes
+        if (isActingHostRef.current) return;
+
+        const effectiveHydrateMap = docData.mapId ? getKitchenMap(docData.mapId) : map;
+        const hydrated = applyKitchenWorldSyncDocToState(
+          docData,
+          effectiveHydrateMap,
+          localPlayerIdRef.current,
+        );
+        worldStateRef.current = hydrated;
+        builtSceneRef.current?.syncWorldItems(hydrated);
+
+        chefRigsMapRef.current.forEach((rig, pid) => {
+          rig.setHeldItem(hydrated.chefsHeldItems[pid] ?? null);
+        });
+
+        const localHeld = hydrated.chefsHeldItems[localPlayerIdRef.current] ?? null;
+        if (localHeld?.kind !== 'fire_extinguisher') {
+          playExtinguisherSpray(localMutedRef.current, false);
+        }
+        setHeldItem(localHeld);
+        setScore(hydrated.score);
+        setComboStreak(hydrated.comboStreak);
+        setServedCount(hydrated.servedCount);
+        setExpiredCount(hydrated.expiredCount);
+        setFiresExtinguished(hydrated.firesExtinguished);
+        setOrders(hydrated.orders);
+        setMatchPhase(hydrated.matchPhase);
+        setShiftTimeLeftSec(hydrated.shiftTimeLeftSec);
+        setActiveFireCount(getBurningTileKeys(hydrated).length);
+
+        // Shared audio & visual celebration events on non-host clients
+        if (docData.lastEventSeq > lastAppliedEventSeqRef.current) {
+          lastAppliedEventSeqRef.current = docData.lastEventSeq;
+          const muted = localMutedRef.current;
+          switch (docData.lastEventType) {
+            case 'order_arrive':
+              playOrderArrive(muted);
+              break;
+            case 'order_expire':
+              playOrderExpired(muted);
+              break;
+            case 'serve':
+              if (docData.lastEventPayload) {
+                const p = docData.lastEventPayload;
+                playComboServe(muted, p.comboUsed);
+                builtSceneRef.current?.triggerServeSparkle(
+                  primaryServeTile.col,
+                  primaryServeTile.row,
+                );
+                showServeToastRef.current(p.dishId, p.basePoints, p.tipBonus, p.comboUsed, p.points);
+              }
+              break;
+            case 'wrong_dish':
+              playInvalidBuzz(muted);
+              builtSceneRef.current?.triggerServeShake();
+              showAlertToastRef.current('wrong_dish', 2000);
+              break;
+            case 'fire_ignite':
+              playFireAlarm(muted);
+              break;
+            case 'fire_out':
+              playFireOut(muted);
+              break;
+            case 'final_30s':
+              showAlertToastRef.current('final_30s', 1600);
+              break;
+            case 'shift_end':
+              stopAllKitchenLoops();
+              break;
+            default:
+              break;
+          }
+        }
+      },
+      activeMatchId,
+    );
+
+    const unsubChefs = subscribeKitchenChefsLive(
+      roomCode,
+      remoteIds,
+      (pid, chefDoc) => {
+        if (!chefDoc || chefDoc.matchId !== activeMatchIdRef.current) return;
+        remoteChefsDocRef.current.set(pid, chefDoc);
+
+        if (!remoteSmoothPoseRef.current.has(pid)) {
+          remoteSmoothPoseRef.current.set(pid, {
+            x: chefDoc.x,
+            z: chefDoc.z,
+            yaw: chefDoc.rotY,
+            speedRatio: 0,
+          });
+        }
+
+        // Acting Host processes each remote player's interaction intent AT MOST ONCE (Zero Duplication!)
+        if (
+          isActingHostRef.current &&
+          worldStateRef.current.matchPhase === 'playing' &&
+          interactDedupRef.current.shouldProcess(pid, chefDoc.interactSeq)
+        ) {
+          const targetFromIntent = chefDoc.interactTile
+            ? tileLookup.get(tileKey(chefDoc.interactTile.col, chefDoc.interactTile.row)) ?? null
+            : findTargetedCounterTile(chefDoc.x, chefDoc.z, chefDoc.rotY, map, tileLookup);
+          executeAuthoritativeInteractRef.current(pid, targetFromIntent);
+        }
+      },
+      activeMatchId,
+    );
+
+    return () => {
+      unsubWorld();
+      unsubChefs();
+    };
+  }, [liveSyncActive, roomCode, activeMatchId, remotePlayerIdsKey, map, tileLookup, primaryServeTile]);
+
+  // Report shift outcome strictly ONCE per matchId when shift ends (Scoreboard + VIP Coin settlement + Sequential Kitchen Unlock)
+  useEffect(() => {
+    if (matchPhase !== 'ended') return;
+    const matchId = activeMatchIdRef.current;
+    if (!matchId || reportedOutcomeMatchIdRef.current === matchId) return;
+    reportedOutcomeMatchIdRef.current = matchId;
+
+    const finalScore = worldStateRef.current.score;
+    const finalServed = worldStateRef.current.servedCount;
+    const finalStars = computeKitchenStars(finalScore, playerCount);
+
+    // Squad Co-op Unlock: every seated client records progression locally & syncs safely to profile
+    const progResult = recordKitchenShiftProgression(map.id, finalStars);
+    setNewlyUnlockedMap(progResult.newlyUnlocked);
+    setAllMastered(progResult.allMastered);
+    setNextUnlockedMap(getNextUnlockedKitchenMapAfter(map.id, progResult.progression));
+    if (finalStars >= 1) {
+      void syncKitchenProgressionToUserProfile(progResult.progression);
+    }
+
+    if (onReportKitchenOutcome) {
+      const payout = onReportKitchenOutcome({
+        matchId,
+        starsEarned: finalStars,
+        score: finalScore,
+        dishesServed: finalServed,
+        participantIds: seatedChefIds,
+      });
+      setShiftPayoutCoins(payout);
+    }
+  }, [matchPhase, map.id, onReportKitchenOutcome, playerCount, seatedChefIds]);
+
+  const handlePlayAgain = useCallback(() => {
+    if (onRematchKitchen) {
+      void onRematchKitchen(selectedMapChoice);
+      return;
+    }
+    setSoloMatchSeq((s) => s + 1);
+  }, [onRematchKitchen, selectedMapChoice]);
+
+  const handleNextKitchen = useCallback(() => {
+    if (!nextUnlockedMap) return;
+    onSelectMapChoice?.(nextUnlockedMap.id);
+    if (onRematchKitchen) {
+      void onRematchKitchen(nextUnlockedMap.id);
+      return;
+    }
+    setSoloMatchSeq((s) => s + 1);
+  }, [nextUnlockedMap, onRematchKitchen, onSelectMapChoice]);
 
   const triggerPrimaryInteract = useCallback(() => {
     if (recipesOpenRef.current) return;
     if (worldStateRef.current.matchPhase !== 'playing') return;
 
     const tile = targetTileRef.current;
-    const result = interactPrimaryKitchen(worldStateRef.current, tile);
-    worldStateRef.current = result.state;
 
-    if (result.outcome === 'blocked') {
-      playKitchenBumpSoft(localMutedRef.current);
+    if (isActingHostRef.current) {
+      executeAuthoritativeInteractRef.current(localPlayerIdRef.current, tile);
       return;
     }
 
-    if (result.outcome === 'invalid_serve') {
-      playInvalidBuzz(localMutedRef.current);
-      builtSceneRef.current?.triggerServeShake();
-      return;
-    }
-
-    if (result.outcome === 'wrong_dish') {
-      playInvalidBuzz(localMutedRef.current);
-      builtSceneRef.current?.triggerServeShake();
-      showAlertToast('wrong_dish', 2000);
-    } else if (result.outcome === 'served_dish' && result.servedDishId && tile) {
-      playComboServe(localMutedRef.current, result.comboUsed ?? 1);
-      builtSceneRef.current?.triggerServeSparkle(tile.col, tile.row);
-      setServedCount(result.state.servedCount);
-      setScore(result.state.score);
-      setComboStreak(result.state.comboStreak);
-      setOrders(result.state.orders);
-      showServeToast(
-        result.servedDishId,
-        result.basePoints ?? result.pointsAwarded ?? 100,
-        result.tipBonus ?? 0,
-        result.comboUsed ?? 1,
-        result.pointsAwarded ?? 100,
+    // Non-host online client: publish discrete interaction intent with monotonic interactSeq
+    if (liveSyncActiveRef.current && roomCodeRef.current) {
+      localInteractSeqRef.current += 1;
+      const chef = chefPosRef.current;
+      const workingNow: KitchenWorkContext = workPointerHeldRef.current
+        ? getKitchenWorkContextForPlayer(worldStateRef.current, tile, localPlayerIdRef.current)
+        : 'none';
+      const docPayload: KitchenChefLiveDoc = {
+        matchId: activeMatchIdRef.current,
+        playerId: localPlayerIdRef.current,
+        seat: localSeatRef.current,
+        x: Number(chef.x.toFixed(3)),
+        z: Number(chef.z.toFixed(3)),
+        rotY: Number(chef.yaw.toFixed(3)),
+        isMoving: false,
+        isWorking: workingNow,
+        facingCol: tile ? tile.col : -1,
+        facingRow: tile ? tile.row : -1,
+        interactSeq: localInteractSeqRef.current,
+        interactTile: tile ? { col: tile.col, row: tile.row } : null,
+        updatedAt: Date.now(),
+      };
+      // Advance throttle state so immediate write isn't duplicated
+      moveThrottleRef.current.shouldPublish(
+        {
+          x: docPayload.x,
+          z: docPayload.z,
+          rotY: docPayload.rotY,
+          isMoving: docPayload.isMoving,
+          isWorking: docPayload.isWorking,
+          interactSeq: docPayload.interactSeq,
+        },
+        docPayload.updatedAt,
       );
-    } else if (
-      result.outcome === 'picked_crate' ||
-      result.outcome === 'picked_plate' ||
-      result.outcome === 'picked_dirty_plate' ||
-      result.outcome === 'picked_surface' ||
-      result.outcome === 'swapped_surface'
-    ) {
       playKitchenPickupPop(localMutedRef.current);
-    } else if (
-      result.outcome === 'placed_surface' ||
-      result.outcome === 'returned_plate' ||
-      result.outcome === 'dropped_dirty_sink' ||
-      result.outcome === 'added_ingredient' ||
-      result.outcome === 'plated_dish'
-    ) {
-      playKitchenPlacePop(localMutedRef.current);
-    } else if (result.outcome === 'trashed_item') {
-      playTrashDump(localMutedRef.current);
+      void writeKitchenChefLive(roomCodeRef.current, docPayload).catch(() => {});
     }
-
-    // Stop CO₂ spray immediately if extinguisher was just set down
-    if (result.state.heldItem?.kind !== 'fire_extinguisher') {
-      playExtinguisherSpray(localMutedRef.current, false);
-    }
-
-    // Update 3D visuals immediately & sync discrete HUD state
-    builtSceneRef.current?.syncWorldItems(result.state);
-    chefRigRef.current?.setHeldItem(result.state.heldItem);
-    setHeldItem(result.state.heldItem);
-    setWorkContext(getKitchenWorkContext(result.state, tile));
-  }, [showAlertToast, showServeToast]);
+  }, []);
 
   const triggerPrimaryRef = useRef(triggerPrimaryInteract);
   triggerPrimaryRef.current = triggerPrimaryInteract;
@@ -573,18 +1183,25 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
       setWorkBtnPressed(false);
       joystickVecRef.current = { x: 0, z: 0 };
       setJoyKnob({ x: 0, y: 0 });
+      stopAllKitchenLoops();
+    };
+
+    const onVisibilityInputClear = () => {
+      if (document.visibilityState === 'hidden') {
+        clearInputs();
+      }
     };
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', clearInputs);
-    document.addEventListener('visibilitychange', clearInputs);
+    document.addEventListener('visibilitychange', onVisibilityInputClear);
 
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearInputs);
-      document.removeEventListener('visibilitychange', clearInputs);
+      document.removeEventListener('visibilitychange', onVisibilityInputClear);
     };
   }, []);
 
@@ -608,10 +1225,19 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
       }
     })();
 
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isSoftwareGl,
-      powerPreference: 'high-performance',
-    });
+    enableShadowsRef.current = !isSoftwareGl;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: 'high-performance',
+      });
+    } catch (err) {
+      console.error('[KitchenGame] WebGLRenderer initialization failed:', err);
+      setContextLost(true);
+      return;
+    }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.08;
@@ -624,21 +1250,31 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
     mountEl.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const bgHex = 0x2b1911;
-    scene.background = new THREE.Color(bgHex);
-    scene.fog = new THREE.FogExp2(bgHex, 0.0085);
+    sceneRef.current = scene;
+    const atmosphere = getKitchenSceneAtmosphere(map.id);
+    scene.background = new THREE.Color(atmosphere.bgHex);
+    scene.fog = new THREE.FogExp2(atmosphere.bgHex, atmosphere.fogDensity);
 
-    const pmremGenerator = new THREE.PMREMGenerator(renderer);
-    const roomEnv = new RoomEnvironment();
-    const envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
-    scene.environment = envTarget.texture;
-    roomEnv.dispose();
-    pmremGenerator.dispose();
+    let envTarget: THREE.WebGLRenderTarget | null = null;
+    try {
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      const roomEnv = new RoomEnvironment();
+      envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
+      scene.environment = envTarget.texture;
+      roomEnv.dispose();
+      pmremGenerator.dispose();
+    } catch (err) {
+      console.error('[KitchenGame] PMREM environment init warning:', err);
+    }
 
-    const hemiLight = new THREE.HemisphereLight(0xfff1d6, 0x6b442a, 1.08);
+    const hemiLight = new THREE.HemisphereLight(
+      atmosphere.hemiSky,
+      atmosphere.hemiGround,
+      atmosphere.hemiIntensity,
+    );
     scene.add(hemiLight);
 
-    const keyLight = new THREE.DirectionalLight(0xffe6bd, 1.32);
+    const keyLight = new THREE.DirectionalLight(atmosphere.keyColor, atmosphere.keyIntensity);
     keyLight.position.set(8, 18, 10);
     if (!isSoftwareGl) {
       keyLight.castShadow = true;
@@ -653,26 +1289,45 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
     }
     scene.add(keyLight);
 
-    const hearthLight = new THREE.PointLight(0xf59e0b, 4.6, 18, 1.45);
+    const hearthLight = new THREE.PointLight(
+      atmosphere.hearthColor,
+      4.4 * atmosphere.hearthIntensity,
+      19,
+      1.45,
+    );
     hearthLight.position.set(0, 3.4, -5.2);
     scene.add(hearthLight);
 
-    const courtyardRimLight = new THREE.PointLight(0xfde68a, 3.4, 18, 1.5);
+    const courtyardRimLight = new THREE.PointLight(
+      atmosphere.rimColor,
+      4.2 * atmosphere.rimIntensity,
+      19,
+      1.5,
+    );
     courtyardRimLight.position.set(0, 4.2, 2.2);
     scene.add(courtyardRimLight);
 
     const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.2, 95);
 
+    const isLowPowerMobile =
+      window.innerWidth < 768 ||
+      (typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 8) <= 4);
+
     const updateCameraAndViewport = () => {
-      const width = Math.max(1, mountEl.clientWidth);
-      const height = Math.max(1, mountEl.clientHeight);
+      const rawW = mountEl.clientWidth;
+      const rawH = mountEl.clientHeight;
+      const fallbackW = Math.max(320, window.innerWidth || 1280);
+      const fallbackH = Math.max(240, window.innerHeight || 720);
+      const width = rawW >= 2 ? rawW : fallbackW;
+      const height = rawH >= 2 ? rawH : fallbackH;
       const isNarrow = width < 768;
-      const dprCap = isSoftwareGl ? 1 : isNarrow ? 1.5 : 2;
+      const dprCap = isSoftwareGl ? 1 : isNarrow || isLowPowerMobile ? 1.5 : 2;
 
       renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
       renderer.setSize(width, height, false);
 
-      const aspect = width / height;
+      const rawAspect = width / height;
+      const aspect = Number.isFinite(rawAspect) && rawAspect > 0.1 && rawAspect < 10 ? rawAspect : 16 / 9;
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
 
@@ -685,7 +1340,8 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
       const projectedV = kitchenSpanD * Math.sin(tiltRad) + 3.2 * Math.cos(tiltRad);
       const distForHeight = projectedV / (2 * Math.tan(vFovRad / 2));
       const distForWidth = kitchenSpanW / (2 * Math.tan(hFovRad / 2));
-      const dist = Math.max(distForHeight, distForWidth) * (isNarrow ? 1.1 : 1.05);
+      const computedDist = Math.max(distForHeight, distForWidth) * (isNarrow ? 1.1 : 1.05);
+      const dist = Number.isFinite(computedDist) && computedDist > 2 && computedDist < 120 ? computedDist : 24;
 
       const lookZ = isNarrow ? 0.55 : 0.25;
       camera.position.set(0, dist * Math.sin(tiltRad), lookZ + dist * Math.cos(tiltRad));
@@ -694,54 +1350,74 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
     };
 
     const maxAniso = renderer.capabilities.getMaxAnisotropy();
-    const builtScene = buildRiadKitchenScene(map, maxAniso, !isSoftwareGl);
+    const maxFxParticles = isLowPowerMobile ? 36 : 72;
+    const builtScene = buildRiadKitchenScene(map, maxAniso, !isSoftwareGl, maxFxParticles);
     scene.add(builtScene.root);
     builtScene.syncWorldItems(worldStateRef.current);
     builtSceneRef.current = builtScene;
 
-    const chefRig = buildKitchenChefRig('fez', !isSoftwareGl);
-    chefRig.root.position.set(chefPosRef.current.x, 0, chefPosRef.current.z);
-    chefRig.root.rotation.y = chefPosRef.current.yaw;
-    scene.add(chefRig.root);
-    chefRigRef.current = chefRig;
+    syncChefRigsWithScene();
 
     updateCameraAndViewport();
+    const initialResizeRaf = requestAnimationFrame(() => {
+      if (!disposed) {
+        updateCameraAndViewport();
+      }
+    });
     if (!isSoftwareGl) {
-      renderer.compile(scene, camera);
+      try {
+        renderer.compile(scene, camera);
+      } catch (err) {
+        console.error('[KitchenGame] Shader pre-compile warning:', err);
+      }
     }
 
     const resizeObserver = new ResizeObserver(() => {
       updateCameraAndViewport();
-      renderer.render(scene, camera);
+      if (!pausedByVisibility && !contextLostLocal) {
+        renderer.render(scene, camera);
+      }
     });
     resizeObserver.observe(mountEl);
 
+    let disposed = false;
+    let pausedByVisibility =
+      typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    let contextLostLocal = false;
+    let frameId = 0;
+    let lastTimeMs = performance.now();
+
     const onContextLost = (ev: Event) => {
       ev.preventDefault();
+      contextLostLocal = true;
+      cancelAnimationFrame(frameId);
+      window.clearTimeout(frameId);
+      stopAllKitchenLoops();
       setContextLost(true);
     };
     const onContextRestored = () => {
+      contextLostLocal = false;
       setContextLost(false);
+      // Cleanly rebuild WebGL resources and re-sync world items & chef rigs after GPU restore
+      setWebglRecoveryEpoch((e) => e + 1);
     };
     renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
     renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
-
-    let disposed = false;
-    let frameId = 0;
-    let lastTimeMs = performance.now();
     let elapsedSec = 0;
     let lastTargetKey = '';
     let lastWorkContext: KitchenWorkContext = 'none';
     let lastPosBroadcastMs = 0;
     let lastBadgeBroadcastMs = 0;
+    let lastLabelBroadcastMs = 0;
     let lastHudSyncMs = 0;
     let lastBadgeHash = '';
+    let lastLabelHash = '';
     let lastPhaseSynced: KitchenMatchPhase = worldStateRef.current.matchPhase;
     let lastCountdownStepSynced: number = 3;
     let lastFireCountSynced = 0;
     let lastSpraying = false;
     const projVec = new THREE.Vector3();
-    const dirtyReturnKey = tileKey(KITCHEN_DIRTY_RETURN_TILE.col, KITCHEN_DIRTY_RETURN_TILE.row);
+    const dirtyReturnKey = tileKey(map.dirtyReturnTile.col, map.dirtyReturnTile.row);
 
     const computeProjectedBadges = (world: KitchenEngineState): ProjectedStationBadge[] => {
       const badges: ProjectedStationBadge[] = [];
@@ -757,24 +1433,17 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
         let hasVeggies = false;
         let dirtyCount = 0;
 
-        // 0. Active Fire on counter tile (shows remaining fire intensity bar while spraying CO₂)
         if (surf.fireIntensity > 0) {
           badgeKind = 'fire';
           progress = surf.fireIntensity;
-        }
-        // 1. Wash Sink dirty plate count + scrubbing progress
-        else if (tile.kind === 'wash_sink' && surf.dirtyPlateCount > 0) {
+        } else if (tile.kind === 'wash_sink' && surf.dirtyPlateCount > 0) {
           badgeKind = 'wash';
           progress = surf.washProgress;
           dirtyCount = surf.dirtyPlateCount;
-        }
-        // 2. Dirty Plate Return Counter stack badge
-        else if (key === dirtyReturnKey && surf.dirtyPlateCount > 0) {
+        } else if (key === dirtyReturnKey && surf.dirtyPlateCount > 0) {
           badgeKind = 'dirty_stack';
           dirtyCount = surf.dirtyPlateCount;
-        }
-        // 3. Cutting board chopping progress bar
-        else if (
+        } else if (
           tile.kind === 'cutting_board' &&
           surf.item?.kind === 'ingredient' &&
           !surf.item.chopped &&
@@ -782,25 +1451,20 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
         ) {
           badgeKind = 'chop';
           progress = surf.item.chopProgress ?? 0;
-        }
-        // 4. Couscous Berma 2-slot mini icon indicator (before both ingredients finish cooking)
-        else if (
+        } else if (
           surf.item?.kind === 'couscoussier' &&
           !surf.item.burnt &&
           surf.item.cookStatus !== 'cooking' &&
           surf.item.cookStatus !== 'ready' &&
           surf.item.cookStatus !== 'burning' &&
-          (tile.kind === 'couscous_pot' || (surf.item.contents && surf.item.contents.length > 0))
+          surf.item.contents &&
+          surf.item.contents.length > 0
         ) {
-          const c = surf.item.contents ?? [];
-          if (c.length > 0 || tile.kind === 'couscous_pot') {
-            badgeKind = 'couscous_slots';
-            hasMeat = c.includes('meat');
-            hasVeggies = c.includes('veggies');
-          }
-        }
-        // 5. Active Cooking / Ready / Burning / Burnt badge on vessels or griddle
-        else if (surf.item && (surf.item.burnt || surf.item.cookedDishId)) {
+          const c = surf.item.contents;
+          badgeKind = 'couscous_slots';
+          hasMeat = c.includes('meat');
+          hasVeggies = c.includes('veggies');
+        } else if (surf.item && (surf.item.burnt || surf.item.cookedDishId)) {
           const item = surf.item;
           if (item.burnt || item.cookStatus === 'burnt') {
             badgeKind = 'burnt';
@@ -846,6 +1510,28 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
       return badges;
     };
 
+    const computeProjectedChefLabels = (): ProjectedChefLabel[] => {
+      const labels: ProjectedChefLabel[] = [];
+      for (const info of seatedChefsRef.current) {
+        const rig = chefRigsMapRef.current.get(info.id);
+        if (!rig) continue;
+        projVec.set(rig.root.position.x, 2.08, rig.root.position.z).project(camera);
+        if (projVec.z > 1) continue;
+        const leftPct = Math.round((projVec.x * 0.5 + 0.5) * 1000) / 10;
+        const topPct = Math.round((-projVec.y * 0.5 + 0.5) * 1000) / 10;
+        labels.push({
+          id: info.id,
+          name: info.name,
+          ringHex: info.ringHex,
+          pillBgCss: info.pillBgCss,
+          isLocal: info.isLocal,
+          leftPct,
+          topPct,
+        });
+      }
+      return labels;
+    };
+
     const afterDraw = (cb: () => void) => {
       if (disposed) return;
       if (!isSoftwareGl) {
@@ -872,17 +1558,53 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
     };
 
     const tick = () => {
-      if (disposed) return;
+      if (disposed || pausedByVisibility || contextLostLocal) return;
 
       const nowMs = performance.now();
+      const epochNowMs = Date.now();
       const rawDt = (nowMs - lastTimeMs) / 1000;
       lastTimeMs = nowMs;
       const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
       elapsedSec += dt;
 
-      const isPlaying = worldStateRef.current.matchPhase === 'playing';
+      const isSyncingOnline = liveSyncActiveRef.current && Boolean(roomCodeRef.current);
+      const isHostSim = isActingHostRef.current;
+      const localPid = localPlayerIdRef.current;
+      const muted = localMutedRef.current;
 
-      // Read unified PC keyboard + Mobile virtual joystick input (active only during playing phase)
+      // 1. Interpolate all remote teammates smoothly at 60fps
+      const remotePositionsForSep: Array<{ x: number; z: number }> = [];
+      const posAlpha = 1 - Math.exp(-14 * dt);
+      const yawAlpha = 1 - Math.exp(-16 * dt);
+
+      for (const info of seatedChefsRef.current) {
+        if (info.isLocal) continue;
+        const remoteDoc = remoteChefsDocRef.current.get(info.id);
+        let smooth = remoteSmoothPoseRef.current.get(info.id);
+        if (!smooth) {
+          const sp = getKitchenSpawnForSlot(map, info.seat, seatedChefsRef.current.length);
+          const w = tileToWorld(sp.col, sp.row, map.cols, map.rows, map.tileSize);
+          smooth = { x: w.x, z: w.z, yaw: sp.yaw, speedRatio: 0 };
+          remoteSmoothPoseRef.current.set(info.id, smooth);
+        }
+        if (remoteDoc) {
+          const prevX = smooth.x;
+          const prevZ = smooth.z;
+          smooth.x += (remoteDoc.x - smooth.x) * posAlpha;
+          smooth.z += (remoteDoc.z - smooth.z) * posAlpha;
+          smooth.yaw = shortestAngleLerp(smooth.yaw, remoteDoc.rotY, yawAlpha);
+          const moveDist = Math.hypot(smooth.x - prevX, smooth.z - prevZ);
+          smooth.speedRatio = remoteDoc.isMoving
+            ? Math.min(1, Math.max(0.5, moveDist / Math.max(0.001, CHEF_MOVE_SPEED * dt)))
+            : Math.min(1, moveDist / Math.max(0.001, CHEF_MOVE_SPEED * dt));
+        } else {
+          smooth.speedRatio = 0;
+        }
+        remotePositionsForSep.push({ x: smooth.x, z: smooth.z });
+      }
+
+      // 2. Read unified PC keyboard + Mobile virtual joystick input for local chef
+      const isPlaying = worldStateRef.current.matchPhase === 'playing';
       let inputX = 0;
       let inputZ = 0;
       let workHeld = false;
@@ -908,13 +1630,13 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
       }
 
       const inputMag = Math.hypot(inputX, inputZ);
-      let speedRatio = 0;
+      let localSpeedRatio = 0;
       const chef = chefPosRef.current;
 
       if (inputMag > 0.05 && isPlaying) {
         const normX = inputMag > 1 ? inputX / inputMag : inputX;
         const normZ = inputMag > 1 ? inputZ / inputMag : inputZ;
-        speedRatio = Math.min(1, inputMag);
+        localSpeedRatio = Math.min(1, inputMag);
 
         const desiredX = chef.x + normX * CHEF_MOVE_SPEED * dt;
         const desiredZ = chef.z + normZ * CHEF_MOVE_SPEED * dt;
@@ -925,141 +1647,357 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
           desiredZ,
           KITCHEN_CHEF_RADIUS,
           solidRects,
+          map,
         );
         chef.x = resolved.x;
         chef.z = resolved.z;
 
         const targetYaw = Math.atan2(normX, normZ);
-        let deltaYaw = targetYaw - chef.yaw;
-        while (deltaYaw > Math.PI) deltaYaw -= Math.PI * 2;
-        while (deltaYaw < -Math.PI) deltaYaw += Math.PI * 2;
-        chef.yaw += deltaYaw * Math.min(1, dt * 16);
+        chef.yaw = shortestAngleLerp(chef.yaw, targetYaw, Math.min(1, dt * 16));
       }
 
-      // Smart counter target detection
+      // Anti-trap soft separation from teammates (never traps chefs in narrow kitchen aisles!)
+      if (isPlaying && remotePositionsForSep.length > 0) {
+        const sep = applySoftChefSeparation(
+          chef.x,
+          chef.z,
+          remotePositionsForSep,
+          solidRects,
+          map,
+        );
+        chef.x = sep.x;
+        chef.z = sep.z;
+      }
+
+      // Smart counter target detection for local chef
       const targeted = isPlaying
         ? findTargetedCounterTile(chef.x, chef.z, chef.yaw, map, tileLookup)
         : null;
       targetTileRef.current = targeted;
       builtScene.setTargetTile(targeted);
 
-      // Step 2 + Step 3: Advance cooking, orders, fires, CO₂ extinguisher, chopping, dishwashing & rush clock
-      const sim = stepKitchenSimulation(
+      const localPotentialWork = getKitchenWorkContextForPlayer(
         worldStateRef.current,
-        map,
-        dt,
-        workHeld,
         targeted,
-        elapsedSec,
-        chef,
-        { maxOrders: getResponsiveMaxOrders() },
+        localPid,
       );
-      if (sim.state !== worldStateRef.current) {
-        worldStateRef.current = sim.state;
-        builtScene.syncWorldItems(sim.state);
-      }
+      const localWorkingNow: KitchenWorkContext =
+        isPlaying && workHeld ? localPotentialWork : 'none';
 
-      const ev = sim.events;
-      const muted = localMutedRef.current;
-
-      if (ev.countdownTick) {
-        playRushTick(muted, false);
-      }
-      if (ev.shiftStarted) {
-        playDishReady(muted);
-        flashGoBannerRef.current();
-      }
-      if (ev.final30sTriggered) {
-        showAlertToastRef.current('final_30s', 1600);
-      }
-      if (ev.rushTick) {
-        playRushTick(muted, ev.rushTickUrgent);
-      }
-      if (ev.orderArrived) {
-        playOrderArrive(muted);
-      }
-      if (ev.orderExpired) {
-        playOrderExpired(muted);
-      }
-      if (ev.chopTick && targeted) {
-        playChop(muted);
-        const choppedItem = worldStateRef.current.surfaces[tileKey(targeted.col, targeted.row)]?.item;
-        builtScene.emitChopFlecks(targeted.col, targeted.row, choppedItem?.ingredientId);
-      }
-      if (ev.chopCompleted) {
-        playDishReady(muted);
-      }
-      if (ev.washTick && targeted) {
-        playWashScrub(muted);
-        builtScene.emitWashBubbles(targeted.col, targeted.row);
-      }
-      if (ev.washCompleted) {
-        playDishReady(muted);
-      }
-      if (ev.sizzleTick) {
-        playSizzleTick(muted);
-      }
-      if (ev.dishReady.length > 0) {
-        playDishReady(muted);
-      }
-      if (ev.burnWarning) {
-        playBurnWarning(muted);
-      }
-      if (ev.dishBurnt.length > 0) {
-        playBurntPoof(muted);
-      }
-      if (ev.fireIgnited.length > 0 || ev.fireSpread.length > 0) {
-        playFireAlarm(muted);
-      }
-      if (ev.fireCrackleTick) {
-        playFireCrackleTick(muted);
-      }
-      if (ev.extinguisherSpraying) {
-        builtScene.emitCo2Spray(chef.x, chef.z, chef.yaw);
-      }
-      if (ev.extinguisherSpraying !== lastSpraying) {
-        lastSpraying = ev.extinguisherSpraying;
-        playExtinguisherSpray(muted, ev.extinguisherSpraying);
-      }
-      if (ev.firesExtinguishedKeys.length > 0) {
-        playFireOut(muted);
-        for (const fKey of ev.firesExtinguishedKeys) {
-          const [cStr, rStr] = fKey.split(',');
-          builtScene.triggerFireOutSteam(Number(cStr), Number(rStr));
+      // 3. Publish local chef's isolated liveSync doc ONLY when online 2-4P co-op (0 writes when idle / Solo!)
+      if (isSyncingOnline) {
+        const shouldSendChef = moveThrottleRef.current.shouldPublish(
+          {
+            x: chef.x,
+            z: chef.z,
+            rotY: chef.yaw,
+            isMoving: localSpeedRatio > 0.05,
+            isWorking: localWorkingNow,
+            interactSeq: localInteractSeqRef.current,
+          },
+          epochNowMs,
+        );
+        if (shouldSendChef) {
+          const chefDoc: KitchenChefLiveDoc = {
+            matchId: activeMatchIdRef.current,
+            playerId: localPid,
+            seat: localSeatRef.current,
+            x: Number(chef.x.toFixed(3)),
+            z: Number(chef.z.toFixed(3)),
+            rotY: Number(chef.yaw.toFixed(3)),
+            isMoving: localSpeedRatio > 0.05,
+            isWorking: localWorkingNow,
+            facingCol: targeted ? targeted.col : -1,
+            facingRow: targeted ? targeted.row : -1,
+            interactSeq: localInteractSeqRef.current,
+            interactTile: targeted ? { col: targeted.col, row: targeted.row } : null,
+            updatedAt: epochNowMs,
+          };
+          void writeKitchenChefLive(roomCodeRef.current, chefDoc).catch(() => {});
         }
-        setFiresExtinguished(worldStateRef.current.firesExtinguished);
-      }
-      if (ev.shiftEnded) {
-        lastSpraying = false;
-        stopAllKitchenLoops();
-        keysPressedRef.current.clear();
-        workPointerHeldRef.current = false;
-        activeWorkPointerIdRef.current = null;
-        setWorkBtnPressed(false);
-        joystickVecRef.current = { x: 0, z: 0 };
-        setJoyKnob({ x: 0, y: 0 });
       }
 
-      const activeWorkMode: 'none' | 'chop' | 'wash' | 'extinguish' = ev.extinguisherSpraying
-        ? 'extinguish'
-        : ev.activeChopTileKey
-          ? 'chop'
-          : ev.activeWashTileKey
-            ? 'wash'
-            : 'none';
+      // 4. Authoritative simulation (Solo OR Acting Host) vs Smooth Extrapolation (Non-Host Client)
+      const chefWorkModeById = new Map<string, 'none' | 'chop' | 'wash' | 'extinguish'>();
+      let anyChefSpraying = false;
 
-      chefRig.root.position.set(chef.x, 0, chef.z);
-      chefRig.root.rotation.y = chef.yaw;
-      chefRig.updateAnimation(
-        dt,
-        speedRatio,
-        worldStateRef.current.heldItem !== null,
-        elapsedSec,
-        activeWorkMode,
-      );
+      if (isHostSim) {
+        // Synchronize online ready countdown / shift clock with shared startedAt epoch
+        if (isSyncingOnline && syncedStartedAtRef.current > 0) {
+          const synced = computeSyncedKitchenTiming(syncedStartedAtRef.current, epochNowMs);
+          if (worldStateRef.current.matchPhase === 'ready' && synced.phase === 'ready') {
+            worldStateRef.current = {
+              ...worldStateRef.current,
+              readyCountdownSec: synced.readyCountdownSec,
+            };
+          } else if (worldStateRef.current.matchPhase === 'playing' && synced.phase === 'playing') {
+            worldStateRef.current = {
+              ...worldStateRef.current,
+              shiftTimeLeftSec: synced.shiftTimeLeftSec,
+            };
+          }
+        }
 
-      // Sync discrete HUD states cleanly (phase, countdown step, fire count, target & work context)
+        const activeWorkers: KitchenChefWorkerInput[] = [
+          {
+            playerId: localPid,
+            x: chef.x,
+            z: chef.z,
+            yaw: chef.yaw,
+            workHeld,
+            targetTile: targeted,
+          },
+        ];
+
+        for (const info of seatedChefsRef.current) {
+          if (info.isLocal) continue;
+          const rDoc = remoteChefsDocRef.current.get(info.id);
+          const rSmooth = remoteSmoothPoseRef.current.get(info.id);
+          if (!rDoc || !rSmooth) continue;
+          const rWorkHeld = rDoc.isWorking !== 'none';
+          const rTarget =
+            rDoc.facingCol >= 0 && rDoc.facingRow >= 0
+              ? tileLookup.get(tileKey(rDoc.facingCol, rDoc.facingRow)) ?? null
+              : findTargetedCounterTile(rSmooth.x, rSmooth.z, rSmooth.yaw, map, tileLookup);
+          activeWorkers.push({
+            playerId: info.id,
+            x: rSmooth.x,
+            z: rSmooth.z,
+            yaw: rSmooth.yaw,
+            workHeld: rWorkHeld,
+            targetTile: rTarget,
+          });
+        }
+
+        const sim = stepKitchenSimulation(
+          worldStateRef.current,
+          map,
+          dt,
+          workHeld,
+          targeted,
+          elapsedSec,
+          chef,
+          {
+            maxOrders: getResponsiveMaxOrders(),
+            activeWorkers,
+          },
+        );
+        if (sim.state !== worldStateRef.current) {
+          worldStateRef.current = sim.state;
+          builtScene.syncWorldItems(sim.state);
+        }
+
+        const ev = sim.events;
+        if (ev.countdownTick) {
+          playRushTick(muted, false);
+        }
+        if (ev.shiftStarted) {
+          playDishReady(muted);
+          flashGoBannerRef.current();
+          worldPublishRef.current.markDiscrete();
+        }
+        if (ev.final30sTriggered) {
+          showAlertToastRef.current('final_30s', 1600);
+          recordSharedEvent('final_30s', null);
+        }
+        if (ev.rushTick) {
+          playRushTick(muted, ev.rushTickUrgent);
+        }
+        if (ev.orderArrived) {
+          playOrderArrive(muted);
+          recordSharedEvent('order_arrive', null);
+        }
+        if (ev.orderExpired) {
+          playOrderExpired(muted);
+          recordSharedEvent('order_expire', null);
+        }
+        if (ev.chopTick) {
+          playChop(muted);
+          for (const cKey of ev.activeChopTileKeys) {
+            const [cStr, rStr] = cKey.split(',');
+            const choppedItem = worldStateRef.current.surfaces[cKey]?.item;
+            builtScene.emitChopFlecks(Number(cStr), Number(rStr), choppedItem?.ingredientId);
+          }
+        }
+        if (ev.chopCompleted) {
+          playDishReady(muted);
+          worldPublishRef.current.markDiscrete();
+        }
+        if (ev.washTick) {
+          playWashScrub(muted);
+          for (const wKey of ev.activeWashTileKeys) {
+            const [cStr, rStr] = wKey.split(',');
+            builtScene.emitWashBubbles(Number(cStr), Number(rStr));
+          }
+        }
+        if (ev.washCompleted) {
+          playDishReady(muted);
+          worldPublishRef.current.markDiscrete();
+        }
+        if (ev.sizzleTick) {
+          playSizzleTick(muted);
+        }
+        if (ev.dishReady.length > 0) {
+          playDishReady(muted);
+          worldPublishRef.current.markDiscrete();
+        }
+        if (ev.burnWarning) {
+          playBurnWarning(muted);
+        }
+        if (ev.dishBurnt.length > 0) {
+          playBurntPoof(muted);
+          worldPublishRef.current.markDiscrete();
+        }
+        if (ev.fireIgnited.length > 0 || ev.fireSpread.length > 0) {
+          playFireAlarm(muted);
+          recordSharedEvent('fire_ignite', null);
+        }
+        if (ev.fireCrackleTick) {
+          playFireCrackleTick(muted);
+        }
+
+        // Emit directional CO₂ spray cone for EVERY chef actively spraying
+        for (const extPid of ev.extinguishingPlayerIds) {
+          anyChefSpraying = true;
+          chefWorkModeById.set(extPid, 'extinguish');
+          if (extPid === localPid) {
+            builtScene.emitCo2Spray(chef.x, chef.z, chef.yaw);
+          } else {
+            const rSmooth = remoteSmoothPoseRef.current.get(extPid);
+            if (rSmooth) {
+              builtScene.emitCo2Spray(rSmooth.x, rSmooth.z, rSmooth.yaw);
+            }
+          }
+        }
+
+        if (ev.firesExtinguishedKeys.length > 0) {
+          playFireOut(muted);
+          for (const fKey of ev.firesExtinguishedKeys) {
+            const [cStr, rStr] = fKey.split(',');
+            builtScene.triggerFireOutSteam(Number(cStr), Number(rStr));
+          }
+          setFiresExtinguished(worldStateRef.current.firesExtinguished);
+          recordSharedEvent('fire_out', null);
+        }
+        if (ev.shiftEnded) {
+          lastSpraying = false;
+          stopAllKitchenLoops();
+          keysPressedRef.current.clear();
+          workPointerHeldRef.current = false;
+          activeWorkPointerIdRef.current = null;
+          setWorkBtnPressed(false);
+          joystickVecRef.current = { x: 0, z: 0 };
+          setJoyKnob({ x: 0, y: 0 });
+          recordSharedEvent('shift_end', null);
+        }
+
+        // Assign chop/wash arm animations per active chef
+        for (const worker of activeWorkers) {
+          if (chefWorkModeById.has(worker.playerId)) continue;
+          if (!worker.workHeld || !worker.targetTile) continue;
+          const tKey = tileKey(worker.targetTile.col, worker.targetTile.row);
+          if (ev.activeChopTileKeys.includes(tKey)) {
+            chefWorkModeById.set(worker.playerId, 'chop');
+          } else if (ev.activeWashTileKeys.includes(tKey)) {
+            chefWorkModeById.set(worker.playerId, 'wash');
+          }
+        }
+
+        // Publish authoritative `kitchenWorld` in online 2-4P co-op (~60ms discrete / ~220ms continuous)
+        if (isSyncingOnline) {
+          const hasContinuous =
+            worldStateRef.current.matchPhase === 'playing' ||
+            worldStateRef.current.matchPhase === 'ready';
+          if (worldPublishRef.current.shouldPublish(epochNowMs, hasContinuous)) {
+            const syncDoc = serializeKitchenWorldToSyncDoc({
+              matchId: activeMatchIdRef.current,
+              mapId: map.id,
+              startedAt: syncedStartedAtRef.current,
+              actingHostId: actingHostIdRef.current,
+              world: worldStateRef.current,
+              lastEventSeq: sharedEventSeqRef.current,
+              lastEventType: lastSharedEventTypeRef.current,
+              lastEventPayload: lastSharedEventPayloadRef.current,
+              nowMs: epochNowMs,
+            });
+            void writeKitchenWorldLive(roomCodeRef.current, syncDoc).catch(() => {});
+          }
+        }
+      } else {
+        // Non-Host Client: smooth 60fps clock & visual animations between 220ms snapshots
+        const synced = computeSyncedKitchenTiming(syncedStartedAtRef.current, epochNowMs);
+        if (synced.phase === 'ready') {
+          const nextStep = Math.max(
+            1,
+            Math.min(3, Math.ceil((synced.readyCountdownSec / KITCHEN_READY_COUNTDOWN_SEC) * 3)),
+          ) as 3 | 2 | 1;
+          if (nextStep !== localClientLastCountdownRef.current) {
+            localClientLastCountdownRef.current = nextStep;
+            playRushTick(muted, false);
+            setCountdownStep(nextStep);
+          }
+        } else if (synced.phase === 'playing' && !localClientGoFlashedRef.current) {
+          localClientGoFlashedRef.current = true;
+          playDishReady(muted);
+          flashGoBannerRef.current();
+        }
+        if (worldStateRef.current.matchPhase === 'playing') {
+          worldStateRef.current = {
+            ...worldStateRef.current,
+            shiftTimeLeftSec: synced.shiftTimeLeftSec,
+          };
+        }
+
+        // Visual FX for local & remote active workers on client
+        if (localWorkingNow !== 'none') {
+          chefWorkModeById.set(localPid, localWorkingNow);
+          if (localWorkingNow === 'extinguish') {
+            anyChefSpraying = true;
+            builtScene.emitCo2Spray(chef.x, chef.z, chef.yaw);
+          }
+        }
+        for (const info of seatedChefsRef.current) {
+          if (info.isLocal) continue;
+          const rDoc = remoteChefsDocRef.current.get(info.id);
+          const rSmooth = remoteSmoothPoseRef.current.get(info.id);
+          if (!rDoc || !rSmooth || rDoc.isWorking === 'none') continue;
+          chefWorkModeById.set(info.id, rDoc.isWorking);
+          if (rDoc.isWorking === 'extinguish') {
+            anyChefSpraying = true;
+            builtScene.emitCo2Spray(rSmooth.x, rSmooth.z, rSmooth.yaw);
+          }
+        }
+      }
+
+      if (anyChefSpraying !== lastSpraying) {
+        lastSpraying = anyChefSpraying;
+        playExtinguisherSpray(muted, anyChefSpraying);
+      }
+
+      // 5. Update ALL 1-4 Chef 3D Rigs (position, yaw, held 3D item, animation)
       const worldNow = worldStateRef.current;
+      for (const info of seatedChefsRef.current) {
+        const rig = chefRigsMapRef.current.get(info.id);
+        if (!rig) continue;
+        const held = worldNow.chefsHeldItems[info.id] ?? null;
+        rig.setHeldItem(held);
+        const workMode = chefWorkModeById.get(info.id) ?? 'none';
+
+        if (info.isLocal) {
+          rig.root.position.set(chef.x, 0, chef.z);
+          rig.root.rotation.y = chef.yaw;
+          rig.updateAnimation(dt, localSpeedRatio, held !== null, elapsedSec, workMode);
+        } else {
+          const smooth = remoteSmoothPoseRef.current.get(info.id);
+          if (smooth) {
+            rig.root.position.set(smooth.x, 0, smooth.z);
+            rig.root.rotation.y = smooth.yaw;
+            rig.updateAnimation(dt, smooth.speedRatio, held !== null, elapsedSec, workMode);
+          }
+        }
+      }
+
+      // 6. Sync discrete HUD states cleanly
       if (worldNow.matchPhase !== lastPhaseSynced) {
         lastPhaseSynced = worldNow.matchPhase;
         setMatchPhase(worldNow.matchPhase);
@@ -1071,7 +2009,7 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
         setOrders(worldNow.orders);
         setShiftTimeLeftSec(worldNow.shiftTimeLeftSec);
       }
-      if (worldNow.matchPhase === 'ready') {
+      if (worldNow.matchPhase === 'ready' && isHostSim) {
         const nextStep = Math.max(
           1,
           Math.min(3, Math.ceil((worldNow.readyCountdownSec / KITCHEN_READY_COUNTDOWN_SEC) * 3)),
@@ -1093,19 +2031,13 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
         lastTargetKey = nextTargetKey;
         setTargetTile(targeted);
       }
-      const nextWorkCtx = getKitchenWorkContext(worldNow, targeted);
-      if (nextWorkCtx !== lastWorkContext) {
-        lastWorkContext = nextWorkCtx;
-        setWorkContext(nextWorkCtx);
+      if (localPotentialWork !== lastWorkContext) {
+        lastWorkContext = localPotentialWork;
+        setWorkContext(localPotentialWork);
       }
 
-      // Throttled Order Ticket patience bar, Rush Clock & Score sync (~6Hz or immediate on discrete change)
-      if (
-        ev.orderArrived ||
-        ev.orderExpired ||
-        ev.shiftEnded ||
-        (worldNow.matchPhase === 'playing' && nowMs - lastHudSyncMs >= 160)
-      ) {
+      // Throttled Order Ticket patience bar, Rush Clock & Score sync (~6Hz)
+      if (worldNow.matchPhase === 'playing' && nowMs - lastHudSyncMs >= 160) {
         lastHudSyncMs = nowMs;
         setShiftTimeLeftSec(worldNow.shiftTimeLeftSec);
         setOrders(worldNow.orders);
@@ -1114,7 +2046,7 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
         setExpiredCount(worldNow.expiredCount);
       }
 
-      // Throttled floating station badge overlay projection (~12Hz only when hash changes)
+      // Throttled floating station badge overlay projection (~12Hz when changed)
       if (nowMs - lastBadgeBroadcastMs >= 80) {
         lastBadgeBroadcastMs = nowMs;
         const projected = computeProjectedBadges(worldNow);
@@ -1130,21 +2062,60 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
         }
       }
 
-      if (speedRatio > 0.05 && nowMs - lastPosBroadcastMs > 250) {
+      // Throttled floating overhead Chef Name Pills (~15Hz when changed)
+      if (nowMs - lastLabelBroadcastMs >= 65) {
+        lastLabelBroadcastMs = nowMs;
+        const labels = computeProjectedChefLabels();
+        const lHash = labels
+          .map((l) => `${l.id}:${l.name}:${l.leftPct},${l.topPct}`)
+          .join('|');
+        if (lHash !== lastLabelHash) {
+          lastLabelHash = lHash;
+          setChefLabels(labels);
+        }
+      }
+
+      if (localSpeedRatio > 0.05 && nowMs - lastPosBroadcastMs > 250) {
         lastPosBroadcastMs = nowMs;
         setChefDebugPos({ x: Number(chef.x.toFixed(2)), z: Number(chef.z.toFixed(2)) });
       }
 
-      builtScene.updateAmbience(elapsedSec, dt);
-      renderer.render(scene, camera);
+      try {
+        builtScene.updateAmbience(elapsedSec, dt);
+        renderer.render(scene, camera);
+      } catch (err) {
+        console.error('[KitchenGame] Frame render error:', err);
+      }
       afterDraw(tick);
     };
 
-    tick();
+    const onRenderVisibilityChange = () => {
+      if (disposed) return;
+      if (document.visibilityState === 'hidden') {
+        pausedByVisibility = true;
+        cancelAnimationFrame(frameId);
+        window.clearTimeout(frameId);
+        stopAllKitchenLoops();
+      } else {
+        const wasPaused = pausedByVisibility;
+        pausedByVisibility = false;
+        lastTimeMs = performance.now();
+        if (wasPaused && !contextLostLocal) {
+          tick();
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onRenderVisibilityChange);
+
+    if (!pausedByVisibility) {
+      tick();
+    }
 
     return () => {
       disposed = true;
+      cancelAnimationFrame(initialResizeRaf);
       stopAllKitchenLoops();
+      document.removeEventListener('visibilitychange', onRenderVisibilityChange);
       cancelAnimationFrame(frameId);
       window.clearTimeout(frameId);
       resizeObserver.disconnect();
@@ -1152,16 +2123,17 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
 
       builtScene.dispose();
-      chefRig.dispose();
-      envTarget.dispose();
+      chefRigsMapRef.current.forEach((rig) => rig.dispose());
+      chefRigsMapRef.current.clear();
+      envTarget?.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === mountEl) {
         mountEl.removeChild(renderer.domElement);
       }
       builtSceneRef.current = null;
-      chefRigRef.current = null;
+      sceneRef.current = null;
     };
-  }, [map, solidRects, tileLookup]);
+  }, [map, solidRects, tileLookup, syncChefRigsWithScene, recordSharedEvent, webglRecoveryEpoch]);
 
   // Virtual Analog Joystick pointer handlers (touch-action: none, always LTR)
   const updateJoystickFromClient = useCallback((clientX: number, clientY: number) => {
@@ -1211,7 +2183,7 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
     setJoyKnob({ x: 0, y: 0 });
   };
 
-  // Hold-to-Chop / Hold-to-Wash secondary button handlers (zero iOS/Android context menu on long press)
+  // Hold-to-Chop / Hold-to-Wash / Hold-to-Extinguish secondary button handlers
   const handleWorkPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     e.preventDefault();
     activeWorkPointerIdRef.current = e.pointerId;
@@ -1235,7 +2207,7 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
   };
 
   const heldInfo = describeHeldItem(heldItem, lang, t);
-  const targetLabel = describeStationKind(targetTile, lang, t);
+  const targetLabel = describeStationKind(targetTile, map, lang, t);
 
   const workBtnEmoji =
     workContext === 'extinguish'
@@ -1254,16 +2226,34 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
           ? t.kitchenWashLabel
           : t.kitchenWorkBtn;
 
-  const starsEarned = computeKitchenStars(score);
-  const starProgressPct = Math.min(100, Math.round((score / KITCHEN_STAR_THRESHOLDS[2]) * 100));
+  const starThresholds = getKitchenStarThresholds(playerCount);
+  const starsEarned = computeKitchenStars(score, playerCount);
+  const starProgressPct = Math.min(100, Math.round((score / starThresholds[2]) * 100));
+  const star1TickPct = Math.round((starThresholds[0] / starThresholds[2]) * 100);
+  const star2TickPct = Math.round((starThresholds[1] / starThresholds[2]) * 100);
   const clockUrgent = shiftTimeLeftSec <= 30;
   const clockWarn = shiftTimeLeftSec <= 60 && shiftTimeLeftSec > 30;
+
+  const endSquadChefs: KitchenEndSquadChef[] = useMemo(
+    () =>
+      seatedChefs.map((c) => ({
+        id: c.id,
+        seat: c.seat,
+        name: c.name,
+        ringHex: c.ringHex,
+        isLocal: c.isLocal,
+      })),
+    [seatedChefs],
+  );
 
   return (
     <div
       data-testid="kitchen-game-root"
       data-map-id={map.id}
       data-match-phase={matchPhase}
+      data-player-count={playerCount}
+      data-live-sync={liveSyncActive ? 'on' : 'off'}
+      data-acting-host={actingHostId}
       data-held-item={heldInfo?.key ?? 'none'}
       data-target-tile={targetTile ? `${targetTile.col},${targetTile.row}:${targetTile.kind}` : 'none'}
       data-work-context={workContext}
@@ -1274,7 +2264,9 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
       data-fires-count={activeFireCount}
       data-time-left={Math.ceil(shiftTimeLeftSec)}
       data-chef-pos={`${chefDebugPos.x},${chefDebugPos.z}`}
-      className="relative flex-1 min-h-0 w-full h-full overflow-hidden bg-[#2B1911] select-none"
+      className={`relative flex-1 min-h-0 w-full h-full overflow-hidden select-none ${
+        map.theme === 'jemaa_night' ? 'bg-[#120E1D]' : 'bg-[#261B14]'
+      }`}
     >
       {/* Isolated WebGL Canvas Container (strictly dir="ltr" so Arabic RTL never mirrors 3D controls) */}
       <div
@@ -1284,6 +2276,45 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
         className="absolute inset-0 w-full h-full"
         style={{ touchAction: 'none' }}
       />
+
+      {/* Projected Floating Overhead Chef Name Pills (with gold ▼ on local chef) */}
+      <div
+        dir="ltr"
+        data-testid="kitchen-chef-labels"
+        className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+      >
+        {chefLabels.map((lbl) => (
+          <div
+            key={lbl.id}
+            data-testid={`kitchen-chef-label-${lbl.id}`}
+            data-local-chef={lbl.isLocal ? 'true' : 'false'}
+            style={{
+              left: `${lbl.leftPct}%`,
+              top: `${lbl.topPct}%`,
+              transform: 'translate(-50%, -100%)',
+            }}
+            className="absolute flex flex-col items-center"
+          >
+            <span
+              className="px-2 py-0.5 rounded-full border text-[10px] sm:text-[11px] font-black text-[#FFFDF9] shadow-[0_4px_12px_rgba(0,0,0,0.55)] whitespace-nowrap leading-tight"
+              style={{
+                backgroundColor: lbl.pillBgCss,
+                borderColor: lbl.isLocal ? '#FCE588' : lbl.ringHex,
+              }}
+            >
+              {lbl.name}
+            </span>
+            {lbl.isLocal && (
+              <span
+                className="text-[10px] leading-none text-[#FCE588] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] -mt-0.5"
+                aria-hidden="true"
+              >
+                ▼
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
 
       {/* Projected World-to-Screen Floating Station Badges (pointer-events-none, razor-sharp on all DPIs) */}
       <div
@@ -1315,9 +2346,9 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
             )}
 
             {badge.kind === 'chop' && (
-              <div className="px-1.5 py-1 rounded-lg bg-[#1F120A]/92 border border-[#10B981]/75 shadow-md flex items-center gap-1.5">
-                <span className="text-xs leading-none" aria-hidden="true">🔪</span>
-                <div className="w-11 h-2 rounded-full bg-[#3A2316] overflow-hidden">
+              <div className="px-1.5 py-1 rounded-lg bg-[#1F120A]/92 border border-[#10B981]/80 shadow-md flex items-center gap-1">
+                <span className="text-[10px] leading-none" aria-hidden="true">🔪</span>
+                <div className="w-10 h-2 rounded-full bg-[#3A2316] overflow-hidden">
                   <div
                     className="h-full bg-[#10B981] transition-[width] duration-75"
                     style={{ width: `${Math.round((badge.progress ?? 0) * 100)}%` }}
@@ -1327,11 +2358,11 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
             )}
 
             {badge.kind === 'cook' && (
-              <div className="px-1.5 py-1 rounded-lg bg-[#1F120A]/92 border border-[#D4A23C]/80 shadow-md flex items-center gap-1.5">
-                <span className="text-xs leading-none" aria-hidden="true">🔥</span>
-                <div className="w-12 h-2 rounded-full bg-[#3A2316] overflow-hidden">
+              <div className="px-1.5 py-1 rounded-lg bg-[#1F120A]/92 border border-[#F59E0B]/80 shadow-md flex items-center gap-1">
+                <span className="text-[10px] leading-none" aria-hidden="true">🔥</span>
+                <div className="w-11 h-2 rounded-full bg-[#3A2316] overflow-hidden">
                   <div
-                    className="h-full bg-[#10B981] transition-[width] duration-75"
+                    className="h-full bg-[#F59E0B] transition-[width] duration-75"
                     style={{ width: `${Math.round((badge.progress ?? 0) * 100)}%` }}
                   />
                 </div>
@@ -1339,13 +2370,13 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
             )}
 
             {badge.kind === 'ready' && (
-              <div className="w-7 h-7 rounded-full bg-[#059669] border-2 border-[#FEF08A] text-[#FFFDF9] text-sm font-black flex items-center justify-center shadow-[0_0_12px_rgba(16,185,129,0.75)] animate-bounce">
+              <div className="px-2 py-0.5 rounded-full bg-[#059669] border border-[#FCE588] text-[#FFFDF9] text-[11px] font-black shadow-[0_0_14px_rgba(16,185,129,0.75)] animate-bounce">
                 ✓
               </div>
             )}
 
             {badge.kind === 'burning' && (
-              <div className="px-1.5 py-1 rounded-lg bg-[#7F1D1D]/95 border-2 border-[#FBBF24] shadow-[0_0_14px_rgba(239,68,68,0.8)] flex items-center gap-1 animate-pulse">
+              <div className="px-1.5 py-1 rounded-lg bg-[#7F1D1D]/95 border border-[#FCA5A5] shadow-[0_0_12px_rgba(239,68,68,0.8)] flex items-center gap-1 animate-pulse">
                 <span className="text-xs leading-none" aria-hidden="true">⚠️</span>
                 <div className="w-10 h-2 rounded-full bg-[#450A0A] overflow-hidden">
                   <div
@@ -1412,13 +2443,22 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
       </div>
 
       {contextLost && (
-        <div className="absolute inset-0 z-30 flex items-center justify-center bg-[#2B1911]/95 text-[#FAF3E6] p-6 text-center">
-          <p className="text-sm font-bold">{t.kitchenWebglRecovering}</p>
+        <div
+          dir={lang === 'ar' ? 'rtl' : 'ltr'}
+          data-testid="kitchen-webgl-recovering"
+          className="absolute inset-0 z-30 flex items-center justify-center bg-[#2B1911]/95 text-[#FAF3E6] p-6 text-center"
+        >
+          <p className="px-4 py-2 rounded-2xl bg-[#24160E] border border-[#D4A23C]/55 text-sm font-extrabold text-[#FCE588]">
+            {t.kitchenWebglRecovering}
+          </p>
         </div>
       )}
 
       {/* World-Matched Top Perimeter HUD (Safe-Area Aware, Zero Overlap) */}
-      <header className="pointer-events-none absolute top-0 inset-x-0 z-20 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 pt-[max(8px,env(safe-area-inset-top))]">
+      <header
+        dir={lang === 'ar' ? 'rtl' : 'ltr'}
+        className="pointer-events-none absolute top-0 inset-x-0 z-20 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 pt-[max(8px,env(safe-area-inset-top))]"
+      >
         {/* Top-Start: Back Button + Compact Kitchen Title */}
         <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 min-w-0">
           <button
@@ -1436,13 +2476,21 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
             <span className="hidden md:inline">{t.backToRoomMenu}</span>
           </button>
 
-          <div className="hidden sm:block px-2.5 py-1 rounded-xl bg-[#24160E]/90 border border-[#D4A23C]/40 shadow-[0_6px_18px_rgba(0,0,0,0.35)] min-w-0">
-            <h1 className="text-xs sm:text-sm font-black text-[#FCE588] leading-tight truncate">
-              {t.lobbyGameShortKitchen}
-            </h1>
-            <p className="text-[10px] font-bold text-[#E2CCB0]/85 leading-tight truncate">
-              {map.name[lang]}
-            </p>
+          <div
+            data-testid="kitchen-active-map-pill"
+            className="px-2 sm:px-2.5 py-1 rounded-xl bg-[#24160E]/90 border border-[#D4A23C]/45 shadow-[0_6px_18px_rgba(0,0,0,0.35)] min-w-0 flex items-center gap-1.5"
+          >
+            <span className="text-sm leading-none shrink-0" aria-hidden="true">
+              {map.icon}
+            </span>
+            <div className="min-w-0">
+              <h1 className="hidden sm:block text-xs sm:text-sm font-black text-[#FCE588] leading-tight truncate">
+                {t.lobbyGameShortKitchen}
+              </h1>
+              <p className="text-[10px] sm:text-[11px] font-extrabold text-[#FCE588] sm:text-[#E2CCB0]/90 leading-tight truncate max-w-[92px] sm:max-w-[160px]">
+                {map.name[lang]}
+              </p>
+            </div>
           </div>
         </div>
 
@@ -1463,7 +2511,7 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
             <span>{formatShiftClock(shiftTimeLeftSec)}</span>
           </div>
 
-          {/* Live Score + Combo + 1★/2★/3★ Milestone Gauge */}
+          {/* Live Score + Combo + Scaled 1★/2★/3★ Milestone Gauge */}
           <div
             data-testid="kitchen-score-gauge"
             className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-[#24160E]/92 border border-[#D4A23C]/55 shadow-[0_6px_18px_rgba(0,0,0,0.4)] flex flex-col justify-center min-w-[98px] sm:min-w-[126px]"
@@ -1495,15 +2543,20 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
                 </div>
               )}
             </div>
-            {/* Mini 1★ / 2★ / 3★ Progress Bar */}
+            {/* Scaled 1★ / 2★ / 3★ Progress Bar */}
             <div className="relative mt-1 h-1.5 w-full rounded-full bg-[#3A2316] overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-[#D4A23C] via-[#FBBF24] to-[#10B981] transition-[width] duration-200"
                 style={{ width: `${starProgressPct}%` }}
               />
-              {/* 1★ (250/900 ≈ 28%) & 2★ (550/900 ≈ 61%) tick markers */}
-              <span className="absolute top-0 bottom-0 left-[28%] w-px bg-[#24160E]/80" />
-              <span className="absolute top-0 bottom-0 left-[61%] w-px bg-[#24160E]/80" />
+              <span
+                className="absolute top-0 bottom-0 w-px bg-[#24160E]/80"
+                style={{ left: `${star1TickPct}%` }}
+              />
+              <span
+                className="absolute top-0 bottom-0 w-px bg-[#24160E]/80"
+                style={{ left: `${star2TickPct}%` }}
+              />
             </div>
           </div>
 
@@ -1539,6 +2592,7 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
 
       {/* Row 2: Compact Animated Customer Order Ticket Strip (max 4 mobile / 5 desktop, zero overlap) */}
       <div
+        dir={lang === 'ar' ? 'rtl' : 'ltr'}
         data-testid="kitchen-order-strip"
         className="pointer-events-none absolute top-[52px] sm:top-[60px] inset-x-0 z-20 px-2 sm:px-4 flex items-start gap-1.5 sm:gap-2 overflow-hidden"
       >
@@ -1559,7 +2613,7 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
               key={order.id}
               data-testid="kitchen-order-ticket"
               data-dish-id={order.dishId}
-              className={`w-[86px] sm:w-[132px] shrink-0 rounded-xl bg-[#24160E]/92 border px-1.5 sm:px-2 py-1 sm:py-1.5 shadow-[0_8px_20px_rgba(0,0,0,0.45)] transition-transform ${
+              className={`w-[104px] sm:w-[132px] shrink-0 rounded-xl bg-[#24160E]/92 border px-1.5 sm:px-2 py-1 sm:py-1.5 shadow-[0_8px_20px_rgba(0,0,0,0.45)] transition-transform ${
                 isCritical
                   ? 'border-[#EF4444] ring-1 ring-[#EF4444]/80 animate-pulse'
                   : 'border-[#D4A23C]/60'
@@ -1657,7 +2711,7 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
         )}
       </div>
 
-      {/* Energetic 3-2-1-GO! Launch Countdown Overlay */}
+      {/* Energetic Synchronized 3-2-1-GO! Launch Countdown Overlay */}
       {(matchPhase === 'ready' || showGoBanner) && (
         <div
           data-testid="kitchen-launch-countdown"
@@ -1674,11 +2728,12 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
       {/* Bottom Interactive Controls Layer (strictly dir="ltr" so joystick stays bottom-left & buttons stay bottom-right in Arabic RTL) */}
       <div
         dir="ltr"
-        className="pointer-events-none absolute bottom-0 inset-x-0 z-20 flex items-end justify-between gap-2 px-3 sm:px-5 pb-4 sm:pb-5"
+        className="pointer-events-none absolute bottom-0 inset-x-0 z-20 flex items-end justify-between gap-2 px-3 sm:px-5 pb-[max(12px,env(safe-area-inset-bottom))]"
       >
         {/* Bottom-Left: Responsive Virtual Analog Joystick */}
         <div
           ref={joystickBaseRef}
+          dir="ltr"
           data-testid="kitchen-joystick"
           onPointerDown={handleJoystickPointerDown}
           onPointerMove={handleJoystickPointerMove}
@@ -1687,7 +2742,7 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
           onContextMenu={(e) => e.preventDefault()}
           style={{ touchAction: 'none' }}
           className="pointer-events-auto relative w-[104px] h-[104px] sm:w-[116px] sm:h-[116px] rounded-full bg-[#24160E]/80 border-2 border-[#D4A23C]/55 shadow-[0_10px_28px_rgba(0,0,0,0.5)] flex items-center justify-center shrink-0"
-          aria-label="Movement joystick"
+          aria-label={t.kitchenJoystickAria}
         >
           <div className="w-14 h-14 rounded-full border border-[#D4A23C]/25 pointer-events-none" />
           <div
@@ -1726,7 +2781,11 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
         </div>
 
         {/* Bottom-Right Ergonomic 2-Button Thumb Cluster: Secondary Work (🔪/🫧/🧯) + Primary Take/Place (✋) */}
-        <div className="pointer-events-auto flex flex-col items-end gap-1.5 shrink-0">
+        <div
+          dir="ltr"
+          data-testid="kitchen-actions-cluster"
+          className="pointer-events-auto flex flex-col items-end gap-1.5 shrink-0"
+        >
           {heldInfo && (
             <div
               dir={lang === 'ar' ? 'rtl' : 'ltr'}
@@ -1791,7 +2850,7 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
       {/* 6-Dish Moroccan Recipe Quick-Peek Modal */}
       <KitchenRecipeModal open={recipesOpen} onClose={() => setRecipesOpen(false)} />
 
-      {/* AAA Service End Debrief Overlay (0★–3★ sequential stars + 4-stat breakdown + Play Again) */}
+      {/* AAA Service End Debrief Overlay (0★–3★ scaled stars + VIP Coins + squad strip + synchronized Host Rematch) */}
       {matchPhase === 'ended' && (
         <KitchenEndOverlay
           score={score}
@@ -1799,6 +2858,19 @@ export function KitchenGame({ onReturnToRoomMenu, sfxMuted = false }: KitchenGam
           expiredCount={expiredCount}
           firesExtinguished={firesExtinguished}
           muted={localMuted}
+          playerCount={playerCount}
+          canRematch={canRematch}
+          squadChefs={endSquadChefs}
+          entryBet={activeStake?.gameKey === 'kitchen' ? activeStake.entryBet : 0}
+          payoutCoins={shiftPayoutCoins}
+          matchId={activeMatchId}
+          activeMapId={map.id}
+          selectedMapChoice={selectedMapChoice}
+          onSelectMapChoice={onSelectMapChoice}
+          newlyUnlockedMap={newlyUnlockedMap}
+          allMastered={allMastered}
+          nextUnlockedMap={nextUnlockedMap}
+          onNextKitchen={handleNextKitchen}
           onPlayAgain={handlePlayAgain}
           onBackToSalon={() => {
             stopAllKitchenLoops();

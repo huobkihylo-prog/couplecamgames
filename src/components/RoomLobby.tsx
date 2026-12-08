@@ -65,6 +65,7 @@ import { CasinoChipSvg, GoldCoinSvg, RewardSmartlinkButton, WalletBadge } from '
 import { ThrowablePopover } from './ThrowableArtwork';
 import { PreMatchSetupOverlay } from './PreMatchSetupOverlay';
 import type { OneBodyMapChoice } from '../games/onebody/oneBodyMap';
+import type { KitchenMapChoice } from '../games/kitchen/kitchenMap';
 import { ScoreboardModal } from './ScoreboardModal';
 import { GameBannerCard, type LobbyGameKey } from './GameBannerCard';
 import { ParchisiRulesModal } from './ParchisiRulesModal';
@@ -102,9 +103,11 @@ export interface RoomLobbyProps {
   onStartHez2: () => void;
   onStartImpostor: () => void;
   onStartOneBody: (mapChoice?: OneBodyMapChoice) => void;
-  onStartKitchen: () => void;
+  onStartKitchen: (mapChoice?: KitchenMapChoice) => void;
   oneBodyMapChoice: OneBodyMapChoice;
   onSelectOneBodyMapChoice: (choice: OneBodyMapChoice) => void;
+  kitchenMapChoice: KitchenMapChoice;
+  onSelectKitchenMapChoice: (choice: KitchenMapChoice) => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
   onSendRoomReaction: (
@@ -171,6 +174,8 @@ export function RoomLobby({
   onStartKitchen,
   oneBodyMapChoice,
   onSelectOneBodyMapChoice,
+  kitchenMapChoice,
+  onSelectKitchenMapChoice,
   onRetryVoiceCall,
   onRequestLeaveRoom,
   onSendRoomReaction,
@@ -187,6 +192,7 @@ export function RoomLobby({
 
   const [selectedGame, setSelectedGame] = useState<LobbyGameKey>('hez2');
   const [oneBodyPreMatchOpen, setOneBodyPreMatchOpen] = useState(false);
+  const [kitchenPreMatchOpen, setKitchenPreMatchOpen] = useState(false);
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
   const [scoreboardStore, setScoreboardStore] = useState<ScoreboardStore>(() => loadScoreboardStore());
 
@@ -229,7 +235,9 @@ export function RoomLobby({
 
   const canControlGame = isHost || isAIMode;
   const activePlayerCount = Math.max(1, roomPlayers.length);
-  const canLaunchGame = canControlGame && (isAIMode || activePlayerCount >= 2 || guestConnected);
+  const canLaunchGame =
+    canControlGame &&
+    (isAIMode || activePlayerCount >= 2 || guestConnected || selectedGame === 'kitchen');
   const partnerDefaultToken: MonopolyTokenId = selectedToken === 'car' ? 'dog' : 'car';
 
   const slotBySeat = useMemo(() => {
@@ -320,6 +328,14 @@ export function RoomLobby({
     }
   };
 
+  const ensureStakeAffordableBeforeLaunch = (): boolean => {
+    if (selectedStake > 0 && !canAffordStake(walletCoins, selectedStake)) {
+      onNotify?.(t.casinoInsufficientShort, 'accent');
+      return false;
+    }
+    return true;
+  };
+
   const handleStartSelectedGame = () => {
     if (!canLaunchGame || isStarting) return;
     if (selectedGame === 'onebody') {
@@ -327,6 +343,12 @@ export function RoomLobby({
       setOneBodyPreMatchOpen(true);
       return;
     }
+    if (selectedGame === 'kitchen') {
+      soundFx.click();
+      setKitchenPreMatchOpen(true);
+      return;
+    }
+    if (!ensureStakeAffordableBeforeLaunch()) return;
     setIsStarting(true);
     if (startLockTimerRef.current !== null) {
       window.clearTimeout(startLockTimerRef.current);
@@ -353,13 +375,12 @@ export function RoomLobby({
       onStartMirage();
     } else if (selectedGame === 'impostor') {
       onStartImpostor();
-    } else if (selectedGame === 'kitchen') {
-      onStartKitchen();
     }
   };
 
   const handleConfirmOneBodyLaunch = () => {
     if (!canLaunchGame || isStarting) return;
+    if (!ensureStakeAffordableBeforeLaunch()) return;
     setOneBodyPreMatchOpen(false);
     setIsStarting(true);
     if (startLockTimerRef.current !== null) {
@@ -371,6 +392,22 @@ export function RoomLobby({
     }, 2400);
     soundFx.click();
     onStartOneBody(oneBodyMapChoice);
+  };
+
+  const handleConfirmKitchenLaunch = () => {
+    if (!canLaunchGame || isStarting) return;
+    if (!ensureStakeAffordableBeforeLaunch()) return;
+    setKitchenPreMatchOpen(false);
+    setIsStarting(true);
+    if (startLockTimerRef.current !== null) {
+      window.clearTimeout(startLockTimerRef.current);
+    }
+    startLockTimerRef.current = window.setTimeout(() => {
+      startLockTimerRef.current = null;
+      setIsStarting(false);
+    }, 2400);
+    soundFx.click();
+    onStartKitchen(kitchenMapChoice);
   };
 
   const gameBanners: readonly {
@@ -1383,13 +1420,13 @@ export function RoomLobby({
                 <p className="leading-relaxed">{t.kitchenRulesDesc3}</p>
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setOpenRulesGame(null)}
-              className="w-full py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] border border-[#D4A23C]/50 text-[#FFFDF9] text-sm font-black cursor-pointer"
-            >
-              OK
-            </button>
+              <button
+                type="button"
+                onClick={() => setOpenRulesGame(null)}
+                className="w-full py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] border border-[#D4A23C]/50 text-[#FFFDF9] text-sm font-black cursor-pointer"
+              >
+                {t.kitchenRecipesClose}
+              </button>
           </div>
         </div>
       )}
@@ -1401,6 +1438,18 @@ export function RoomLobby({
         isHostOrAi={isHost || isAIMode}
         onStartMatch={handleConfirmOneBodyLaunch}
         onBackToLobby={() => setOneBodyPreMatchOpen(false)}
+      />
+      <PreMatchSetupOverlay
+        open={kitchenPreMatchOpen}
+        mode="kitchen"
+        selectedMapChoice={kitchenMapChoice}
+        onSelectMapChoice={onSelectKitchenMapChoice}
+        selectedStake={selectedStake}
+        walletCoins={walletCoins}
+        onSelectStake={onSelectStake}
+        isHostOrAi={isHost || isAIMode}
+        onStartMatch={handleConfirmKitchenLaunch}
+        onBackToLobby={() => setKitchenPreMatchOpen(false)}
       />
     </div>
   );

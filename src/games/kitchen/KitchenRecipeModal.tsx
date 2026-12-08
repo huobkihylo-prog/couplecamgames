@@ -21,6 +21,7 @@ export function KitchenRecipeModal({ open, onClose }: KitchenRecipeModalProps) {
 
   return (
     <div
+      dir={lang === 'ar' ? 'rtl' : 'ltr'}
       data-testid="kitchen-recipe-modal"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-3 sm:p-5"
       onClick={onClose}
@@ -79,7 +80,7 @@ export function KitchenRecipeModal({ open, onClose }: KitchenRecipeModalProps) {
                       </p>
                     </div>
                   </div>
-                  <span className="text-xs font-black tabular-nums text-[#FCE588] shrink-0">
+                  <span dir="ltr" className="text-xs font-black tabular-nums text-[#FCE588] shrink-0">
                     +{recipe.basePoints}
                   </span>
                 </div>
@@ -109,13 +110,15 @@ export function KitchenRecipeModal({ open, onClose }: KitchenRecipeModalProps) {
                 <div className="flex items-center justify-between text-[11px] font-bold text-[#E2CCB0]/80 pt-1 border-t border-white/10 tabular-nums">
                   <span className="inline-flex items-center gap-1">
                     <Clock className="w-3.5 h-3.5 text-[#D4A23C]" />
-                    {recipe.cookDurationSec}s
+                    <span dir="ltr">{recipe.cookDurationSec}s</span>
                   </span>
                   <span className="inline-flex items-center gap-1">
                     <Flame className="w-3.5 h-3.5 text-[#F97316]" />
-                    {recipe.burnGraceSec === null
-                      ? t.kitchenRecipeNoBurn
-                      : `+${recipe.burnGraceSec}s`}
+                    {recipe.burnGraceSec === null ? (
+                      t.kitchenRecipeNoBurn
+                    ) : (
+                      <span dir="ltr">+{recipe.burnGraceSec}s</span>
+                    )}
                   </span>
                 </div>
               </div>

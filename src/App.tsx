@@ -16,6 +16,12 @@ import { Hez2Game } from './components/hez2/Hez2Game';
 import { ImpostorGame } from './components/impostor/ImpostorGame';
 import { OneBodyGame } from './games/onebody/OneBodyGame';
 import { KitchenGame } from './games/kitchen/KitchenGame';
+import { getKitchenSeatKey } from './games/kitchen/kitchenSyncLogic';
+import { isValidKitchenMapId, type KitchenMapChoice } from './games/kitchen/kitchenMap';
+import {
+  getKitchenProgression,
+  sanitizeKitchenMapChoice,
+} from './games/kitchen/kitchenProgression';
 import { getOneBodySeatKey } from './games/onebody/oneBodySync';
 import { isValidOneBodyMapId, type OneBodyMapChoice } from './games/onebody/oneBodyMap';
 import {
@@ -82,7 +88,10 @@ function TitritGamesApp() {
     roomHez2State,
     roomImpostorState,
     roomOneBodyState,
+    roomMatchId,
+    roomStartedAt,
     soloOneBodyMapId,
+    activeKitchenMapId,
     parcheesiWins,
     monopolyWins,
     mirageWins,
@@ -151,7 +160,9 @@ function TitritGamesApp() {
     transactImpostorState,
     patchOneBodyState,
     rematchOneBody,
+    rematchKitchen,
     reportSoloOneBodyOutcome,
+    reportKitchenShiftOutcome,
     appendSoloBotChatMessage,
     toggleMic,
     sendData,
@@ -174,6 +185,9 @@ function TitritGamesApp() {
   const [monopolyCanOpenTrade, setMonopolyCanOpenTrade] = useState(false);
   const [oneBodyMapChoice, setOneBodyMapChoice] = useState<OneBodyMapChoice>(() =>
     sanitizeOneBodyMapChoice('museum', getCompletedOneBodyMaps()),
+  );
+  const [kitchenMapChoice, setKitchenMapChoice] = useState<KitchenMapChoice>(() =>
+    sanitizeKitchenMapChoice('riad_kitchen', getKitchenProgression()),
   );
   const [toasts, setToasts] = useState<AppToast[]>([]);
 
@@ -347,8 +361,12 @@ function TitritGamesApp() {
       return;
     }
     if (auto === 'kitchen') {
+      const rawMap = params.get('map') ?? params.get('testMap');
+      const testKitchenChoice: KitchenMapChoice = isValidKitchenMapId(rawMap)
+        ? rawMap
+        : 'riad_kitchen';
       startSoloMode(playerName);
-      void startKitchen();
+      void startKitchen(testKitchenChoice, { bypassLockForTest: Boolean(rawMap) });
       return;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -435,11 +453,14 @@ function TitritGamesApp() {
     [oneBodyMapChoice, startOneBody],
   );
 
-  const handleStartKitchen = useCallback(() => {
-    soundFx.click();
-    pendingGameMessagesRef.current = [];
-    void startKitchen();
-  }, [startKitchen]);
+  const handleStartKitchen = useCallback(
+    (mapChoice?: KitchenMapChoice) => {
+      soundFx.click();
+      pendingGameMessagesRef.current = [];
+      void startKitchen(mapChoice ?? kitchenMapChoice);
+    },
+    [kitchenMapChoice, startKitchen],
+  );
 
   const handleReturnToRoomMenu = useCallback(() => {
     soundFx.click();
@@ -604,6 +625,8 @@ function TitritGamesApp() {
                 onStartKitchen={handleStartKitchen}
                 oneBodyMapChoice={oneBodyMapChoice}
                 onSelectOneBodyMapChoice={setOneBodyMapChoice}
+                kitchenMapChoice={kitchenMapChoice}
+                onSelectKitchenMapChoice={setKitchenMapChoice}
                 onToggleMic={toggleMic}
                 onRetryVoiceCall={retryVoiceCall}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
@@ -1037,6 +1060,20 @@ function TitritGamesApp() {
             >
               <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
                 <KitchenGame
+                  isSoloMode={isAIMode}
+                  isHost={isHost || isAIMode}
+                  roomCode={roomCode}
+                  localPlayerId={getKitchenSeatKey(localSeat)}
+                  localSeat={localSeat}
+                  roomPlayers={roomPlayers}
+                  roomMatchId={roomMatchId}
+                  roomStartedAt={roomStartedAt}
+                  activeMapId={activeKitchenMapId}
+                  selectedMapChoice={kitchenMapChoice}
+                  onSelectMapChoice={setKitchenMapChoice}
+                  activeStake={activeStake}
+                  onRematchKitchen={rematchKitchen}
+                  onReportKitchenOutcome={reportKitchenShiftOutcome}
                   onReturnToRoomMenu={handleReturnToRoomMenu}
                   sfxMuted={sfxMuted}
                 />

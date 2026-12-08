@@ -28,7 +28,10 @@ export type CasinoGameKey =
   | 'pool'
   | 'hez2'
   | 'impostor'
-  | 'onebody';
+  | 'onebody'
+  | 'kitchen';
+
+export type KitchenStarRating = 0 | 1 | 2 | 3;
 
 export const ONEBODY_GRADE_MULTIPLIERS: Record<HeistGrade, number> = {
   S: 2.0,
@@ -42,6 +45,18 @@ export const ONEBODY_FREE_MODE_BONUS: Record<HeistGrade, number> = {
   A: 30,
   B: 20,
   C: 15,
+};
+
+export const KITCHEN_STAR_MULTIPLIERS: Record<1 | 2 | 3, number> = {
+  3: 2.0,
+  2: 1.5,
+  1: 1.15,
+};
+
+export const KITCHEN_FREE_MODE_BONUS: Record<1 | 2 | 3, number> = {
+  3: 45,
+  2: 30,
+  1: 15,
 };
 
 export interface ActiveMatchStake {
@@ -367,17 +382,62 @@ export function computeOneBodyCoopPayout(
   return ONEBODY_FREE_MODE_BONUS[safeGrade];
 }
 
+export function getKitchenPaidStorageKey(matchId: string): string {
+  return `titrit_kitchen_paid_${matchId.trim()}`;
+}
+
+export function hasKitchenMatchBeenPaid(matchId: string): boolean {
+  const clean = matchId.trim();
+  if (!clean || typeof window === 'undefined') return false;
+  try {
+    return window.localStorage.getItem(getKitchenPaidStorageKey(clean)) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function markKitchenMatchPaid(matchId: string): void {
+  const clean = matchId.trim();
+  if (!clean || typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(getKitchenPaidStorageKey(clean), '1');
+  } catch {
+    // Ignore storage failures
+  }
+}
+
+/**
+ * Pure co-op shift payout calculator for La Cuisine en Feu / Tagine Chaos ('kitchen'):
+ * - 0★ Shift Failed: 0 coins (staked buy-in lost cleanly; 0 lost in Free Mode).
+ * - Staked Shift (`entryBet > 0`): each seated chef receives `Math.round(entryBet * multiplier)`
+ *   where 3★ = 2.0×, 2★ = 1.5×, 1★ = 1.15×.
+ * - Free Mode (`entryBet === 0`): Kitchen Tip Bonus (3★: +45, 2★: +30, 1★: +15).
+ */
+export function computeKitchenCoopPayout(
+  entryBet: number,
+  starsEarned: KitchenStarRating | null | undefined,
+): number {
+  if (starsEarned !== 1 && starsEarned !== 2 && starsEarned !== 3) return 0;
+  const safeBet = Math.max(0, Math.round(Number.isFinite(entryBet) ? entryBet : 0));
+  if (safeBet > 0) {
+    const pct = Math.round(KITCHEN_STAR_MULTIPLIERS[starsEarned] * 100);
+    return Math.round((safeBet * pct) / 100);
+  }
+  return KITCHEN_FREE_MODE_BONUS[starsEarned];
+}
+
 /**
  * Computes exact integer payouts summing to `stake.potTotal` with zero coin leakage
- * (and grade-scaled co-op Vault Diamond rewards for 'onebody').
+ * (plus grade-scaled co-op Vault Diamond rewards for 'onebody' and star-scaled shift rewards for 'kitchen').
  * - 1v1 / 2-player matches and single-winner games: 100% winner takes all.
  * - 3–4 player podium games (e.g. Hez 2 with >= 2 ranked winners): 75% to 1st, 25% to 2nd.
  * - La Galère / Agent 404 ('onebody'): every surviving teammate wins stake × grade multiplier (or free-mode Diamond bonus).
+ * - La Cuisine en Feu / Tagine Chaos ('kitchen'): every seated chef wins stake × star multiplier (or free-mode Kitchen Tip bonus).
  */
 export function computeMatchPayouts(
   stake: ActiveMatchStake,
   rankedWinnerIds: readonly string[],
-  options?: { heistGrade?: HeistGrade | null },
+  options?: { heistGrade?: HeistGrade | null; kitchenStars?: KitchenStarRating | null },
 ): Record<string, number> {
   const validRanked = rankedWinnerIds.filter((id) => stake.participantIds.includes(id));
 
@@ -388,6 +448,17 @@ export function computeMatchPayouts(
     const payouts: Record<string, number> = {};
     for (const id of validRanked) {
       payouts[id] = perTeammate;
+    }
+    return payouts;
+  }
+
+  if (stake.gameKey === 'kitchen') {
+    if (validRanked.length === 0) return {};
+    const perChef = computeKitchenCoopPayout(stake.entryBet, options?.kitchenStars);
+    if (perChef <= 0) return {};
+    const payouts: Record<string, number> = {};
+    for (const id of validRanked) {
+      payouts[id] = perChef;
     }
     return payouts;
   }
@@ -426,7 +497,7 @@ export function computeMatchPayouts(
 export function settleActiveMatchStake(
   stake: ActiveMatchStake,
   rankedWinnerIds: readonly string[],
-  options?: { heistGrade?: HeistGrade | null },
+  options?: { heistGrade?: HeistGrade | null; kitchenStars?: KitchenStarRating | null },
 ): { stake: ActiveMatchStake; settledNow: boolean; payouts: Record<string, number> } {
   if (stake.settledMatchIds.includes(stake.matchId)) {
     return {
@@ -474,6 +545,16 @@ export function creditMatchPayoutForPlayer(
       amount: 0,
     };
   }
+  if (stake.gameKey === 'kitchen' && hasKitchenMatchBeenPaid(stake.matchId)) {
+    return {
+      wallet: {
+        ...wallet,
+        settledMatchIds: capLedgerIds([...wallet.settledMatchIds, stake.matchId]),
+      },
+      credited: false,
+      amount: 0,
+    };
+  }
 
   const payout = Math.max(0, Math.round(stake.payouts?.[localPlayerId] ?? 0));
   const nextWallet: PersistedWalletState = {
@@ -484,6 +565,8 @@ export function creditMatchPayoutForPlayer(
 
   if (stake.gameKey === 'onebody') {
     markOneBodyMatchPaid(stake.matchId);
+  } else if (stake.gameKey === 'kitchen') {
+    markKitchenMatchPaid(stake.matchId);
   }
 
   return {
@@ -506,7 +589,8 @@ export function parseActiveMatchStake(raw: unknown): ActiveMatchStake | null {
       gameKey !== 'pool' &&
       gameKey !== 'hez2' &&
       gameKey !== 'impostor' &&
-      gameKey !== 'onebody')
+      gameKey !== 'onebody' &&
+      gameKey !== 'kitchen')
   ) {
     return null;
   }

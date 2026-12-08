@@ -63,6 +63,22 @@ import {
   getCompletedOneBodyMaps,
   resolveUnlockedOneBodyMapId,
 } from '../games/onebody/oneBodyProgression';
+import {
+  getKitchenMap,
+  type KitchenMapChoice,
+  type KitchenMapId,
+} from '../games/kitchen/kitchenMap';
+import {
+  getKitchenProgression,
+  resolveUnlockedKitchenMapId,
+} from '../games/kitchen/kitchenProgression';
+import { KITCHEN_READY_COUNTDOWN_SEC } from '../games/kitchen/kitchenEngine';
+import {
+  createInitialKitchenChefDoc,
+  createInitialKitchenWorldSyncDoc,
+  createKitchenMatchId,
+  getKitchenSeatKey,
+} from '../games/kitchen/kitchenSyncLogic';
 import { generateRoomCode, normalizeRoomCode, sanitizePlayerName } from '../utils/roomCode';
 import {
   clearPersistedRoomSession,
@@ -85,6 +101,7 @@ import {
 import { loadReactionSfxMuted, saveReactionSfxMuted } from '../utils/sfxEngine';
 import {
   clampStakeToAffordable,
+  computeKitchenCoopPayout,
   createActiveMatchStake,
   creditMatchPayoutForPlayer,
   creditSmartlinkReward,
@@ -168,7 +185,10 @@ export interface RoomContextValue {
   roomHez2State: Hez2State | null;
   roomImpostorState: ImpostorState | null;
   roomOneBodyState: OneBodyMultiplayerState | null;
+  roomMatchId: string | null;
+  roomStartedAt: number | null;
   soloOneBodyMapId: OneBodyMapId;
+  activeKitchenMapId: KitchenMapId;
   parcheesiWins: number;
   monopolyWins: number;
   mirageWins: number;
@@ -253,7 +273,10 @@ export interface RoomContextValue {
     mapChoice?: OneBodyMapChoice,
     options?: { bypassLockForTest?: boolean },
   ) => Promise<void>;
-  startKitchen: () => Promise<void>;
+  startKitchen: (
+    mapChoice?: KitchenMapChoice,
+    options?: { bypassLockForTest?: boolean },
+  ) => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
   setGameMode: (mode: ParchisiMode) => void;
@@ -277,12 +300,20 @@ export interface RoomContextValue {
   ) => Promise<ImpostorState | null>;
   patchOneBodyState: (fields: Record<string, unknown>, matchEnded?: boolean) => Promise<void>;
   rematchOneBody: (mapChoice?: OneBodyMapChoice) => Promise<void>;
+  rematchKitchen: (mapChoice?: KitchenMapChoice) => Promise<void>;
   reportSoloOneBodyOutcome: (params: {
     matchId: string;
     outcome: 'victory' | 'defeat';
     grade: 'S' | 'A' | 'B' | 'C' | null;
     timeLeftSec: number;
   }) => void;
+  reportKitchenShiftOutcome: (params: {
+    matchId: string;
+    starsEarned: 0 | 1 | 2 | 3;
+    score: number;
+    dishesServed: number;
+    participantIds?: readonly string[];
+  }) => number;
   appendSoloBotChatMessage: (seat: RoomSeatIndex, senderName: string, text: string) => void;
   requestLocalAudio: () => Promise<MediaStream | null>;
   toggleMic: () => void;
@@ -427,11 +458,16 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const [roomHez2State, setRoomHez2State] = useState<Hez2State | null>(null);
   const [roomImpostorState, setRoomImpostorState] = useState<ImpostorState | null>(null);
   const [roomOneBodyState, setRoomOneBodyState] = useState<OneBodyMultiplayerState | null>(null);
+  const [roomMatchId, setRoomMatchId] = useState<string | null>(null);
+  const [roomStartedAt, setRoomStartedAt] = useState<number | null>(null);
   const [soloOneBodyMapId, setSoloOneBodyMapId] = useState<OneBodyMapId>('museum');
   const roomOneBodyStateRef = useRef<OneBodyMultiplayerState | null>(roomOneBodyState);
   roomOneBodyStateRef.current = roomOneBodyState;
   const soloOneBodyMapIdRef = useRef<OneBodyMapId>(soloOneBodyMapId);
   soloOneBodyMapIdRef.current = soloOneBodyMapId;
+  const [activeKitchenMapId, setActiveKitchenMapId] = useState<KitchenMapId>('riad_kitchen');
+  const activeKitchenMapIdRef = useRef<KitchenMapId>(activeKitchenMapId);
+  activeKitchenMapIdRef.current = activeKitchenMapId;
   const [parcheesiWins, setParcheesiWins] = useState<number>(0);
   const [monopolyWins, setMonopolyWins] = useState<number>(0);
   const [mirageWins, setMirageWins] = useState<number>(0);
@@ -928,6 +964,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             setRoomMirageState(null);
             setRoomPoolState(null);
             setRoomHez2State(null);
+            setRoomMatchId(null);
+            setRoomStartedAt(null);
             setActiveStakeState(null);
             activeStakeRef.current = null;
             setGuestName('');
@@ -945,6 +983,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setGuestName(summary.guestName);
           setFirestorePlayers(summary.players);
           setActiveGame(summary.activeGame);
+          setRoomMatchId(summary.matchId);
+          setRoomStartedAt(summary.startedAt);
           setDiceCountState(summary.diceCount);
           setGameModeState(summary.gameMode);
           setRoomGameState(summary.gameState);
@@ -954,6 +994,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setRoomHez2State(summary.hez2State);
           setRoomImpostorState(summary.impostorState);
           setRoomOneBodyState(summary.onebodyState);
+          if (summary.kitchenState?.mapId) {
+            const safeKitchenMapId = getKitchenMap(summary.kitchenState.mapId).id;
+            setActiveKitchenMapId(safeKitchenMapId);
+            activeKitchenMapIdRef.current = safeKitchenMapId;
+          }
           setSelectedStakeState(summary.selectedStake);
           selectedStakeRef.current = summary.selectedStake;
           setActiveStakeState(summary.activeStake);
@@ -1463,7 +1508,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   /**
    * Executes a single atomic multiplayer launch transaction with one automatic retry on
-   * transient Firestore contention. NEVER silently kicks the host after 1 second.
+   * transient Firestore contention. Keeps the pending-launch guard armed across retries and
+   * NEVER silently kicks the host on a transient snapshot race.
    */
   const commitMultiplayerLaunch = useCallback(
     async (
@@ -1478,8 +1524,11 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           try {
             const ok = await launchFn();
             if (ok !== false) return;
+            console.error(
+              `[TitritGames RoomContext] ${gameLabel} launch attempt ${attempt + 1} returned false`,
+            );
           } catch (err) {
-            console.warn(
+            console.error(
               `[TitritGames RoomContext] ${gameLabel} launch attempt ${attempt + 1} failed:`,
               err,
             );
@@ -1490,6 +1539,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             });
           }
         }
+        serviceRef.current?.clearPendingLaunchGuard();
         rollbackFn();
       } finally {
         isStartingMatchRef.current = false;
@@ -1524,7 +1574,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame('parcheesi');
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host') return;
+    if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+    serviceRef.current?.armPendingLaunch('parcheesi', initialState.matchId, 8000);
     setGameModeState(lockedMode);
     setRoomGameState(initialState);
     setActiveStakeState(initialStake);
@@ -1603,7 +1654,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         setActiveGame('monopoly');
         return;
       }
-      if (connectionModeRef.current !== 'p2p-host') return;
+      if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+      serviceRef.current?.armPendingLaunch('monopoly', initialState.matchId, 8000);
       setRoomMonopolyState(initialState);
       setActiveStakeState(initialStake);
       activeStakeRef.current = initialStake;
@@ -1673,7 +1725,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame('mirage');
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host') return;
+    if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+    serviceRef.current?.armPendingLaunch('mirage', initialState.matchId, 8000);
     setRoomMirageState(initialState);
     setActiveStakeState(initialStake);
     activeStakeRef.current = initialStake;
@@ -1735,7 +1788,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame('impostor');
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host') return;
+    if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+    serviceRef.current?.armPendingLaunch('impostor', initialState.matchId, 8000);
     setRoomImpostorState(initialState);
     setActiveStakeState(initialStake);
     activeStakeRef.current = initialStake;
@@ -1779,7 +1833,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         setActiveGame('onebody');
         return;
       }
-      if (connectionModeRef.current !== 'p2p-host') return;
+      if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
       const seatedIds = [...roomPlayersRef.current]
         .sort((a, b) => a.seat - b.seat)
         .map((slot) => getOneBodySeatKey(slot.seat));
@@ -1794,6 +1848,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       );
       const initialStake = buildInitialStakeForMatch('onebody', initialState.matchId, playerIds);
 
+      serviceRef.current?.armPendingLaunch('onebody', initialState.matchId, 8000);
       setRoomOneBodyState(initialState);
       setActiveStakeState(initialStake);
       activeStakeRef.current = initialStake;
@@ -1814,9 +1869,174 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     [buildInitialStakeForMatch, commitMultiplayerLaunch],
   );
 
-  const startKitchen = useCallback(async (): Promise<void> => {
-    setActiveGame('kitchen');
-  }, []);
+  const startKitchen = useCallback(
+    async (
+      mapChoice: KitchenMapChoice = 'riad_kitchen',
+      options?: { bypassLockForTest?: boolean },
+    ): Promise<void> => {
+      const isSolo = connectionModeRef.current === 'solo';
+      const nowMs = Date.now();
+      const matchId = createKitchenMatchId(nowMs);
+      const startedAt = nowMs + Math.round(KITCHEN_READY_COUNTDOWN_SEC * 1000);
+      const progression = getKitchenProgression();
+      const resolvedMapId = resolveUnlockedKitchenMapId(mapChoice, progression, {
+        bypassLockForTest: options?.bypassLockForTest,
+      });
+      const resolvedMap = getKitchenMap(resolvedMapId);
+
+      if (isSolo) {
+        const soloStake = buildInitialStakeForMatch('kitchen', matchId, [getKitchenSeatKey(0)]);
+        setActiveKitchenMapId(resolvedMap.id);
+        activeKitchenMapIdRef.current = resolvedMap.id;
+        setRoomMatchId(matchId);
+        setRoomStartedAt(startedAt);
+        setActiveStakeState(soloStake);
+        activeStakeRef.current = soloStake;
+        setActiveGame('kitchen');
+        return;
+      }
+      if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+
+      const sortedSeats = [...roomPlayersRef.current].sort((a, b) => a.seat - b.seat);
+      const seatedIds =
+        sortedSeats.length > 0
+          ? sortedSeats.map((slot) => getKitchenSeatKey(slot.seat))
+          : [getKitchenSeatKey(0)];
+      const isMultiplayerCoop = seatedIds.length >= 2;
+      const initialStake = buildInitialStakeForMatch('kitchen', matchId, seatedIds);
+
+      const initialWorldDoc = isMultiplayerCoop
+        ? createInitialKitchenWorldSyncDoc({
+            matchId,
+            actingHostId: getKitchenSeatKey(0),
+            playerIds: seatedIds,
+            map: resolvedMap,
+            nowMs,
+          })
+        : null;
+
+      const initialChefDocs = isMultiplayerCoop
+        ? sortedSeats.map((slot) =>
+            createInitialKitchenChefDoc(
+              matchId,
+              getKitchenSeatKey(slot.seat),
+              slot.seat,
+              resolvedMap,
+              sortedSeats.length,
+              nowMs,
+            ),
+          )
+        : null;
+
+      const syncedStartEpoch = initialWorldDoc?.startedAt ?? startedAt;
+      serviceRef.current?.armPendingLaunch('kitchen', matchId, 8000);
+      setActiveKitchenMapId(resolvedMap.id);
+      activeKitchenMapIdRef.current = resolvedMap.id;
+      setRoomMatchId(matchId);
+      setRoomStartedAt(syncedStartEpoch);
+      setActiveStakeState(initialStake);
+      activeStakeRef.current = initialStake;
+      setActiveGame('kitchen');
+
+      await commitMultiplayerLaunch(
+        'startKitchen',
+        () =>
+          serviceRef.current?.startKitchen(
+            matchId,
+            initialWorldDoc,
+            initialChefDocs,
+            initialStake,
+            resolvedMap.id,
+            syncedStartEpoch,
+          ) ?? Promise.resolve(false),
+        () => {
+          setRoomMatchId(null);
+          setRoomStartedAt(null);
+          setActiveStakeState(null);
+          activeStakeRef.current = null;
+          setActiveGame(null);
+        },
+      );
+    },
+    [buildInitialStakeForMatch, commitMultiplayerLaunch],
+  );
+
+  const rematchKitchen = useCallback(
+    async (mapChoice?: KitchenMapChoice): Promise<void> => {
+      const nowMs = Date.now();
+      const matchId = createKitchenMatchId(nowMs);
+      const startedAt = nowMs + Math.round(KITCHEN_READY_COUNTDOWN_SEC * 1000);
+      const progression = getKitchenProgression();
+      const chosen: KitchenMapChoice = mapChoice ?? activeKitchenMapIdRef.current;
+      const resolvedMapId = resolveUnlockedKitchenMapId(chosen, progression, {
+        avoidRepeatOf: chosen === 'random' ? activeKitchenMapIdRef.current : null,
+      });
+      const resolvedMap = getKitchenMap(resolvedMapId);
+
+      if (connectionModeRef.current === 'solo') {
+        const soloStake = buildInitialStakeForMatch('kitchen', matchId, [getKitchenSeatKey(0)]);
+        setActiveKitchenMapId(resolvedMap.id);
+        activeKitchenMapIdRef.current = resolvedMap.id;
+        setRoomMatchId(matchId);
+        setRoomStartedAt(startedAt);
+        setActiveStakeState(soloStake);
+        activeStakeRef.current = soloStake;
+        return;
+      }
+
+      if (connectionModeRef.current !== 'p2p-host') return;
+      const sortedSeats = [...roomPlayersRef.current].sort((a, b) => a.seat - b.seat);
+      const seatedIds =
+        sortedSeats.length > 0
+          ? sortedSeats.map((slot) => getKitchenSeatKey(slot.seat))
+          : [getKitchenSeatKey(0)];
+      const isMultiplayerCoop = seatedIds.length >= 2;
+      const nextStake = buildInitialStakeForMatch('kitchen', matchId, seatedIds);
+
+      const nextWorldDoc = isMultiplayerCoop
+        ? createInitialKitchenWorldSyncDoc({
+            matchId,
+            actingHostId: getKitchenSeatKey(0),
+            playerIds: seatedIds,
+            map: resolvedMap,
+            nowMs,
+          })
+        : null;
+
+      const nextChefDocs = isMultiplayerCoop
+        ? sortedSeats.map((slot) =>
+            createInitialKitchenChefDoc(
+              matchId,
+              getKitchenSeatKey(slot.seat),
+              slot.seat,
+              resolvedMap,
+              sortedSeats.length,
+              nowMs,
+            ),
+          )
+        : null;
+
+      setActiveKitchenMapId(resolvedMap.id);
+      activeKitchenMapIdRef.current = resolvedMap.id;
+      setRoomMatchId(matchId);
+      setRoomStartedAt(startedAt);
+      setActiveStakeState(nextStake);
+      activeStakeRef.current = nextStake;
+      try {
+        await serviceRef.current?.rematchKitchen(
+          matchId,
+          startedAt,
+          nextWorldDoc,
+          nextChefDocs,
+          nextStake,
+          resolvedMap.id,
+        );
+      } catch (err) {
+        console.warn('[TitritGames RoomContext] rematchKitchen failed:', err);
+      }
+    },
+    [buildInitialStakeForMatch],
+  );
 
   const patchOneBodyState = useCallback(
     async (fields: Record<string, unknown>, matchEnded?: boolean): Promise<void> => {
@@ -1943,6 +2163,131 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     [],
   );
 
+  const reportKitchenShiftOutcome = useCallback(
+    (params: {
+      matchId: string;
+      starsEarned: 0 | 1 | 2 | 3;
+      score: number;
+      dishesServed: number;
+      participantIds?: readonly string[];
+    }): number => {
+      const mode = connectionModeRef.current;
+      if (mode === 'idle') return 0;
+
+      const safeMatchId = params.matchId.trim();
+      if (!safeMatchId) return 0;
+
+      const localPlayerId = seatToPlayerId(localSeatRef.current);
+      const isSuccess = params.starsEarned >= 1;
+      const roster = roomPlayersRef.current;
+
+      const participants: { id: string; seat: number; name: string }[] =
+        mode === 'solo'
+          ? [
+              {
+                id: seatToPlayerId(0),
+                seat: 0,
+                name: roster.find((p) => p.seat === 0)?.name ?? hostNameRef.current ?? 'Player 1',
+              },
+            ]
+          : (() => {
+              const humans = roster.filter((p) => !p.isAi).sort((a, b) => a.seat - b.seat);
+              if (humans.length > 0) {
+                return humans.map((slot) => ({
+                  id: seatToPlayerId(slot.seat),
+                  seat: slot.seat,
+                  name: slot.name,
+                }));
+              }
+              return [
+                {
+                  id: localPlayerId,
+                  seat: localSeatRef.current,
+                  name: hostNameRef.current || 'Player 1',
+                },
+              ];
+            })();
+
+      const participantIds =
+        params.participantIds && params.participantIds.length > 0
+          ? [...params.participantIds]
+          : participants.map((p) => p.id);
+
+      let resolvedPayout = 0;
+
+      // 1. Host / Solo settles VIP coin stake + Free Mode tip bonus idempotently once per matchId
+      const currentStake = activeStakeRef.current;
+      if (mode === 'solo' || mode === 'p2p-host') {
+        const baseStake =
+          currentStake && currentStake.gameKey === 'kitchen'
+            ? currentStake.matchId === safeMatchId
+              ? currentStake
+              : { ...currentStake, matchId: safeMatchId, participantIds }
+            : createActiveMatchStake({
+                matchId: safeMatchId,
+                gameKey: 'kitchen',
+                entryBet: 0,
+                participantIds,
+              });
+
+        const settled = settleActiveMatchStake(
+          baseStake,
+          isSuccess ? baseStake.participantIds : [],
+          { kitchenStars: params.starsEarned },
+        );
+
+        if (settled.settledNow) {
+          activeStakeRef.current = settled.stake;
+          setActiveStakeState(settled.stake);
+          if (mode === 'p2p-host') {
+            void serviceRef.current?.finishKitchenShift(settled.stake).catch(() => {});
+          }
+        }
+
+        const res = creditMatchPayoutForPlayer(
+          walletStateRef.current,
+          settled.stake,
+          localPlayerId,
+        );
+        if (res.wallet !== walletStateRef.current) {
+          walletStateRef.current = res.wallet;
+          setWalletState(res.wallet);
+          savePersistedWallet(res.wallet);
+          if (mode === 'p2p-host') {
+            serviceRef.current?.syncLocalCoins(res.wallet.coins);
+          }
+        }
+        resolvedPayout = settled.stake.payouts?.[localPlayerId] ?? res.amount ?? 0;
+      } else if (currentStake && currentStake.gameKey === 'kitchen') {
+        resolvedPayout =
+          currentStake.payouts?.[localPlayerId] ??
+          computeKitchenCoopPayout(currentStake.entryBet, params.starsEarned);
+      } else {
+        resolvedPayout = computeKitchenCoopPayout(0, params.starsEarned);
+      }
+
+      // 2. Record cooperative Kitchen shift once per matchId in Scoreboard
+      const currentStore = loadScoreboardStore();
+      const recorded = recordMatchScoreboardResult(currentStore, {
+        matchId: safeMatchId,
+        gameKey: 'kitchen',
+        participants,
+        winnerIds: isSuccess ? participants.map((p) => p.id) : [],
+        kitchenMeta: {
+          stars: params.starsEarned,
+          score: Math.max(0, Math.round(params.score)),
+          dishesServed: Math.max(0, Math.round(params.dishesServed)),
+        },
+      });
+      if (recorded.recorded) {
+        saveScoreboardStore(recorded.store);
+      }
+
+      return resolvedPayout;
+    },
+    [],
+  );
+
   /**
    * Host-only launch of 8-Ball Pool (2 active seats; seats 2 & 3 spectate live & can swap on rematch).
    */
@@ -2011,7 +2356,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame('pool');
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host') return;
+    if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+    serviceRef.current?.armPendingLaunch('pool', initialState.matchId, 8000);
     setRoomPoolState(initialState);
     setActiveStakeState(initialStake);
     activeStakeRef.current = initialStake;
@@ -2113,7 +2459,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame('hez2');
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host') return;
+    if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+    serviceRef.current?.armPendingLaunch('hez2', initialState.matchId, 8000);
     setRoomHez2State(initialState);
     setActiveStakeState(initialStake);
     activeStakeRef.current = initialStake;
@@ -2139,6 +2486,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setRoomHez2State(null);
       setRoomImpostorState(null);
       setRoomOneBodyState(null);
+      setRoomMatchId(null);
+      setRoomStartedAt(null);
       setActiveStakeState(null);
       activeStakeRef.current = null;
       setActiveGame(null);
@@ -2152,6 +2501,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomHez2State(null);
     setRoomImpostorState(null);
     setRoomOneBodyState(null);
+    setRoomMatchId(null);
+    setRoomStartedAt(null);
     setActiveStakeState(null);
     activeStakeRef.current = null;
     setActiveGame(null);
@@ -2732,9 +3083,16 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       savePersistedWallet(res.wallet);
       if (connectionMode === 'p2p-host' || connectionMode === 'p2p-guest') {
         const nextCoins = res.wallet.coins;
-        window.setTimeout(() => {
-          serviceRef.current?.syncLocalCoins(nextCoins);
-        }, 450);
+        const scheduleCoinSync = (delayMs: number, attemptsLeft: number) => {
+          window.setTimeout(() => {
+            if (isStartingMatchRef.current && attemptsLeft > 0) {
+              scheduleCoinSync(500, attemptsLeft - 1);
+              return;
+            }
+            serviceRef.current?.syncLocalCoins(nextCoins);
+          }, delayMs);
+        };
+        scheduleCoinSync(900, 6);
       }
     }
     if (res.debited && activeStake.gameKey !== 'hez2') {
@@ -2749,10 +3107,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     }
   }, [activeStake, localSeat, connectionMode, triggerCasinoAnim]);
 
-  // 4. Idempotent Host/Solo match settlement + local payout credit across all 7 games
+  // 4. Idempotent Host/Solo match settlement + local payout credit across all 8 games
   useEffect(() => {
     if (connectionMode === 'idle') return;
-    if (!activeStake || (activeStake.entryBet <= 0 && activeStake.gameKey !== 'onebody')) return;
+    if (
+      !activeStake ||
+      (activeStake.entryBet <= 0 &&
+        activeStake.gameKey !== 'onebody' &&
+        activeStake.gameKey !== 'kitchen')
+    ) {
+      return;
+    }
 
     let effectiveStake = activeStake;
 
@@ -2810,7 +3175,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           serviceRef.current?.syncLocalCoins(res.wallet.coins);
         }
       }
-      if (res.credited && res.amount > 0 && effectiveStake.gameKey !== 'hez2') {
+      if (
+        res.credited &&
+        res.amount > 0 &&
+        effectiveStake.gameKey !== 'hez2' &&
+        effectiveStake.gameKey !== 'kitchen'
+      ) {
         casinoAudio.playPotWinCascade(res.amount);
         if (effectiveStake.gameKey !== 'onebody') {
           triggerCasinoAnim({
@@ -2954,7 +3324,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomHez2State,
       roomImpostorState,
       roomOneBodyState,
+      roomMatchId,
+      roomStartedAt,
       soloOneBodyMapId,
+      activeKitchenMapId,
       parcheesiWins,
       monopolyWins,
       mirageWins,
@@ -3040,7 +3413,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       transactImpostorState,
       patchOneBodyState,
       rematchOneBody,
+      rematchKitchen,
       reportSoloOneBodyOutcome,
+      reportKitchenShiftOutcome,
       appendSoloBotChatMessage,
       requestLocalAudio,
       toggleMic,
@@ -3089,7 +3464,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomHez2State,
       roomImpostorState,
       roomOneBodyState,
+      roomMatchId,
+      roomStartedAt,
       soloOneBodyMapId,
+      activeKitchenMapId,
       parcheesiWins,
       monopolyWins,
       mirageWins,
@@ -3171,7 +3549,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       transactImpostorState,
       patchOneBodyState,
       rematchOneBody,
+      rematchKitchen,
       reportSoloOneBodyOutcome,
+      reportKitchenShiftOutcome,
       appendSoloBotChatMessage,
       requestLocalAudio,
       toggleMic,

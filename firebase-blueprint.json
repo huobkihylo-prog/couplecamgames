@@ -28,8 +28,8 @@
         },
         "activeGame": {
           "type": ["string", "null"],
-          "enum": [null, "parcheesi", "monopoly", "mirage", "pool", "hez2", "impostor", "onebody"],
-          "description": "Host-controlled active game. Strictly null in the Room Menu; set to 'parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', or 'onebody' only when Host launches that game."
+          "enum": [null, "parcheesi", "monopoly", "mirage", "pool", "hez2", "impostor", "onebody", "kitchen"],
+          "description": "Host-controlled active game. Strictly null in the Room Menu; set to one of the 8 games only when Host launches that game."
         },
         "matchId": {
           "type": ["string", "null"],
@@ -89,6 +89,10 @@
           "type": ["object", "null"],
           "description": "Authoritative low-frequency La Galère / Agent 404 asymmetrical coop heist snapshot (mapId: 'museum'|'bank'|'lab'|'penthouse', mode, startedAt, timePenaltySec, swapIndex, roleOrder, roleAssignments, station progress, alerts, finalTimeLeftSec, finalGrade, cough/alert events)."
         },
+        "kitchenState": {
+          "type": ["object", "null"],
+          "description": "Authoritative low-frequency La Cuisine en Feu / Tagine Chaos kitchen selection snapshot ({ mapId: 'riad_kitchen'|'jemaa_night'|'royal_wedding' }) written once on match start/rematch."
+        },
         "selectedStake": {
           "type": "number",
           "enum": [0, 50, 100, 250, 500],
@@ -96,7 +100,7 @@
         },
         "activeStake": {
           "type": ["object", "null"],
-          "description": "Idempotent active match stake and pot settlement record across all 7 games including onebody co-op Vault Diamond multipliers ({ matchId, gameKey, entryBet, potTotal, participantIds, debitedMatchIds, settledMatchIds, payouts? })."
+          "description": "Idempotent active match stake and pot settlement record across all 8 games including onebody co-op Vault Diamond multipliers and kitchen co-op star shift multipliers ({ matchId, gameKey, entryBet, potTotal, participantIds, debitedMatchIds, settledMatchIds, payouts? })."
         },
         "voice": {
           "type": ["object", "null"],
@@ -365,6 +369,58 @@
         "updatedAt": { "type": "number", "description": "Epoch ms timestamp of this position sample." }
       },
       "required": ["matchId", "x", "z", "rotY", "moving", "bumpDir", "bumpAt", "updatedBy", "updatedAt"]
+    },
+    "KitchenWorldLive": {
+      "title": "La Cuisine en Feu / Tagine Chaos Authoritative Kitchen World",
+      "description": "Isolated host-authoritative kitchen world state under /rooms/{code}/liveSync/kitchenWorld so gameplay sync never touches rooms/{code}.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string", "description": "Match identifier preventing stale writes from previous shifts." },
+        "mapId": { "type": "string", "enum": ["riad_kitchen", "jemaa_night", "royal_wedding"], "description": "Authoritative active 3D Moroccan kitchen map ID for this shift." },
+        "startedAt": { "type": "number", "description": "Synchronized epoch ms timestamp when the 3-2-1-GO countdown completes." },
+        "actingHostId": { "type": "string", "description": "Canonical seat key (seat-0..seat-3) of the current authoritative simulation host." },
+        "playerCount": { "type": "number", "description": "Active seated player count (1..4) used for co-op order & star scaling." },
+        "matchPhase": { "type": "string", "enum": ["ready", "playing", "ended"] },
+        "score": { "type": "number" },
+        "comboStreak": { "type": "number" },
+        "orders": { "type": "array" },
+        "surfaces": { "type": "object" },
+        "chefsHeldItems": { "type": "object" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["matchId", "startedAt", "actingHostId", "playerCount", "matchPhase", "updatedAt"]
+    },
+    "KitchenChefLive": {
+      "title": "La Cuisine en Feu / Tagine Chaos Per-Chef Position & Intent",
+      "description": "Isolated per-player movement & interaction intent document under /rooms/{code}/liveSync/kitchenChef_{playerId}.",
+      "type": "object",
+      "properties": {
+        "matchId": { "type": "string" },
+        "playerId": { "type": "string" },
+        "seat": { "type": "number" },
+        "x": { "type": "number" },
+        "z": { "type": "number" },
+        "rotY": { "type": "number" },
+        "isMoving": { "type": "boolean" },
+        "isWorking": { "type": "string", "enum": ["none", "chop", "wash", "extinguish"] },
+        "interactSeq": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["matchId", "playerId", "seat", "x", "z", "rotY", "isMoving", "isWorking", "interactSeq", "updatedAt"]
+    },
+    "UserProfile": {
+      "title": "Authenticated User Profile Progression",
+      "description": "Owner-only user profile document storing synced Kitchen star progression under kitchenProgression.",
+      "type": "object",
+      "properties": {
+        "kitchenProgression": {
+          "type": "object",
+          "properties": {
+            "completedMaps": { "type": "array" },
+            "bestStars": { "type": "object" }
+          }
+        }
+      }
     }
   },
   "firestore": {
@@ -374,7 +430,7 @@
     },
     "/rooms/{code}/liveSync/{docId}": {
       "schema": { "$ref": "#/entities/OneBodyAgentLive" },
-      "description": "Isolated high-frequency live position document (onebodyAgent) for La Galère / Agent 404."
+      "description": "Isolated high-frequency live sync documents (onebodyAgent, kitchenWorld, kitchenChef_seat-0..3) keeping realtime gameplay decoupled from rooms/{code}."
     },
     "/rooms/{code}/voiceSignals/{pairKey}": {
       "schema": { "$ref": "#/entities/VoiceSignalPair" },
@@ -399,6 +455,10 @@
     "/rooms/{code}/voice/{sessionId}/candidates/{candidateId}": {
       "schema": { "$ref": "#/entities/VoiceIceCandidate" },
       "description": "Append-only trickle ICE candidates scoped strictly to a single voice handshake session."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-only user profile document supporting granular kitchenProgression updates."
     }
   }
 }

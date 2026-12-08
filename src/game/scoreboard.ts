@@ -5,9 +5,11 @@ export type ScoreboardGameKey =
   | 'monopoly'
   | 'mirage'
   | 'impostor'
-  | 'onebody';
+  | 'onebody'
+  | 'kitchen';
 export type ScoreboardTab = 'overall' | ScoreboardGameKey;
 export type ScoreboardHeistGrade = 'S' | 'A' | 'B' | 'C';
+export type ScoreboardKitchenStars = 0 | 1 | 2 | 3;
 
 export const SCOREBOARD_GAMES: readonly ScoreboardGameKey[] = [
   'hez2',
@@ -17,6 +19,7 @@ export const SCOREBOARD_GAMES: readonly ScoreboardGameKey[] = [
   'mirage',
   'impostor',
   'onebody',
+  'kitchen',
 ];
 
 export const SCOREBOARD_STORAGE_KEY = 'titrit_scoreboard_v1';
@@ -37,6 +40,9 @@ export interface GameStatEntry {
   points: number;
   bestGrade?: ScoreboardHeistGrade;
   bestTimeLeftSec?: number;
+  bestStars?: ScoreboardKitchenStars;
+  bestScore?: number;
+  totalDishesServed?: number;
 }
 
 export interface PlayerScoreRecord {
@@ -73,6 +79,9 @@ export interface LeaderboardRow {
   isBot?: boolean;
   bestGrade?: ScoreboardHeistGrade;
   bestTimeLeftSec?: number;
+  bestStars?: ScoreboardKitchenStars;
+  bestScore?: number;
+  totalDishesServed?: number;
   breakdown: Record<ScoreboardGameKey, GameStatEntry>;
 }
 
@@ -91,6 +100,7 @@ export function createEmptyGamesMap(): Record<ScoreboardGameKey, GameStatEntry> 
     mirage: { wins: 0, played: 0, points: 0 },
     impostor: { wins: 0, played: 0, points: 0 },
     onebody: { wins: 0, played: 0, points: 0 },
+    kitchen: { wins: 0, played: 0, points: 0 },
   };
 }
 
@@ -139,6 +149,18 @@ function pickBetterTimeLeft(
   return Math.max(prev, cleanNext);
 }
 
+function sanitizeKitchenStars(value: unknown): ScoreboardKitchenStars | undefined {
+  if (value === 0 || value === 1 || value === 2 || value === 3) {
+    return value;
+  }
+  return undefined;
+}
+
+function sanitizeOptionalNonNegInt(value: unknown, maxVal = 1_000_000): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return undefined;
+  return Math.min(maxVal, Math.round(value));
+}
+
 function sanitizeGameEntry(raw: unknown): GameStatEntry {
   if (!raw || typeof raw !== 'object') {
     return { wins: 0, played: 0, points: 0 };
@@ -150,12 +172,18 @@ function sanitizeGameEntry(raw: unknown): GameStatEntry {
   const points = Math.max(computedMin, sanitizeCount(obj.points));
   const bestGrade = sanitizeHeistGrade(obj.bestGrade);
   const bestTimeLeftSec = sanitizeTimeLeft(obj.bestTimeLeftSec);
+  const bestStars = sanitizeKitchenStars(obj.bestStars);
+  const bestScore = sanitizeOptionalNonNegInt(obj.bestScore, 500_000);
+  const totalDishesServed = sanitizeOptionalNonNegInt(obj.totalDishesServed, 100_000);
   return {
     wins,
     played,
     points,
     ...(bestGrade ? { bestGrade } : {}),
     ...(bestTimeLeftSec !== undefined ? { bestTimeLeftSec } : {}),
+    ...(bestStars !== undefined ? { bestStars } : {}),
+    ...(bestScore !== undefined ? { bestScore } : {}),
+    ...(totalDishesServed !== undefined ? { totalDishesServed } : {}),
   };
 }
 
@@ -247,6 +275,11 @@ export function recordMatchScoreboardResult(
       grade?: ScoreboardHeistGrade | null;
       timeLeftSec?: number | null;
     };
+    kitchenMeta?: {
+      stars?: ScoreboardKitchenStars | null;
+      score?: number | null;
+      dishesServed?: number | null;
+    };
   },
 ): { store: ScoreboardStore; recorded: boolean } {
   const matchId = params.matchId.trim();
@@ -272,7 +305,9 @@ export function recordMatchScoreboardResult(
     const existing = nextPlayers[p.id];
     const games = existing ? existing.games : createEmptyGamesMap();
     const isWinner =
-      params.gameKey === 'impostor' || params.gameKey === 'onebody'
+      params.gameKey === 'impostor' ||
+      params.gameKey === 'onebody' ||
+      params.gameKey === 'kitchen'
         ? params.winnerIds.includes(p.id)
         : primaryWinnerId === p.id;
     const prev = games[params.gameKey];
@@ -286,12 +321,33 @@ export function recordMatchScoreboardResult(
         ? pickBetterTimeLeft(prev.bestTimeLeftSec, params.heistMeta?.timeLeftSec)
         : prev.bestTimeLeftSec;
 
+    let bestStars = prev.bestStars;
+    let bestScore = prev.bestScore;
+    let totalDishesServed = prev.totalDishesServed;
+    if (params.gameKey === 'kitchen' && params.kitchenMeta) {
+      const nextStars = sanitizeKitchenStars(params.kitchenMeta.stars);
+      if (nextStars !== undefined) {
+        bestStars = Math.max(prev.bestStars ?? 0, nextStars) as ScoreboardKitchenStars;
+      }
+      const nextScore = sanitizeOptionalNonNegInt(params.kitchenMeta.score, 500_000);
+      if (nextScore !== undefined) {
+        bestScore = Math.max(prev.bestScore ?? 0, nextScore);
+      }
+      const nextDishes = sanitizeOptionalNonNegInt(params.kitchenMeta.dishesServed, 10_000);
+      if (nextDishes !== undefined) {
+        totalDishesServed = (prev.totalDishesServed ?? 0) + nextDishes;
+      }
+    }
+
     games[params.gameKey] = {
       wins: prev.wins + (isWinner ? 1 : 0),
       played: prev.played + 1,
       points: prev.points + POINTS_PER_PLAY + (isWinner ? POINTS_PER_WIN : 0),
       ...(bestGrade ? { bestGrade } : {}),
       ...(bestTimeLeftSec !== undefined ? { bestTimeLeftSec } : {}),
+      ...(bestStars !== undefined ? { bestStars } : {}),
+      ...(bestScore !== undefined ? { bestScore } : {}),
+      ...(totalDishesServed !== undefined ? { totalDishesServed } : {}),
     };
 
     nextPlayers[p.id] = {
@@ -356,6 +412,9 @@ export function buildLeaderboardRows(
     let points = 0;
     let bestGrade: ScoreboardHeistGrade | undefined;
     let bestTimeLeftSec: number | undefined;
+    let bestStars: ScoreboardKitchenStars | undefined;
+    let bestScore: number | undefined;
+    let totalDishesServed: number | undefined;
 
     if (tab === 'overall') {
       for (const gk of SCOREBOARD_GAMES) {
@@ -370,6 +429,10 @@ export function buildLeaderboardRows(
       if (tab === 'onebody') {
         bestGrade = rec.games.onebody.bestGrade;
         bestTimeLeftSec = rec.games.onebody.bestTimeLeftSec;
+      } else if (tab === 'kitchen') {
+        bestStars = rec.games.kitchen.bestStars;
+        bestScore = rec.games.kitchen.bestScore;
+        totalDishesServed = rec.games.kitchen.totalDishesServed;
       }
     }
 
@@ -385,6 +448,9 @@ export function buildLeaderboardRows(
       isBot,
       ...(bestGrade ? { bestGrade } : {}),
       ...(bestTimeLeftSec !== undefined ? { bestTimeLeftSec } : {}),
+      ...(bestStars !== undefined ? { bestStars } : {}),
+      ...(bestScore !== undefined ? { bestScore } : {}),
+      ...(totalDishesServed !== undefined ? { totalDishesServed } : {}),
       breakdown: rec.games,
     });
   }

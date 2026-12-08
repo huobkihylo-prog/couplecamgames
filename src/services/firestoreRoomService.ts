@@ -37,6 +37,13 @@ import type {
   OneBodyMultiplayerState,
 } from '../games/onebody/oneBodySync';
 import {
+  writeKitchenChefLive,
+  writeKitchenWorldLive,
+  type KitchenChefLiveDoc,
+  type KitchenWorldSyncDoc,
+} from '../games/kitchen/kitchenSync';
+import { getKitchenMap, type KitchenMapId } from '../games/kitchen/kitchenMap';
+import {
   INITIAL_WALLET_COINS,
   normalizeStakeTier,
   parseActiveMatchStake,
@@ -88,6 +95,7 @@ export interface FirestoreRoomDoc {
   hez2State?: Hez2State | null;
   impostorState?: ImpostorState | null;
   onebodyState?: OneBodyMultiplayerState | null;
+  kitchenState?: { mapId: KitchenMapId } | null;
   selectedStake?: StakeTier;
   activeStake?: ActiveMatchStake | null;
   latestReaction?: RoomReactionEvent | null;
@@ -150,6 +158,7 @@ export interface RoomStateSummary {
   hez2State: Hez2State | null;
   impostorState: ImpostorState | null;
   onebodyState: OneBodyMultiplayerState | null;
+  kitchenState: { mapId: KitchenMapId } | null;
   selectedStake: StakeTier;
   activeStake: ActiveMatchStake | null;
   latestReaction: RoomReactionEvent | null;
@@ -606,7 +615,9 @@ export class FirestoreRoomService {
                       ? 'impostor'
                       : room.activeGame === 'onebody'
                         ? 'onebody'
-                        : null,
+                        : room.activeGame === 'kitchen'
+                          ? 'kitchen'
+                          : null,
       matchId: typeof room.matchId === 'string' && room.matchId.trim() ? room.matchId : null,
       startedAt: typeof room.startedAt === 'number' && Number.isFinite(room.startedAt) ? room.startedAt : null,
       matchEnded: Boolean(room.matchEnded),
@@ -619,6 +630,9 @@ export class FirestoreRoomService {
       hez2State: room.hez2State ?? null,
       impostorState: room.impostorState ?? null,
       onebodyState: room.onebodyState ?? null,
+      kitchenState: room.kitchenState?.mapId
+        ? { mapId: getKitchenMap(room.kitchenState.mapId).id }
+        : null,
       selectedStake: normalizeStakeTier(room.selectedStake, 0),
       activeStake: parseActiveMatchStake(room.activeStake),
       latestReaction: parseLatestReaction(room.latestReaction),
@@ -660,7 +674,21 @@ export class FirestoreRoomService {
     }
   }
 
-  private clearPendingLaunchGuard(): void {
+  /**
+   * Arms the launch guard BEFORE optimistic UI transitions so concurrent presence/audio snapshots
+   * carrying `activeGame: null` can never kick the Host back to the Salon while the atomic launch commits.
+   */
+  public armPendingLaunch(
+    game: Exclude<ActiveGame, null>,
+    matchId: string | null = null,
+    durationMs = 8000,
+  ): void {
+    this.pendingLaunchGame = game;
+    this.pendingLaunchMatchId = matchId;
+    this.pendingLaunchUntilMs = Date.now() + Math.max(1500, durationMs);
+  }
+
+  public clearPendingLaunchGuard(): void {
     this.pendingLaunchGame = null;
     this.pendingLaunchMatchId = null;
     this.pendingLaunchUntilMs = 0;
@@ -797,6 +825,7 @@ export class FirestoreRoomService {
         hez2State: null,
         impostorState: null,
         onebodyState: null,
+        kitchenState: null,
         selectedStake: safeStake,
         activeStake: null,
         offer: null,
@@ -912,7 +941,8 @@ export class FirestoreRoomService {
           room.activeGame === 'pool' ||
           room.activeGame === 'hez2' ||
           room.activeGame === 'impostor' ||
-          room.activeGame === 'onebody'
+          room.activeGame === 'onebody' ||
+          room.activeGame === 'kitchen'
             ? 'playing'
             : 'connected';
 
@@ -1079,7 +1109,8 @@ export class FirestoreRoomService {
           room.activeGame === 'pool' ||
           room.activeGame === 'hez2' ||
           room.activeGame === 'impostor' ||
-          room.activeGame === 'onebody'
+          room.activeGame === 'onebody' ||
+          room.activeGame === 'kitchen'
             ? 'playing'
             : 'connected';
 
@@ -1250,11 +1281,20 @@ export class FirestoreRoomService {
         // Guard against stale pre-launch snapshots arriving while Host's atomic Start Game transaction is settling!
         // Note: `returnToRoomMenu()` explicitly clears `pendingLaunchGame`, so intentional returns are always immediate.
         if (this.pendingLaunchGame) {
-          if (Date.now() < this.pendingLaunchUntilMs && room.activeGame === null) {
-            return;
-          }
-          if (Date.now() >= this.pendingLaunchUntilMs) {
+          const now = Date.now();
+          if (now >= this.pendingLaunchUntilMs) {
             this.clearPendingLaunchGuard();
+          } else {
+            const confirmedLaunch =
+              room.activeGame === this.pendingLaunchGame &&
+              (!this.pendingLaunchMatchId || room.matchId === this.pendingLaunchMatchId);
+            if (
+              !confirmedLaunch &&
+              (room.activeGame === null ||
+                (this.pendingLaunchMatchId && room.matchId !== this.pendingLaunchMatchId))
+            ) {
+              return;
+            }
           }
         }
 
@@ -1776,19 +1816,21 @@ export class FirestoreRoomService {
   /**
    * Internal helper: executes ONE atomic Firestore transaction to transition a room from
    * Lobby -> Playing with `{ status: 'playing', activeGame, matchId, startedAt, matchEnded: false, <game>State, activeStake, updatedAt }`.
-   * Protects against concurrent heartbeat/join writes and stale pre-launch server snapshots.
+   * Protects against concurrent heartbeat/join writes, retry contention, and stale pre-launch server snapshots.
    */
   private async atomicLaunchMatch(
     game: Exclude<ActiveGame, null>,
     matchId: string,
     patchFields: Record<string, unknown>,
+    startedAtOverride?: number | null,
   ): Promise<boolean> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
     const code = this.activeRoomCode;
-    const startedAt = Date.now();
-    this.pendingLaunchGame = game;
-    this.pendingLaunchMatchId = matchId;
-    this.pendingLaunchUntilMs = startedAt + 6000;
+    const startedAt =
+      typeof startedAtOverride === 'number' && Number.isFinite(startedAtOverride) && startedAtOverride > 0
+        ? Math.trunc(startedAtOverride)
+        : Date.now();
+    this.armPendingLaunch(game, matchId, 8000);
 
     const fullPatch: Record<string, unknown> = {
       status: 'playing',
@@ -1800,36 +1842,39 @@ export class FirestoreRoomService {
       updatedAt: this.adapter.serverNow(),
     };
 
-    try {
-      const committed = await this.executeRoomTransaction<boolean>(code, (current) => {
-        if (!current || current.status === 'closed') {
-          return { abort: true, result: false };
-        }
-        return {
-          patch: fullPatch,
-          result: true,
-        };
-      });
-      if (!committed) {
-        this.clearPendingLaunchGuard();
-        return false;
+    const committed = await this.executeRoomTransaction<boolean>(code, (current) => {
+      if (!current || current.status === 'closed') {
+        return { abort: true, result: false };
       }
-      if (this.latestRoom) {
-        this.latestRoom = {
-          ...this.latestRoom,
-          status: 'playing',
-          activeGame: game,
-          matchId,
-          startedAt,
-          matchEnded: false,
-          ...(patchFields as Partial<FirestoreRoomDoc>),
-        };
+      // Idempotent retry protection: if an earlier attempt already committed this exact match, succeed!
+      if (
+        current.status === 'playing' &&
+        current.activeGame === game &&
+        current.matchId === matchId
+      ) {
+        return { abort: true, result: true };
       }
-      return true;
-    } catch (err) {
+      return {
+        patch: fullPatch,
+        result: true,
+      };
+    });
+    if (!committed) {
       this.clearPendingLaunchGuard();
-      throw err;
+      return false;
     }
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        status: 'playing',
+        activeGame: game,
+        matchId,
+        startedAt,
+        matchEnded: false,
+        ...(patchFields as Partial<FirestoreRoomDoc>),
+      };
+    }
+    return true;
   }
 
   /**
@@ -2050,7 +2095,7 @@ export class FirestoreRoomService {
 
   /**
    * Host-only: atomically launches La Galère / Agent 404 for all seated players in a single transaction
-   * and initializes the isolated `rooms/{code}/liveSync/onebodyAgent` spawn document.
+   * and initializes the isolated `rooms/{code}/liveSync/onebodyAgent` spawn document BEFORE flipping room status.
    */
   public async startOneBody(
     initialOneBodyState?: OneBodyMultiplayerState | null,
@@ -2058,17 +2103,25 @@ export class FirestoreRoomService {
     activeStake?: ActiveMatchStake | null,
   ): Promise<boolean> {
     if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    const code = this.activeRoomCode;
     const cleanState = initialOneBodyState ? stripUndefinedDeep(initialOneBodyState) : null;
     const cleanStake = activeStake ? stripUndefinedDeep(activeStake) : null;
     const matchId = cleanState?.matchId || `onebody-${Date.now()}`;
-    const committed = await this.atomicLaunchMatch('onebody', matchId, {
-      ...(cleanState ? { onebodyState: cleanState } : {}),
-      activeStake: cleanStake,
-    });
-    if (committed && initialAgentDoc && this.activeRoomCode) {
-      void writeOneBodyAgentLive(this.activeRoomCode, initialAgentDoc).catch(() => {});
+    this.armPendingLaunch('onebody', matchId, 8000);
+    if (initialAgentDoc && code) {
+      await writeOneBodyAgentLive(code, initialAgentDoc).catch((err) => {
+        console.warn('[TitritGames Firestore] Pre-launch onebodyAgent write failed (non-blocking):', err);
+      });
     }
-    return committed;
+    return this.atomicLaunchMatch(
+      'onebody',
+      matchId,
+      {
+        ...(cleanState ? { onebodyState: cleanState } : {}),
+        activeStake: cleanStake,
+      },
+      cleanState?.startedAt ?? null,
+    );
   }
 
   /**
@@ -2116,6 +2169,115 @@ export class FirestoreRoomService {
       updatedAt: this.adapter.serverNow(),
     });
     void writeOneBodyAgentLive(this.activeRoomCode, initialAgentDoc).catch(() => {});
+  }
+
+  /**
+   * Host-only: atomically launches La Cuisine en Feu / Tagine Chaos (`'kitchen'`) for 1-4 seated players.
+   * Pre-writes fresh `kitchenWorld` (`matchPhase: 'ready'`, `shiftTimeLeftSec: 180`, `score: 0`) and `kitchenChef_*`
+   * docs into isolated `rooms/{code}/liveSync/` BEFORE setting `room.status = 'playing'` when 2+ players are seated,
+   * so non-host clients never see a stale previous shift doc on mount.
+   */
+  public async startKitchen(
+    matchId: string,
+    initialWorldDoc?: KitchenWorldSyncDoc | null,
+    initialChefDocs?: readonly KitchenChefLiveDoc[] | null,
+    activeStake?: ActiveMatchStake | null,
+    mapId: KitchenMapId = 'riad_kitchen',
+    startedAtOverride?: number | null,
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    const code = this.activeRoomCode;
+    const safeMapId = getKitchenMap(mapId).id;
+    const syncedStartedAt =
+      typeof startedAtOverride === 'number' && Number.isFinite(startedAtOverride) && startedAtOverride > 0
+        ? Math.trunc(startedAtOverride)
+        : initialWorldDoc?.startedAt ?? null;
+    this.armPendingLaunch('kitchen', matchId, 8000);
+
+    if (initialWorldDoc && code) {
+      const results = await Promise.allSettled([
+        writeKitchenWorldLive(code, initialWorldDoc),
+        ...(initialChefDocs ?? []).map((chefDoc) => writeKitchenChefLive(code, chefDoc)),
+      ]);
+      for (const r of results) {
+        if (r.status === 'rejected') {
+          console.warn('[TitritGames Firestore] Pre-launch kitchen liveSync write warning:', r.reason);
+        }
+      }
+    }
+
+    return this.atomicLaunchMatch(
+      'kitchen',
+      matchId,
+      {
+        kitchenState: { mapId: safeMapId },
+        activeStake: activeStake ? stripUndefinedDeep(activeStake) : null,
+      },
+      syncedStartedAt,
+    );
+  }
+
+  /**
+   * Host-only: atomically triggers a synchronized Co-op Rematch for `'kitchen'` without interrupting WebRTC voice.
+   * Updates `rooms/{code}` with the new `matchId`/`startedAt`/`kitchenState`/`activeStake` and resets isolated `liveSync` docs.
+   */
+  public async rematchKitchen(
+    matchId: string,
+    startedAt: number,
+    nextWorldDoc?: KitchenWorldSyncDoc | null,
+    nextChefDocs?: readonly KitchenChefLiveDoc[] | null,
+    nextStake?: ActiveMatchStake | null,
+    mapId: KitchenMapId = 'riad_kitchen',
+  ): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const code = this.activeRoomCode;
+    const safeMapId = getKitchenMap(mapId).id;
+    if (nextWorldDoc) {
+      await Promise.allSettled([
+        writeKitchenWorldLive(code, nextWorldDoc),
+        ...(nextChefDocs ?? []).map((chefDoc) => writeKitchenChefLive(code, chefDoc)),
+      ]);
+    }
+    const cleanStake = nextStake ? stripUndefinedDeep(nextStake) : null;
+    const nextKitchenState = { mapId: safeMapId };
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        matchId,
+        startedAt,
+        matchEnded: false,
+        kitchenState: nextKitchenState,
+        activeStake: cleanStake,
+      };
+    }
+    await this.adapter.updateRoom(code, {
+      matchId,
+      startedAt,
+      matchEnded: false,
+      kitchenState: nextKitchenState,
+      activeStake: cleanStake,
+      updatedAt: this.adapter.serverNow(),
+    });
+  }
+
+  /**
+   * Host-only: marks the active kitchen shift ended and syncs the settled VIP coin stake in a single updateDoc call.
+   */
+  public async finishKitchenShift(settledStake?: ActiveMatchStake | null): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    const cleanStake = settledStake ? stripUndefinedDeep(settledStake) : null;
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        matchEnded: true,
+        ...(cleanStake ? { activeStake: cleanStake } : {}),
+      };
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      matchEnded: true,
+      ...(cleanStake ? { activeStake: cleanStake } : {}),
+      updatedAt: this.adapter.serverNow(),
+    });
   }
 
   /**
@@ -2314,6 +2476,7 @@ export class FirestoreRoomService {
         hez2State: null,
         impostorState: null,
         onebodyState: null,
+        kitchenState: null,
         activeStake: null,
         status: hasGuest ? 'connected' : 'waiting',
       };
@@ -2330,6 +2493,7 @@ export class FirestoreRoomService {
       hez2State: null,
       impostorState: null,
       onebodyState: null,
+      kitchenState: null,
       activeStake: null,
       status: hasGuest ? 'connected' : 'waiting',
       updatedAt: this.adapter.serverNow(),
@@ -2460,6 +2624,7 @@ export class FirestoreRoomService {
           hez2State: null,
           impostorState: null,
           onebodyState: null,
+          kitchenState: null,
           activeStake: null,
           updatedAt: this.adapter.serverNow(),
         })
