@@ -7,16 +7,18 @@ import {
   Copy,
   Crown,
   Dices,
-  Eye,
   Loader2,
   Lock,
   LogOut,
+  MicOff,
   Play,
   Share2,
+  Target,
   Timer,
   Trophy,
   UserPlus,
   Users,
+  WifiOff,
 } from 'lucide-react';
 import {
   ROOM_SEAT_COLOR_ORDER,
@@ -51,7 +53,12 @@ import {
 } from '../game/scoreboard';
 import { loadGearPrefs } from '../utils/gearPrefs';
 import { buildRoomShareUrl, copyTextToClipboard } from '../utils/clipboard';
-import { isSeatBrieflyReconnecting } from '../utils/sessionPersistence';
+import {
+  computeLobbyReadiness,
+  getCanonicalPlayerKey,
+  isPlayerOnline,
+  resolvePoolAimAgreement,
+} from '../services/roomPlatformLogic';
 import { soundFx } from '../utils/soundFx';
 import { useI18n } from '../i18n/LanguageContext';
 import { getDefaultAiName, getLocalizedTokenName } from '../i18n/i18n';
@@ -81,7 +88,15 @@ export interface RoomLobbyProps {
   isHost: boolean;
   isAIMode: boolean;
   localSeat: RoomSeatIndex;
+  localPlayerId?: string;
+  originalHostId?: string;
+  activeHostId?: string;
   roomPlayers: RoomPlayerSlot[];
+  roomPresence?: Record<string, number>;
+  readyMap?: Record<string, boolean>;
+  selectedLobbyGame?: LobbyGameKey;
+  poolAimVotes?: Record<string, boolean>;
+  sessionScores?: Record<string, number>;
   aiOpponentCount: AiOpponentCount;
   guestConnected: boolean;
   diceCount: ParchisiDiceCount;
@@ -120,6 +135,10 @@ export interface RoomLobbyProps {
   selectedStake: StakeTier;
   onSelectStake: (tier: StakeTier) => void;
   onClaimFreeRefill: () => void;
+  onToggleLocalReady?: () => void;
+  onSelectLobbyGame?: (game: LobbyGameKey) => void;
+  onTogglePoolAimVote?: () => void;
+  onResetSessionScores?: () => void;
   onNotify?: (message: string, tone?: 'success' | 'info' | 'accent') => void;
 }
 
@@ -153,10 +172,18 @@ export function RoomLobby({
   isHost,
   isAIMode,
   localSeat,
+  localPlayerId,
+  activeHostId,
   roomPlayers,
+  roomPresence,
+  readyMap,
+  selectedLobbyGame,
+  poolAimVotes,
+  sessionScores,
   aiOpponentCount,
   guestConnected,
   diceCount,
+  micMuted,
   voiceStatus,
   localSpeaking,
   remoteSpeaking,
@@ -184,13 +211,17 @@ export function RoomLobby({
   selectedStake,
   onSelectStake,
   onClaimFreeRefill,
+  onToggleLocalReady,
+  onSelectLobbyGame,
+  onTogglePoolAimVote,
+  onResetSessionScores,
   onNotify,
 }: RoomLobbyProps) {
   const { lang, t } = useI18n();
   const isDesktopLg = useIsDesktopLg();
   const initialGear = useMemo(() => loadGearPrefs(), []);
 
-  const [selectedGame, setSelectedGame] = useState<LobbyGameKey>('hez2');
+  const [selectedGame, setSelectedGame] = useState<LobbyGameKey>(selectedLobbyGame ?? 'hez2');
   const [oneBodyPreMatchOpen, setOneBodyPreMatchOpen] = useState(false);
   const [kitchenPreMatchOpen, setKitchenPreMatchOpen] = useState(false);
   const [scoreboardOpen, setScoreboardOpen] = useState(false);
@@ -228,8 +259,14 @@ export function RoomLobby({
   }, [scoreboardOpen, roomPlayers.length]);
 
   useEffect(() => {
+    if (!isAIMode && selectedLobbyGame && selectedLobbyGame !== selectedGame) {
+      setSelectedGame(selectedLobbyGame);
+    }
+  }, [isAIMode, selectedLobbyGame, selectedGame]);
+
+  useEffect(() => {
     if (isAIMode) return;
-    const id = window.setInterval(() => setPresenceNowMs(Date.now()), 10_000);
+    const id = window.setInterval(() => setPresenceNowMs(Date.now()), 4_000);
     return () => window.clearInterval(id);
   }, [isAIMode]);
 
@@ -247,6 +284,42 @@ export function RoomLobby({
     }
     return map;
   }, [roomPlayers]);
+
+  const effectiveLocalPlayerKey = useMemo(() => {
+    if (localPlayerId && localPlayerId.trim()) return localPlayerId.trim();
+    const localSlot = slotBySeat.get(localSeat);
+    return localSlot ? getCanonicalPlayerKey(localSlot) : `seat_${localSeat}`;
+  }, [localPlayerId, localSeat, slotBySeat]);
+
+  const readiness = useMemo(
+    () =>
+      computeLobbyReadiness({
+        players: roomPlayers,
+        readyMap,
+        presence: roomPresence,
+        activeHostId: activeHostId || null,
+        nowMs: presenceNowMs,
+        isSoloOrAi: isAIMode,
+      }),
+    [roomPlayers, readyMap, roomPresence, activeHostId, presenceNowMs, isAIMode],
+  );
+
+  const poolAimAgreement = useMemo(
+    () =>
+      resolvePoolAimAgreement({
+        players: roomPlayers,
+        poolAimVotes,
+        localPlayerId: effectiveLocalPlayerKey,
+        localFallbackVote: poolGuideEnabled,
+        isSoloOrAi: isAIMode,
+      }),
+    [roomPlayers, poolAimVotes, effectiveLocalPlayerKey, poolGuideEnabled, isAIMode],
+  );
+
+  const readyGateBlocked = readiness.requiresReadyGate && !readiness.allReady;
+  const localIsReady = Boolean(
+    readyMap?.[effectiveLocalPlayerKey] ?? readyMap?.[`seat_${localSeat}`],
+  );
 
   const scoreboardRoster: ScoreboardRosterPlayer[] = useMemo(() => {
     const list: ScoreboardRosterPlayer[] = [];
@@ -279,18 +352,41 @@ export function RoomLobby({
     [scoreboardStore, scoreboardRoster],
   );
 
+  const sessionScoresBySeat = useMemo(() => {
+    const out: Record<number, number> = {};
+    for (const slot of roomPlayers) {
+      const key = getCanonicalPlayerKey(slot);
+      const val = sessionScores?.[key] ?? sessionScores?.[`seat_${slot.seat}`] ?? slot.points ?? 0;
+      out[slot.seat] = typeof val === 'number' && Number.isFinite(val) ? Math.max(0, Math.trunc(val)) : 0;
+    }
+    return out;
+  }, [roomPlayers, sessionScores]);
+
   const pointsBySeat = useMemo(() => {
     const map = new Map<number, number>();
+    if (!isAIMode) {
+      for (const slot of roomPlayers) {
+        map.set(slot.seat, sessionScoresBySeat[slot.seat] ?? 0);
+      }
+      return map;
+    }
     for (const row of overallRows) {
       map.set(row.seat, row.points);
     }
     return map;
-  }, [overallRows]);
+  }, [isAIMode, roomPlayers, sessionScoresBySeat, overallRows]);
 
-  const leaderRow = useMemo(
-    () => (overallRows.length > 0 && overallRows[0].points > 0 ? overallRows[0] : null),
-    [overallRows],
-  );
+  const leaderSeat = useMemo<number | null>(() => {
+    let bestSeat: number | null = null;
+    let bestPoints = 0;
+    for (const [seat, pts] of pointsBySeat.entries()) {
+      if (pts > bestPoints) {
+        bestPoints = pts;
+        bestSeat = seat;
+      }
+    }
+    return bestSeat;
+  }, [pointsBySeat]);
 
   const handleCopyCode = async () => {
     if (!roomCode || isAIMode) return;
@@ -337,7 +433,7 @@ export function RoomLobby({
   };
 
   const handleStartSelectedGame = () => {
-    if (!canLaunchGame || isStarting) return;
+    if (!canLaunchGame || isStarting || readyGateBlocked) return;
     if (selectedGame === 'onebody') {
       soundFx.click();
       setOneBodyPreMatchOpen(true);
@@ -362,7 +458,8 @@ export function RoomLobby({
       onStartHez2();
     } else if (selectedGame === 'pool') {
       onStartPool({
-        guideEnabled: poolGuideEnabled,
+        guideEnabled: poolAimAgreement.agreed,
+        enableAimGuide: poolAimAgreement.agreed,
         tableSkin: initialGear.poolCueSkin,
         shotClockEnabled: poolShotClockEnabled,
         callPocketEnabled: poolCallPocketEnabled,
@@ -379,7 +476,7 @@ export function RoomLobby({
   };
 
   const handleConfirmOneBodyLaunch = () => {
-    if (!canLaunchGame || isStarting) return;
+    if (!canLaunchGame || isStarting || readyGateBlocked) return;
     if (!ensureStakeAffordableBeforeLaunch()) return;
     setOneBodyPreMatchOpen(false);
     setIsStarting(true);
@@ -395,7 +492,7 @@ export function RoomLobby({
   };
 
   const handleConfirmKitchenLaunch = () => {
-    if (!canLaunchGame || isStarting) return;
+    if (!canLaunchGame || isStarting || readyGateBlocked) return;
     if (!ensureStakeAffordableBeforeLaunch()) return;
     setKitchenPreMatchOpen(false);
     setIsStarting(true);
@@ -497,14 +594,23 @@ export function RoomLobby({
     const isSpeakingNow = isLocal
       ? localSpeaking
       : !isBot && Boolean(remoteSpeakingBySeat[seat] ?? (seat === 1 ? remoteSpeaking : false));
-    const isBrieflyDisconnected =
-      Boolean(slot) && !isAIMode && isSeatBrieflyReconnecting(slot?.lastSeen, presenceNowMs);
+    const slotKey = slot ? getCanonicalPlayerKey(slot) : `seat_${seat}`;
+    const slotOnline =
+      isAIMode || isBot || !slot || isPlayerOnline(slot, roomPresence, presenceNowMs);
+    const slotIsActingHost =
+      !isAIMode &&
+      !isBot &&
+      Boolean(slot && (activeHostId ? slotKey === activeHostId : slot.isHost));
+    const slotIsReady =
+      !isAIMode && !isBot && Boolean(slot && readiness.readyByPlayerId[slotKey]);
+    const slotMicMuted =
+      !isAIMode && !isBot && Boolean(isLocal ? micMuted : slot?.micMuted);
 
     const seatCoins = slot?.coins ?? (isLocal ? walletCoins : INITIAL_WALLET_COINS);
     const seatPoints = pointsBySeat.get(seat) ?? 0;
     const isCrownHolder =
-      (leaderRow && leaderRow.seat === seat) ||
-      (!leaderRow && seat === 0 && Boolean(activeDisplay));
+      (leaderSeat !== null && leaderSeat === seat) ||
+      (leaderSeat === null && (slotIsActingHost || (seat === 0 && Boolean(activeDisplay))));
     const canThrow = Boolean(slot && !isLocal && !isBot);
 
     if (!activeDisplay) {
@@ -531,7 +637,7 @@ export function RoomLobby({
     }
 
     const inner = (
-      <div className="flex items-center gap-2.5 min-w-0 w-full">
+      <div className={`flex items-center gap-2.5 min-w-0 w-full ${!slotOnline ? 'opacity-65' : ''}`}>
         <div className="relative shrink-0">
           <div
             style={{
@@ -553,6 +659,23 @@ export function RoomLobby({
               <Crown className="w-2.5 h-2.5" />
             </span>
           )}
+          {!isAIMode && !isBot && slotOnline && readiness.requiresReadyGate && (
+            <span
+              data-testid={`room-seat-ready-dot-${seat}`}
+              aria-label={slotIsReady ? t.readyActiveBtn : t.readyWaitingBtn}
+              className={`absolute -bottom-1 -right-1 w-4 h-4 rounded-full border border-white flex items-center justify-center shadow-2xs ${
+                slotIsReady
+                  ? 'bg-[#16A34A] text-white'
+                  : 'bg-[#F59E0B] text-white'
+              }`}
+            >
+              {slotIsReady ? (
+                <Check className="w-2.5 h-2.5 stroke-[3]" />
+              ) : (
+                <Clock className="w-2.5 h-2.5 stroke-[2.6]" />
+              )}
+            </span>
+          )}
         </div>
 
         <div className="min-w-0 flex-1">
@@ -563,10 +686,18 @@ export function RoomLobby({
             {isLocal && (
               <span className="text-[10px] font-bold text-[#143D3B]/70 shrink-0">{t.youTag}</span>
             )}
+            {slotMicMuted && (
+              <span
+                aria-hidden="true"
+                className="inline-flex items-center justify-center text-[#9CA3AF] shrink-0"
+              >
+                <MicOff className="w-3 h-3" />
+              </span>
+            )}
           </div>
 
           <div className="mt-0.5 flex items-center gap-1 text-[10px] sm:text-[10.5px] font-bold tabular-nums whitespace-nowrap overflow-hidden">
-            <span className="text-[#143D3B] shrink-0">
+            <span data-testid={`room-seat-points-${seat}`} className="text-[#143D3B] shrink-0">
               {seatPoints} {t.scoreboardPointsUnit}
             </span>
             <span className="text-[#C8B9A2] shrink-0">·</span>
@@ -576,9 +707,13 @@ export function RoomLobby({
             </span>
           </div>
 
-          {isBrieflyDisconnected && (
-            <span className="mt-0.5 inline-block text-[9.5px] font-bold text-[#B45309]">
-              {t.voiceStatusReconnecting}
+          {!slotOnline && (
+            <span
+              data-testid={`room-seat-offline-${seat}`}
+              className="mt-0.5 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-[#F3F4F6] border border-[#D1D5DB] text-[9.5px] font-extrabold text-[#4B5563]"
+            >
+              <WifiOff className="w-2.5 h-2.5 shrink-0" />
+              <span>{t.offlineBadge}</span>
             </span>
           )}
         </div>
@@ -623,53 +758,109 @@ export function RoomLobby({
     );
   };
 
-  const renderStartCta = (mobileCompact: boolean) => {
-    if (canControlGame) {
-      const startDisabled = !canLaunchGame || isStarting;
-      return (
-        <button
-          type="button"
-          data-testid={mobileCompact ? 'lobby-start-game-btn-mobile' : 'lobby-start-game-btn'}
-          disabled={startDisabled}
-          onClick={handleStartSelectedGame}
-          className={`w-full ${
-            mobileCompact ? 'h-[48px] rounded-[16px] text-sm' : 'h-[54px] rounded-[18px] text-[15px]'
-          } px-4 font-black tracking-tight inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
-            !startDisabled
-              ? 'btn-shine tactile-btn-coral cursor-pointer shadow-[0_10px_24px_rgba(255,94,77,0.36)]'
-              : 'bg-white/15 text-[#DCEBE8]/75 border border-white/15 cursor-not-allowed'
-          }`}
-        >
-          {isStarting ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-              <span>{t.lobbyStartGameBtn}</span>
-            </>
-          ) : canLaunchGame ? (
-            <>
-              <Play className="w-4 h-4 fill-current shrink-0" />
-              <span>{t.lobbyStartGameBtn}</span>
-            </>
-          ) : (
-            <>
-              <Clock className="w-4 h-4 shrink-0" />
-              <span>{t.roomMenuPlayWaitingBtn}</span>
-            </>
-          )}
-        </button>
-      );
-    }
+  const renderReadyStatusPill = (mobileCompact: boolean) => {
+    if (!readiness.requiresReadyGate) return null;
+    const text = readiness.allReady
+      ? t.readyAllReadyBadge
+          .replace('{ready}', String(readiness.readyCount))
+          .replace('{total}', String(readiness.totalOnlineHumans))
+      : t.readyProgressBanner
+          .replace('{ready}', String(readiness.readyCount))
+          .replace('{total}', String(readiness.totalOnlineHumans));
 
     return (
       <div
         role="status"
-        data-testid={mobileCompact ? 'lobby-guest-waiting-mobile' : 'lobby-guest-waiting'}
-        className={`w-full ${
-          mobileCompact ? 'h-[48px] rounded-[16px] text-xs' : 'h-[54px] rounded-[18px] text-sm'
-        } px-4 bg-white/12 border border-[#E5B53B]/35 text-[#FFE8A3] font-extrabold inline-flex items-center justify-center gap-2 text-center`}
+        data-testid={mobileCompact ? 'lobby-ready-counter-mobile' : 'lobby-ready-counter'}
+        className={`w-full rounded-xl px-2.5 py-1.5 text-center font-extrabold leading-tight border ${
+          mobileCompact ? 'text-[10.5px]' : 'text-[11px]'
+        } ${
+          readiness.allReady
+            ? 'bg-[#14532D]/45 border-[#4ADE80]/55 text-[#BBF7D0]'
+            : 'bg-[#78350F]/45 border-[#FBBF24]/55 text-[#FDE68A]'
+        }`}
       >
-        <Clock className="w-4 h-4 shrink-0" />
-        <span className="truncate">{t.roomMenuGuestWaitingBadge}</span>
+        {text}
+      </div>
+    );
+  };
+
+  const renderStartCta = (mobileCompact: boolean) => {
+    if (canControlGame) {
+      const startDisabled = !canLaunchGame || isStarting || readyGateBlocked;
+      return (
+        <div className="w-full space-y-1.5">
+          {renderReadyStatusPill(mobileCompact)}
+          <button
+            type="button"
+            data-testid={mobileCompact ? 'lobby-start-game-btn-mobile' : 'lobby-start-game-btn'}
+            disabled={startDisabled}
+            onClick={handleStartSelectedGame}
+            className={`w-full ${
+              mobileCompact ? 'h-[48px] rounded-[16px] text-sm' : 'h-[54px] rounded-[18px] text-[15px]'
+            } px-4 font-black tracking-tight inline-flex items-center justify-center gap-2 transition-all whitespace-nowrap ${
+              !startDisabled
+                ? 'btn-shine tactile-btn-coral cursor-pointer shadow-[0_10px_24px_rgba(255,94,77,0.36)]'
+                : 'bg-white/15 text-[#DCEBE8]/75 border border-white/15 cursor-not-allowed'
+            }`}
+          >
+            {isStarting ? (
+              <>
+                <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+                <span>{t.lobbyStartGameBtn}</span>
+              </>
+            ) : readyGateBlocked ? (
+              <>
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>{t.lobbyStartGameBtn}</span>
+              </>
+            ) : canLaunchGame ? (
+              <>
+                <Play className="w-4 h-4 fill-current shrink-0" />
+                <span>{t.lobbyStartGameBtn}</span>
+              </>
+            ) : (
+              <>
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>{t.roomMenuPlayWaitingBtn}</span>
+              </>
+            )}
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="w-full space-y-1.5">
+        {renderReadyStatusPill(mobileCompact)}
+        <button
+          type="button"
+          data-testid={mobileCompact ? 'lobby-ready-toggle-mobile' : 'lobby-ready-toggle'}
+          aria-pressed={localIsReady}
+          onClick={() => {
+            soundFx.click();
+            onToggleLocalReady?.();
+          }}
+          className={`w-full ${
+            mobileCompact ? 'h-[48px] rounded-[16px] text-sm' : 'h-[54px] rounded-[18px] text-[15px]'
+          } px-4 font-black tracking-tight inline-flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap border-2 ${
+            localIsReady
+              ? 'bg-gradient-to-b from-[#22C55E] to-[#15803D] border-[#86EFAC] text-white shadow-[0_10px_22px_rgba(22,163,74,0.38)]'
+              : 'bg-gradient-to-b from-[#F59E0B] to-[#D97706] border-[#FDE68A] text-[#1F1503] shadow-[0_10px_22px_rgba(245,158,11,0.34)] hover:brightness-105'
+          }`}
+        >
+          {localIsReady ? (
+            <>
+              <Check className="w-4 h-4 stroke-[3] shrink-0" />
+              <span>{t.readyActiveBtn}</span>
+            </>
+          ) : (
+            <>
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>{t.readyWaitingBtn}</span>
+            </>
+          )}
+        </button>
       </div>
     );
   };
@@ -889,6 +1080,9 @@ export function RoomLobby({
                       onSelect={() => {
                         soundFx.click();
                         setSelectedGame(banner.key);
+                        if (!isAIMode && canControlGame) {
+                          onSelectLobbyGame?.(banner.key);
+                        }
                       }}
                       className={banner.layoutClass}
                     />
@@ -1003,19 +1197,43 @@ export function RoomLobby({
                         <button
                           type="button"
                           data-testid="lobby-pool-guide-toggle"
-                          aria-pressed={poolGuideEnabled}
+                          aria-pressed={Boolean(
+                            poolAimAgreement.votesByKey[effectiveLocalPlayerKey] ??
+                              poolAimAgreement.agreed,
+                          )}
                           onClick={() => {
                             soundFx.click();
-                            setPoolGuideEnabled((v) => !v);
+                            if (onTogglePoolAimVote) {
+                              onTogglePoolAimVote();
+                            } else {
+                              setPoolGuideEnabled((v) => !v);
+                            }
                           }}
-                          className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold inline-flex items-center gap-1 transition-colors cursor-pointer ${
-                            poolGuideEnabled
+                          className={`px-2.5 py-1 rounded-full border text-[11px] font-extrabold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
+                            poolAimAgreement.agreed
                               ? 'bg-[#143D3B] text-[#FFFDF9] border-[#143D3B]'
-                              : 'bg-[#FAF6EE] text-[#5A6270] border-[#E6DAC6]'
+                              : poolAimAgreement.votesByKey[effectiveLocalPlayerKey]
+                                ? 'bg-[#FEF3C7] text-[#92400E] border-[#F59E0B]'
+                                : 'bg-[#FAF6EE] text-[#5A6270] border-[#E6DAC6]'
                           }`}
                         >
-                          <Eye className="w-3 h-3" />
-                          <span>{t.poolGuideLabel}</span>
+                          <Target className="w-3 h-3 shrink-0" />
+                          <span>{t.poolAimMutualLabel}</span>
+                          {poolAimAgreement.isTwoPlayerOnline && (
+                            <span
+                              data-testid="lobby-pool-guide-agreement-pill"
+                              className={`px-1.5 py-0.5 rounded-full text-[9.5px] font-black tabular-nums ${
+                                poolAimAgreement.agreed
+                                  ? 'bg-[#22C55E] text-white'
+                                  : 'bg-white/85 text-[#92400E]'
+                              }`}
+                            >
+                              {poolAimAgreement.yesVotes}/{poolAimAgreement.requiredVotes}
+                              {poolAimAgreement.agreed
+                                ? ` · ${t.poolAimMutualOnHint}`
+                                : ` · ${t.poolAimMutualOffHint}`}
+                            </span>
+                          )}
                         </button>
 
                         <button
@@ -1345,10 +1563,14 @@ export function RoomLobby({
         onClose={() => setScoreboardOpen(false)}
         store={scoreboardStore}
         roster={scoreboardRoster}
+        sessionScoresBySeat={!isAIMode ? sessionScoresBySeat : undefined}
         canReset={canControlGame}
         onResetScores={() => {
           const cleared = resetScoreboardStore();
           setScoreboardStore(cleared);
+          if (!isAIMode) {
+            onResetSessionScores?.();
+          }
         }}
       />
 

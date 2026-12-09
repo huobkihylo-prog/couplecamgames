@@ -13,7 +13,7 @@ import { normalizeRoomCode } from './roomCode';
  */
 
 export const TITRIT_SESSION_STORAGE_KEY = 'titrit_session_v1';
-export const PRESENCE_HEARTBEAT_INTERVAL_MS = 15_000;
+export const PRESENCE_HEARTBEAT_INTERVAL_MS = 5_000;
 export const PRESENCE_RECONNECTING_MIN_MS = 25_000;
 export const PRESENCE_RECONNECTING_MAX_MS = 60_000;
 

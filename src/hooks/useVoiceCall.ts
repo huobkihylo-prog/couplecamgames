@@ -26,6 +26,7 @@ import {
   isPolitePeer,
   parseVoiceCandidate,
   parseVoiceSignalPairDoc,
+  PEER_HARD_RECREATE_MS,
   resolveVoiceIceServers,
   sanitizeVoicePeerId,
   serializeVoiceCandidate,
@@ -103,6 +104,7 @@ interface PeerMeshEntry {
   hasRemoteDescription: boolean;
   attachedOutboundAudio: boolean;
   disconnectGraceTimer: number | null;
+  hardRecreateTimer: number | null;
   cooldownRetryTimer: number | null;
   restartLimiter: IceRestartLimiter;
   iceRestartInFlight: boolean;
@@ -160,6 +162,7 @@ function createEmptyPeerEntry(
     hasRemoteDescription: false,
     attachedOutboundAudio: false,
     disconnectGraceTimer: null,
+    hardRecreateTimer: null,
     cooldownRetryTimer: null,
     restartLimiter: new IceRestartLimiter(),
     iceRestartInFlight: false,
@@ -481,19 +484,29 @@ export function useVoiceCall({
     };
   }, [effectiveVoiceEnabled, getAllAudioElements]);
 
-  // Re-attempt audio.play() seamlessly on ANY user tap/touch while mobile autoplay is blocked
+  // Re-attempt audio.play() seamlessly on ANY user gesture (pointer, touch, or keydown)
+  // whenever autoplay is blocked OR any remote `<audio>` track is paused in a live room.
   useEffect(() => {
-    if (!audioAutoplayBlocked || typeof window === 'undefined') return;
+    if (!effectiveVoiceEnabled || typeof window === 'undefined') return;
     const onUserGesture = () => {
-      void unlockRemoteAudio();
+      if (
+        audioAutoplayBlocked ||
+        getAllAudioElements().some(
+          (el) => Boolean(el.srcObject) && hasLiveAudioTrack(el.srcObject) && el.paused,
+        )
+      ) {
+        void unlockRemoteAudio();
+      }
     };
     window.addEventListener('pointerdown', onUserGesture, { passive: true });
     window.addEventListener('touchstart', onUserGesture, { passive: true });
+    window.addEventListener('keydown', onUserGesture, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', onUserGesture);
       window.removeEventListener('touchstart', onUserGesture);
+      window.removeEventListener('keydown', onUserGesture);
     };
-  }, [audioAutoplayBlocked, unlockRemoteAudio]);
+  }, [effectiveVoiceEnabled, audioAutoplayBlocked, getAllAudioElements, unlockRemoteAudio]);
 
   // Screen Wake Lock + `online` / `visibilitychange` mobile recovery while in a multiplayer room
   useEffect(() => {
@@ -619,6 +632,10 @@ export function useVoiceCall({
       if (entry.disconnectGraceTimer !== null) {
         window.clearTimeout(entry.disconnectGraceTimer);
         entry.disconnectGraceTimer = null;
+      }
+      if (entry.hardRecreateTimer !== null) {
+        window.clearTimeout(entry.hardRecreateTimer);
+        entry.hardRecreateTimer = null;
       }
       if (entry.cooldownRetryTimer !== null) {
         window.clearTimeout(entry.cooldownRetryTimer);
@@ -1269,6 +1286,29 @@ export function useVoiceCall({
         syncAggregateReactState();
       };
 
+      const scheduleSinglePeerHardRecreate = () => {
+        if (entry.hardRecreateTimer !== null) return;
+        entry.hardRecreateTimer = window.setTimeout(() => {
+          entry.hardRecreateTimer = null;
+          if (cancelled || entry.pc !== pc || peersRef.current.get(entry.pairKey) !== entry) return;
+          const stillUnhealthy =
+            pc.iceConnectionState === 'disconnected' ||
+            pc.iceConnectionState === 'failed' ||
+            pc.iceConnectionState === 'closed' ||
+            pc.connectionState === 'disconnected' ||
+            pc.connectionState === 'failed' ||
+            pc.connectionState === 'closed';
+          if (stillUnhealthy) {
+            entry.restartLimiter.reset();
+            entry.minSessionTs = Date.now() - 1_000;
+            entry.isReconnecting = true;
+            entry.status = 'reconnecting';
+            syncAggregateReactState();
+            void initializePeerPc(entry);
+          }
+        }, PEER_HARD_RECREATE_MS);
+      };
+
       pc.oniceconnectionstatechange = () => {
         if (cancelled || entry.pc !== pc) return;
         const ice = pc.iceConnectionState;
@@ -1277,6 +1317,10 @@ export function useVoiceCall({
           if (entry.disconnectGraceTimer !== null) {
             window.clearTimeout(entry.disconnectGraceTimer);
             entry.disconnectGraceTimer = null;
+          }
+          if (entry.hardRecreateTimer !== null) {
+            window.clearTimeout(entry.hardRecreateTimer);
+            entry.hardRecreateTimer = null;
           }
           if (entry.cooldownRetryTimer !== null) {
             window.clearTimeout(entry.cooldownRetryTimer);
@@ -1332,6 +1376,7 @@ export function useVoiceCall({
               }
             }, DISCONNECT_GRACE_MS);
           }
+          scheduleSinglePeerHardRecreate();
         } else if (ice === 'failed') {
           if (entry.disconnectGraceTimer !== null) {
             window.clearTimeout(entry.disconnectGraceTimer);
@@ -1340,10 +1385,15 @@ export function useVoiceCall({
           entry.connectedSinceMs = null;
           entry.speaking = false;
           triggerSinglePeerRestart(entry, 'ice-failed', false);
+          scheduleSinglePeerHardRecreate();
         } else if (ice === 'closed') {
           if (entry.disconnectGraceTimer !== null) {
             window.clearTimeout(entry.disconnectGraceTimer);
             entry.disconnectGraceTimer = null;
+          }
+          if (entry.hardRecreateTimer !== null) {
+            window.clearTimeout(entry.hardRecreateTimer);
+            entry.hardRecreateTimer = null;
           }
           entry.connectedSinceMs = null;
           entry.isReconnecting = false;
@@ -1356,7 +1406,12 @@ export function useVoiceCall({
       pc.onconnectionstatechange = () => {
         if (cancelled || entry.pc !== pc) return;
         const conn = pc.connectionState;
-        if (conn === 'failed') {
+        if (conn === 'connected') {
+          if (entry.hardRecreateTimer !== null) {
+            window.clearTimeout(entry.hardRecreateTimer);
+            entry.hardRecreateTimer = null;
+          }
+        } else if (conn === 'failed') {
           if (entry.disconnectGraceTimer !== null) {
             window.clearTimeout(entry.disconnectGraceTimer);
             entry.disconnectGraceTimer = null;
@@ -1364,22 +1419,26 @@ export function useVoiceCall({
           entry.connectedSinceMs = null;
           entry.speaking = false;
           triggerSinglePeerRestart(entry, 'pc-connection-failed', false);
-        } else if (conn === 'disconnected' && entry.disconnectGraceTimer === null) {
+          scheduleSinglePeerHardRecreate();
+        } else if (conn === 'disconnected') {
           if (entry.disconnectedSinceMs === null) {
             entry.disconnectedSinceMs = Date.now();
           }
-          entry.disconnectGraceTimer = window.setTimeout(() => {
-            entry.disconnectGraceTimer = null;
-            if (cancelled || entry.pc !== pc) return;
-            if (
-              pc.connectionState === 'disconnected' ||
-              pc.connectionState === 'failed' ||
-              pc.iceConnectionState === 'disconnected' ||
-              pc.iceConnectionState === 'failed'
-            ) {
-              triggerSinglePeerRestart(entry, 'pc-disconnected-grace-expired', false);
-            }
-          }, DISCONNECT_GRACE_MS);
+          if (entry.disconnectGraceTimer === null) {
+            entry.disconnectGraceTimer = window.setTimeout(() => {
+              entry.disconnectGraceTimer = null;
+              if (cancelled || entry.pc !== pc) return;
+              if (
+                pc.connectionState === 'disconnected' ||
+                pc.connectionState === 'failed' ||
+                pc.iceConnectionState === 'disconnected' ||
+                pc.iceConnectionState === 'failed'
+              ) {
+                triggerSinglePeerRestart(entry, 'pc-disconnected-grace-expired', false);
+              }
+            }, DISCONNECT_GRACE_MS);
+          }
+          scheduleSinglePeerHardRecreate();
         }
       };
 

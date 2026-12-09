@@ -1,4 +1,5 @@
 import type {
+  ActiveGame,
   AiOpponentCount,
   DiceSkin,
   FloatingQuickReaction,
@@ -27,7 +28,15 @@ export interface RoomMenuViewProps {
   isAIMode: boolean;
   localRole: RoomRole;
   localSeat: RoomSeatIndex;
+  localPlayerId?: string;
+  originalHostId?: string;
+  activeHostId?: string;
   roomPlayers: RoomPlayerSlot[];
+  roomPresence?: Record<string, number>;
+  readyMap?: Record<string, boolean>;
+  selectedLobbyGame?: Exclude<ActiveGame, null>;
+  poolAimVotes?: Record<string, boolean>;
+  sessionScores?: Record<string, number>;
   aiOpponentCount: AiOpponentCount;
   diceSkin: DiceSkin;
   hostName: string;
@@ -89,6 +98,10 @@ export interface RoomMenuViewProps {
   selectedStake: StakeTier;
   onSelectStake: (tier: StakeTier) => void;
   onClaimFreeRefill: () => void;
+  onToggleLocalReady?: () => void;
+  onSelectLobbyGame?: (game: Exclude<ActiveGame, null>) => void;
+  onTogglePoolAimVote?: () => void;
+  onResetSessionScores?: () => void;
   onNotify?: (message: string, tone?: 'success' | 'info' | 'accent') => void;
 }
 
@@ -99,7 +112,15 @@ export function RoomMenuView(props: RoomMenuViewProps) {
       isHost={props.isHost}
       isAIMode={props.isAIMode}
       localSeat={props.localSeat}
+      localPlayerId={props.localPlayerId}
+      originalHostId={props.originalHostId}
+      activeHostId={props.activeHostId}
       roomPlayers={props.roomPlayers}
+      roomPresence={props.roomPresence}
+      readyMap={props.readyMap}
+      selectedLobbyGame={props.selectedLobbyGame}
+      poolAimVotes={props.poolAimVotes}
+      sessionScores={props.sessionScores}
       aiOpponentCount={props.aiOpponentCount}
       guestConnected={props.guestConnected}
       diceCount={props.diceCount}
@@ -134,6 +155,10 @@ export function RoomMenuView(props: RoomMenuViewProps) {
       selectedStake={props.selectedStake}
       onSelectStake={props.onSelectStake}
       onClaimFreeRefill={props.onClaimFreeRefill}
+      onToggleLocalReady={props.onToggleLocalReady}
+      onSelectLobbyGame={props.onSelectLobbyGame}
+      onTogglePoolAimVote={props.onTogglePoolAimVote}
+      onResetSessionScores={props.onResetSessionScores}
       onNotify={props.onNotify}
     />
   );

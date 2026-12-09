@@ -6,6 +6,7 @@ import {
   POOL_POCKETS,
   createLegalRackBalls,
   findSafeCueBallPlacement,
+  respotPoolBall,
   type PoolShotTelemetry,
 } from './poolPhysics';
 import type {
@@ -65,6 +66,50 @@ export function isPlayerShootingForEight(state: PoolState, seat: RoomSeatIndex):
   return getRemainingGroupBallIds(state.balls, group).length === 0;
 }
 
+/**
+ * Pure low-allocation target legality helper used by both rules & the 60fps canvas aiming overlay
+ * to decide whether a ball should display the crimson Forbidden Target sign (`⊘`).
+ */
+export function isLegalPoolTargetByGroup(
+  isBreakShot: boolean,
+  shooterGroup: PoolBallGroup | null,
+  shootingForEight: boolean,
+  ballId: number,
+): boolean {
+  if (ballId <= 0 || ballId > 15) return false;
+  // Break shot: any numbered object ball (1..15) is a legal first contact
+  if (isBreakShot) return true;
+  // Post-break open table: any solid (1..7) or stripe (9..15) is legal; 8-ball is forbidden
+  if (shooterGroup === null) return ballId !== 8;
+  // All 7 group balls cleared: ONLY the 8-ball is legal
+  if (shootingForEight) return ballId === 8;
+  // Assigned group with remaining balls: ONLY own group is legal (opponent + 8-ball forbidden)
+  return getPoolBallGroup(ballId) === shooterGroup;
+}
+
+/**
+ * Official 8-Ball target legality check for a shooter aiming at `ballId`:
+ * - Break shot: 1..15 legal (never forbidden)
+ * - Post-break open table: 1..7 and 9..15 legal; 8 forbidden
+ * - Assigned group with remaining balls: own group legal; opponent group & 8 forbidden
+ * - Assigned group cleared (0 remaining): 8 legal; all opponent balls forbidden
+ */
+export function isLegalPoolTargetBall(
+  state: PoolState,
+  shooterSeat: RoomSeatIndex,
+  ballId: number,
+): boolean {
+  const shooterGroup = state.groups[String(shooterSeat)] ?? null;
+  const shootingForEight =
+    shooterGroup !== null && getRemainingGroupBallIds(state.balls, shooterGroup).length === 0;
+  return isLegalPoolTargetByGroup(
+    Boolean(state.isBreakShot),
+    shooterGroup,
+    shootingForEight,
+    ballId,
+  );
+}
+
 export function getOpponentSeat(state: PoolState, seat: RoomSeatIndex): RoomSeatIndex {
   return state.playerSeats[0] === seat ? state.playerSeats[1] : state.playerSeats[0];
 }
@@ -100,11 +145,14 @@ export function createInitialPoolState(
   const initialAngle =
     cue && apex ? Math.round(Math.atan2(apex.y - cue.y, apex.x - cue.x) * 10000) / 10000 : 0;
 
+  const effectiveGuideEnabled = Boolean(options.enableAimGuide ?? options.guideEnabled);
+
   return {
     matchId: `pool_${nowMs}_${Math.floor((nowMs % 9973) + 100)}`,
     stateVersion: 1,
     phase: 'AIMING',
-    guideEnabled: options.guideEnabled,
+    guideEnabled: effectiveGuideEnabled,
+    enableAimGuide: effectiveGuideEnabled,
     tableSkin: options.tableSkin,
     shotClockEnabled: options.shotClockEnabled ?? false,
     shotClockDurationSec: POOL_DEFAULT_SHOT_CLOCK_SEC,
@@ -355,7 +403,89 @@ export function evaluatePoolShotOutcome(
     }
   }
 
-  // --- 2. Check 8-Ball Win / Loss Conditions ---
+  // --- 2. Check 8-Ball Break Re-spot vs Post-Break Win / Loss Conditions ---
+  if (pocketedEight && prevState.isBreakShot) {
+    // Official 8-Ball Break Rule: pocketing the 8-ball on the break is NEVER instant win or loss —
+    // re-spot the 8-ball cleanly on the foot spot, keep the table OPEN, and end the break phase.
+    const respottedBalls = respotPoolBall(nextBalls, 8);
+    const cleanedPocketedOrder = nextPocketedOrder.filter((id) => id !== 8);
+
+    if (foulReason !== null) {
+      // Scratched (or illegal break) on the break with 8-ball potted -> Foul, opponent gets Ball-in-Hand
+      shooterStats.fouls += 1;
+      shooterStats.currentStreak = 0;
+
+      return {
+        ...prevState,
+        stateVersion: prevState.stateVersion + 1,
+        phase: 'BALL_IN_HAND',
+        turnSeat: opponent,
+        turnStartedAt: nowMs,
+        calledPocketId: null,
+        stats: nextStats,
+        visitPots: 0,
+        isBreakShot: false,
+        ballInHand: true,
+        ballInHandBehindHeadString: false,
+        balls: respottedBalls,
+        pocketedOrder: cleanedPocketedOrder,
+        aim: {
+          seat: opponent,
+          angle: 0,
+          power: 0,
+          updatedAt: nowMs,
+        },
+        lastEvent: {
+          seq: nextEventSeq,
+          kind: foulReason === 'scratch' ? 'scratch' : 'foul',
+          actorSeat: shooter,
+          foulReason,
+        },
+        shotCount: prevState.shotCount + 1,
+        updatedAt: nowMs,
+      };
+    }
+
+    // Legal break with 8-ball pocketed -> 8-ball re-spotted, shooter keeps turn, table remains OPEN!
+    shooterStats.legalPots += 1;
+    shooterStats.currentStreak += 1;
+    shooterStats.bestStreak = Math.max(shooterStats.bestStreak, shooterStats.currentStreak);
+
+    return {
+      ...prevState,
+      stateVersion: prevState.stateVersion + 1,
+      phase: 'AIMING',
+      turnSeat: shooter,
+      turnStartedAt: nowMs,
+      calledPocketId: null,
+      groups: {
+        ...prevState.groups,
+        [shooterKey]: null,
+        [opponentKey]: null,
+      },
+      stats: nextStats,
+      visitPots: (prevState.visitPots ?? 0) + 1,
+      isBreakShot: false,
+      ballInHand: false,
+      ballInHandBehindHeadString: false,
+      balls: respottedBalls,
+      pocketedOrder: cleanedPocketedOrder,
+      aim: {
+        seat: shooter,
+        angle: 0,
+        power: 0,
+        updatedAt: nowMs,
+      },
+      lastEvent: {
+        seq: nextEventSeq,
+        kind: 'eight_respot',
+        actorSeat: shooter,
+      },
+      shotCount: prevState.shotCount + 1,
+      updatedAt: nowMs,
+    };
+  }
+
   if (pocketedEight) {
     let winnerSeat: RoomSeatIndex;
     let winReason: PoolWinReason;
@@ -367,21 +497,11 @@ export function evaluatePoolShotOutcome(
     const activeCalledPocket =
       prevState.calledPocketId ?? prevState.lastShot?.calledPocketId ?? null;
 
-    if (prevState.isBreakShot) {
-      if (pocketedCue) {
-        winnerSeat = opponent;
-        winReason = 'opponent_scratch_on_eight';
-        eventKind = 'eight_loss';
-      } else {
-        winnerSeat = shooter;
-        winReason = 'eight_pocketed';
-        eventKind = 'eight_win';
-      }
-    } else if (!playingForEight) {
+    if (!playingForEight) {
       winnerSeat = opponent;
       winReason = 'opponent_early_eight';
       eventKind = 'eight_loss';
-    } else if (foulReason !== null) {
+    } else if (foulReason !== null || telemetry.firstHitBallId !== 8) {
       winnerSeat = opponent;
       winReason = pocketedCue ? 'opponent_scratch_on_eight' : 'opponent_early_eight';
       eventKind = 'eight_loss';
@@ -507,14 +627,12 @@ export function evaluatePoolShotOutcome(
     legalPocketedIds = [...pocketedSolids, ...pocketedStripes];
     keepTurn = legalPocketedIds.length > 0;
   } else if (isOpenTable) {
-    if (pocketedSolids.length > 0 && pocketedStripes.length === 0) {
-      newlyAssignedGroup = 'solids';
-    } else if (pocketedStripes.length > 0 && pocketedSolids.length === 0) {
-      newlyAssignedGroup = 'stripes';
-    } else if (pocketedSolids.length > 0 && pocketedStripes.length > 0) {
-      const firstHitGroup =
-        telemetry.firstHitBallId !== null ? getPoolBallGroup(telemetry.firstHitBallId) : 'solids';
-      newlyAssignedGroup = firstHitGroup === 'stripes' ? 'stripes' : 'solids';
+    // Official Open-Table assignment: first legally pocketed numbered ball (1..7 -> solids, 9..15 -> stripes)
+    const firstPocketedNumbered = telemetry.pocketedBallIds.find(
+      (id) => (id >= 1 && id <= 7) || (id >= 9 && id <= 15),
+    );
+    if (firstPocketedNumbered !== undefined) {
+      newlyAssignedGroup = firstPocketedNumbered <= 7 ? 'solids' : 'stripes';
     }
 
     if (newlyAssignedGroup) {

@@ -14,13 +14,16 @@ export const ICE_SERVERS: readonly RTCIceServer[] = [
   { urls: 'stun:stun.l.google.com:19302' },
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun2.l.google.com:19302' },
+  { urls: 'stun:stun3.l.google.com:19302' },
+  { urls: 'stun:stun4.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:global.stun.twilio.com:3478' },
 ];
 
 export const ICE_CANDIDATE_POOL_SIZE = 4;
 export const METERED_FETCH_TIMEOUT_MS = 4000;
-export const DISCONNECT_GRACE_MS = 3000;
+export const DISCONNECT_GRACE_MS = 3500;
+export const PEER_HARD_RECREATE_MS = 7000;
 export const ICE_RESTART_COOLDOWN_MS = 6000;
 export const ICE_RESTART_BACKOFF_MS: readonly number[] = [2000, 4000, 8000, 8000];
 export const ICE_RESTART_MAX_ATTEMPTS = 4;

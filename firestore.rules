@@ -124,13 +124,13 @@ service cloud.firestore {
       );
     }
 
-    // Compact, expression-budgeted 22-31 key 8-Ball Pool PoolState validation
+    // Compact, expression-budgeted 22-32 key 8-Ball Pool PoolState validation
     function isValidPoolState(ps) {
       return ps == null || (
         ps is map &&
-        ps.size() >= 22 && ps.size() <= 31 &&
+        ps.size() >= 22 && ps.size() <= 32 &&
         ps.keys().hasOnly([
-          'matchId', 'stateVersion', 'phase', 'guideEnabled', 'tableSkin',
+          'matchId', 'stateVersion', 'phase', 'guideEnabled', 'enableAimGuide', 'tableSkin',
           'shotClockEnabled', 'shotClockDurationSec', 'turnStartedAt',
           'callPocketEnabled', 'calledPocketId', 'playerSeats', 'playerNames',
           'playerIsAi', 'queue', 'turnSeat', 'groups', 'stats', 'visitPots',
@@ -378,10 +378,24 @@ service cloud.firestore {
       return pr == null || (pr is map && pr.size() <= 8);
     }
 
+    function isValidHostIdField(v) {
+      return v == null || (v is string && v.size() >= 1 && v.size() <= 64);
+    }
+
+    function isValidSmallMap(m) {
+      return m == null || (m is map && m.size() <= 8);
+    }
+
+    function isValidScoredMatchIds(l) {
+      return l == null || (l is list && l.size() <= 50);
+    }
+
     function hasValidRoomKeys(data) {
       return data is map &&
         data.keys().hasOnly([
           'hostName', 'guestName', 'players', 'presence', 'status', 'activeGame',
+          'originalHostId', 'hostId', 'readyMap', 'selectedLobbyGame', 'poolAimVotes',
+          'sessionScores', 'scoredMatchIds',
           'matchId', 'startedAt', 'matchEnded', 'scores', 'diceCount', 'gameMode',
           'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
           'selectedStake', 'activeStake', 'voice', 'voicePairs', 'latestReaction',
@@ -396,6 +410,13 @@ service cloud.firestore {
         data.guestName is string && data.guestName.size() <= 32 &&
         (!('players' in data) || isValidPlayersMap(data.players)) &&
         (!('presence' in data) || isValidPresenceMap(data.presence)) &&
+        (!('originalHostId' in data) || isValidHostIdField(data.originalHostId)) &&
+        (!('hostId' in data) || isValidHostIdField(data.hostId)) &&
+        (!('readyMap' in data) || isValidSmallMap(data.readyMap)) &&
+        (!('selectedLobbyGame' in data) || isValidActiveGame(data.selectedLobbyGame)) &&
+        (!('poolAimVotes' in data) || isValidSmallMap(data.poolAimVotes)) &&
+        (!('sessionScores' in data) || isValidSmallMap(data.sessionScores)) &&
+        (!('scoredMatchIds' in data) || isValidScoredMatchIds(data.scoredMatchIds)) &&
         data.status in ['waiting', 'connected', 'playing', 'closed'] &&
         isValidActiveGame(data.activeGame) &&
         (!('matchId' in data) || data.matchId == null || (data.matchId is string && data.matchId.size() <= 80)) &&
@@ -504,6 +525,13 @@ service cloud.firestore {
         (!changed.hasAny(['guestName']) || (next.guestName is string && next.guestName.size() <= 32)) &&
         (!changed.hasAny(['players']) || isValidPlayersMap(next.players)) &&
         (!changed.hasAny(['presence']) || isValidPresenceMap(next.presence)) &&
+        (!changed.hasAny(['originalHostId']) || isValidHostIdField(next.originalHostId)) &&
+        (!changed.hasAny(['hostId']) || isValidHostIdField(next.hostId)) &&
+        (!changed.hasAny(['readyMap']) || isValidSmallMap(next.readyMap)) &&
+        (!changed.hasAny(['selectedLobbyGame']) || isValidActiveGame(next.selectedLobbyGame)) &&
+        (!changed.hasAny(['poolAimVotes']) || isValidSmallMap(next.poolAimVotes)) &&
+        (!changed.hasAny(['sessionScores']) || isValidSmallMap(next.sessionScores)) &&
+        (!changed.hasAny(['scoredMatchIds']) || isValidScoredMatchIds(next.scoredMatchIds)) &&
         (!changed.hasAny(['matchId']) || next.matchId == null || (next.matchId is string && next.matchId.size() <= 80)) &&
         (!changed.hasAny(['startedAt']) || next.startedAt == null || next.startedAt is int) &&
         (!changed.hasAny(['matchEnded']) || next.matchEnded is bool) &&
@@ -534,6 +562,7 @@ service cloud.firestore {
         prev.status != 'closed' &&
         next.createdAt == prev.createdAt &&
         next.hostName == prev.hostName &&
+        (!('originalHostId' in prev) || prev.originalHostId == null || next.originalHostId == prev.originalHostId) &&
         next.updatedAt == request.time &&
         isValidChangedRoomFields(next, changed) && (
           // Action 5P: Isolated per-player presence heartbeat
@@ -543,7 +572,7 @@ service cloud.firestore {
             next.activeGame == prev.activeGame &&
             changed.hasOnly(['presence', 'updatedAt'])
           ) ||
-          // Action 2C: Active game state / scores / activeStake sync (diceCount & gameMode locked, stateVersion monotonic)
+          // Action 2C: Active game state / scores / sessionScores / activeStake sync (diceCount & gameMode locked, stateVersion monotonic)
           (
             prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'] &&
             next.activeGame == prev.activeGame &&
@@ -553,7 +582,7 @@ service cloud.firestore {
             (!('gameMode' in prev) || !('gameMode' in next) || next.gameMode == prev.gameMode) &&
             changed.hasOnly([
               'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
-              'matchId', 'startedAt', 'matchEnded', 'scores', 'activeStake', 'updatedAt'
+              'matchId', 'startedAt', 'matchEnded', 'scores', 'sessionScores', 'scoredMatchIds', 'activeStake', 'updatedAt'
             ]) &&
             (!changed.hasAny(['gameState']) || !('gameState' in prev) || isMonotonicGameState(prev.gameState, next.gameState)) &&
             (!changed.hasAny(['monopolyState']) || !('monopolyState' in prev) || isMonotonicGameState(prev.monopolyState, next.monopolyState)) &&
@@ -584,18 +613,22 @@ service cloud.firestore {
             (next.guestName.size() >= 1 || ('players' in next && next.players.size() >= 2)) &&
             changed.hasOnly([
               'players', 'presence', 'guestName', 'status',
+              'originalHostId', 'hostId', 'sessionScores',
               'guestHasAudio', 'guestMicMuted', 'updatedAt'
             ])
           ) ||
-          // Action 2A: Host updates Room Menu settings (diceCount / gameMode / selectedStake / scores)
+          // Action 2A: Host updates Room Menu settings (diceCount / gameMode / selectedStake / selectedLobbyGame / readyMap / poolAimVotes / scores)
           (
             prev.activeGame == null &&
             next.activeGame == null &&
             next.status == prev.status &&
             next.guestName == prev.guestName &&
-            changed.hasOnly(['diceCount', 'gameMode', 'selectedStake', 'scores', 'updatedAt'])
+            changed.hasOnly([
+              'diceCount', 'gameMode', 'selectedStake', 'selectedLobbyGame',
+              'readyMap', 'poolAimVotes', 'scores', 'sessionScores', 'scoredMatchIds', 'updatedAt'
+            ])
           ) ||
-          // Action 2D: Host returns players from active game back to Room Menu
+          // Action 2D: Host returns players from active game back to Room Menu (resets readyMap cleanly)
           (
             prev.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'] &&
             next.activeGame == null &&
@@ -611,18 +644,20 @@ service cloud.firestore {
             (!('kitchenState' in next) || next.kitchenState == null) &&
             (!('activeStake' in next) || next.activeStake == null) &&
             changed.hasOnly([
-              'activeGame', 'status', 'matchId', 'startedAt', 'matchEnded',
+              'activeGame', 'status', 'matchId', 'startedAt', 'matchEnded', 'readyMap',
               'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
               'activeStake', 'updatedAt'
             ])
           ) ||
-          // Action 5: Update mic / audio / player slot metadata / reactions
+          // Action 5: Update mic / audio / player slot metadata / reactions / readyMap / poolAimVotes / dynamic host failover / atomic sessionScores
           (
             next.status == prev.status &&
             next.guestName == prev.guestName &&
             next.activeGame == prev.activeGame &&
             changed.hasOnly([
               'players', 'presence', 'latestReaction',
+              'originalHostId', 'hostId', 'readyMap', 'poolAimVotes',
+              'sessionScores', 'scoredMatchIds',
               'hostHasAudio', 'guestHasAudio', 'hostMicMuted', 'guestMicMuted',
               'updatedAt'
             ])

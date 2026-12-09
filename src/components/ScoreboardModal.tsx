@@ -22,6 +22,7 @@ interface ScoreboardModalProps {
   onClose: () => void;
   store: ScoreboardStore;
   roster: readonly ScoreboardRosterPlayer[];
+  sessionScoresBySeat?: Readonly<Record<number, number>>;
   canReset: boolean;
   onResetScores: () => void;
 }
@@ -146,6 +147,7 @@ export function ScoreboardModal({
   onClose,
   store,
   roster,
+  sessionScoresBySeat,
   canReset,
   onResetScores,
 }: ScoreboardModalProps) {
@@ -183,10 +185,27 @@ export function ScoreboardModal({
     [t],
   );
 
-  const rows = useMemo(
-    () => buildLeaderboardRows(store, activeTab, roster),
-    [store, activeTab, roster],
-  );
+  const rows = useMemo(() => {
+    const base = buildLeaderboardRows(store, activeTab, roster);
+    if (activeTab !== 'overall' || !sessionScoresBySeat) {
+      return base;
+    }
+    const synced = base.map((row) => ({
+      ...row,
+      points:
+        typeof sessionScoresBySeat[row.seat] === 'number'
+          ? sessionScoresBySeat[row.seat]
+          : 0,
+    }));
+    synced.sort(
+      (a, b) =>
+        b.points - a.points ||
+        b.wins - a.wins ||
+        b.winRate - a.winRate ||
+        a.seat - b.seat,
+    );
+    return synced.map((row, idx) => ({ ...row, rank: idx + 1 }));
+  }, [store, activeTab, roster, sessionScoresBySeat]);
 
   const podium = useMemo(() => getTopThreePodium(rows), [rows]);
 

@@ -1871,6 +1871,123 @@ export function findSafeCueBallPlacement(
 }
 
 /**
+ * Checks whether placing the cue ball at `(x, y)` is strictly legal:
+ * inside playable felt margins (and behind head string when required) and non-overlapping
+ * with every active object ball (`>= 2 * R + 1.5px` clearance).
+ */
+export function isCueBallPlacementValid(
+  balls: readonly { id: number; x: number; y: number; pocketed: boolean }[],
+  x: number,
+  y: number,
+  behindHeadString: boolean,
+): boolean {
+  const minX = POOL_BALL_RADIUS + 1.5;
+  const maxX = behindHeadString
+    ? POOL_HEAD_STRING_X - POOL_BALL_RADIUS
+    : POOL_TABLE_W - POOL_BALL_RADIUS - 1.5;
+  const minY = POOL_BALL_RADIUS + 1.5;
+  const maxY = POOL_TABLE_H - POOL_BALL_RADIUS - 1.5;
+
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  if (x < minX || x > maxX || y < minY || y > maxY) return false;
+
+  const minClear = POOL_BALL_RADIUS * 2 + 1.5;
+  const minClearSq = minClear * minClear;
+  for (let i = 0; i < balls.length; i += 1) {
+    const b = balls[i];
+    if (b.id === 0 || b.pocketed) continue;
+    const dx = x - b.x;
+    const dy = y - b.y;
+    if (dx * dx + dy * dy < minClearSq) return false;
+  }
+  return true;
+}
+
+/**
+ * Official 8-Ball re-spot helper (used when the 8-ball is pocketed on the break shot):
+ * Places `ballId` on the foot spot `(POOL_FOOT_SPOT_X, POOL_FOOT_SPOT_Y)`, nudging
+ * cleanly along the center line toward the foot rail (then toward head / spiral fallback)
+ * if occupied so there is zero ball or cushion overlap.
+ */
+export function respotPoolBall(
+  balls: readonly PoolBallSnapshot[],
+  ballId = 8,
+): PoolBallSnapshot[] {
+  const nextBalls = balls.map((b) => ({ ...b }));
+  const target = nextBalls.find((b) => b.id === ballId);
+  if (!target) return nextBalls;
+
+  const minX = POOL_BALL_RADIUS + 1.5;
+  const maxX = POOL_TABLE_W - POOL_BALL_RADIUS - 1.5;
+  const minY = POOL_BALL_RADIUS + 1.5;
+  const maxY = POOL_TABLE_H - POOL_BALL_RADIUS - 1.5;
+  const minClear = POOL_BALL_RADIUS * 2 + 1.5;
+  const minClearSq = minClear * minClear;
+
+  const isSpotClear = (cx: number, cy: number): boolean => {
+    if (cx < minX || cx > maxX || cy < minY || cy > maxY) return false;
+    for (let i = 0; i < nextBalls.length; i += 1) {
+      const b = nextBalls[i];
+      if (b.id === ballId || b.pocketed) continue;
+      const dx = cx - b.x;
+      const dy = cy - b.y;
+      if (dx * dx + dy * dy < minClearSq) return false;
+    }
+    return true;
+  };
+
+  let chosenX = POOL_FOOT_SPOT_X;
+  let chosenY = POOL_FOOT_SPOT_Y;
+  let found = isSpotClear(chosenX, chosenY);
+
+  // 1. Nudge along center line toward the foot rail (+x) per official WPA/BCA spotting
+  if (!found) {
+    for (let x = POOL_FOOT_SPOT_X + 2; x <= maxX; x += 2) {
+      if (isSpotClear(x, POOL_FOOT_SPOT_Y)) {
+        chosenX = x;
+        chosenY = POOL_FOOT_SPOT_Y;
+        found = true;
+        break;
+      }
+    }
+  }
+
+  // 2. Fallback: nudge along center line toward head rail (-x)
+  if (!found) {
+    for (let x = POOL_FOOT_SPOT_X - 2; x >= minX; x -= 2) {
+      if (isSpotClear(x, POOL_FOOT_SPOT_Y)) {
+        chosenX = x;
+        chosenY = POOL_FOOT_SPOT_Y;
+        found = true;
+        break;
+      }
+    }
+  }
+
+  // 3. Last-resort spiral outward search around foot spot
+  if (!found) {
+    for (let r = 8; r <= 240 && !found; r += 8) {
+      for (let a = 0; a < 24; a += 1) {
+        const theta = (a / 24) * Math.PI * 2;
+        const cx = POOL_FOOT_SPOT_X + Math.cos(theta) * r;
+        const cy = POOL_FOOT_SPOT_Y + Math.sin(theta) * r;
+        if (isSpotClear(cx, cy)) {
+          chosenX = cx;
+          chosenY = cy;
+          found = true;
+          break;
+        }
+      }
+    }
+  }
+
+  target.pocketed = false;
+  target.x = Math.round(chosenX * 100) / 100;
+  target.y = Math.round(chosenY * 100) / 100;
+  return nextBalls;
+}
+
+/**
  * Deterministically runs a full shot to rest at fixed 120Hz timestep (`POOL_FIXED_DT = 1 / 120`).
  * Useful for unit testing, rules verification, and AI planning.
  */

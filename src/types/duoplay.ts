@@ -64,6 +64,9 @@ export interface RoomPlayerSlot {
   hasAudio: boolean;
   micMuted: boolean;
   isHost?: boolean;
+  isOriginalHost?: boolean;
+  isReady?: boolean;
+  points?: number;
   isAi?: boolean;
   playerId?: string;
   lastSeen?: number;

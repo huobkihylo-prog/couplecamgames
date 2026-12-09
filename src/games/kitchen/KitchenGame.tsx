@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ArrowLeft, BookOpen, Volume2, VolumeX } from 'lucide-react';
 import type { RoomPlayerSlot } from '../../types/duoplay';
+import { remapJoystickDelta, useLandscapeModeContext } from '../../hooks/useLandscapeMode';
 import { useI18n } from '../../i18n/LanguageContext';
 import {
   KITCHEN_CHEF_RADIUS,
@@ -62,6 +63,7 @@ import {
   type BuiltKitchenScene,
   type KitchenChefRig,
 } from './kitchenScene';
+import type { CustomerBubbleDescriptor } from './kitchenCustomers';
 import {
   playBurnWarning,
   playBurntPoof,
@@ -115,6 +117,7 @@ export interface KitchenGameProps {
   roomCode?: string;
   localPlayerId?: string;
   localSeat?: number;
+  activeHostSeat?: number;
   roomPlayers?: readonly RoomPlayerSlot[];
   roomMatchId?: string | null;
   roomStartedAt?: number | null;
@@ -169,6 +172,14 @@ interface ProjectedChefLabel {
   ringHex: string;
   pillBgCss: string;
   isLocal: boolean;
+  leftPct: number;
+  topPct: number;
+}
+
+interface ProjectedCustomerBubble {
+  id: string;
+  kind: CustomerBubbleDescriptor['kind'];
+  dishId: DishId;
   leftPct: number;
   topPct: number;
 }
@@ -334,6 +345,7 @@ export function KitchenGame({
   roomCode = '',
   localPlayerId: localPlayerIdProp,
   localSeat = 0,
+  activeHostSeat = 0,
   roomPlayers = [],
   roomMatchId = null,
   roomStartedAt = null,
@@ -347,6 +359,7 @@ export function KitchenGame({
   sfxMuted = false,
 }: KitchenGameProps) {
   const { lang, t } = useI18n();
+  const { isCssRotated90 } = useLandscapeModeContext();
   const [syncedRemoteMapId, setSyncedRemoteMapId] = useState<KitchenMapId | null>(null);
   const resolvedMapId = syncedRemoteMapId ?? activeMapId;
   const map = useMemo(() => getKitchenMap(resolvedMapId), [resolvedMapId]);
@@ -411,8 +424,8 @@ export function KitchenGame({
   const playerCount = Math.max(1, Math.min(4, seatedChefs.length));
   const liveSyncActive = shouldUseKitchenLiveSync(isSoloMode, roomCode, playerCount);
   const actingHostId = useMemo(
-    () => resolveActingKitchenHost(seatedChefIds, getKitchenSeatKey(0)),
-    [seatedChefIds],
+    () => resolveActingKitchenHost(seatedChefIds, getKitchenSeatKey(activeHostSeat)),
+    [seatedChefIds, activeHostSeat],
   );
   const isActingHost = !liveSyncActive || actingHostId === localPlayerId;
   const canRematch = isSoloMode || isHost || isActingHost;
@@ -445,6 +458,7 @@ export function KitchenGame({
   const [alertToast, setAlertToast] = useState<AlertToastState | null>(null);
   const [stationBadges, setStationBadges] = useState<ProjectedStationBadge[]>([]);
   const [chefLabels, setChefLabels] = useState<ProjectedChefLabel[]>([]);
+  const [customerBubbles, setCustomerBubbles] = useState<ProjectedCustomerBubble[]>([]);
   const [contextLost, setContextLost] = useState(false);
   const [webglRecoveryEpoch, setWebglRecoveryEpoch] = useState(0);
   const [shiftPayoutCoins, setShiftPayoutCoins] = useState<number | undefined>(undefined);
@@ -754,9 +768,16 @@ export function KitchenGame({
 
     // Create rigs for newly seated chefs
     const count = Math.max(1, seatedChefsRef.current.length);
+    const sharedContactShadow = builtSceneRef.current?.contactShadowMap ?? null;
+    const sharedTaginePattern = builtSceneRef.current?.taginePatternMap ?? null;
     for (const chef of seatedChefsRef.current) {
       if (!rigsMap.has(chef.id)) {
-        const rig = buildKitchenChefRig(chef.seat, enableShadowsRef.current);
+        const rig = buildKitchenChefRig(
+          chef.seat,
+          enableShadowsRef.current,
+          sharedContactShadow,
+          sharedTaginePattern,
+        );
         const sp = getKitchenSpawnForSlot(map, chef.seat, count);
         const w = tileToWorld(sp.col, sp.row, map.cols, map.rows, map.tileSize);
         if (chef.isLocal) {
@@ -1240,7 +1261,7 @@ export function KitchenGame({
     }
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.08;
+    renderer.toneMappingExposure = map.theme === 'royal_wedding' ? 1.08 : 1.18;
     renderer.shadowMap.enabled = !isSoftwareGl;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     renderer.domElement.style.display = 'block';
@@ -1261,6 +1282,7 @@ export function KitchenGame({
       const roomEnv = new RoomEnvironment();
       envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
       scene.environment = envTarget.texture;
+      scene.environmentIntensity = map.theme === 'royal_wedding' ? 0.36 : 0.46;
       roomEnv.dispose();
       pmremGenerator.dispose();
     } catch (err) {
@@ -1274,40 +1296,54 @@ export function KitchenGame({
     );
     scene.add(hemiLight);
 
+    // Bright sunlit diorama key light angled from upper-front-left for crisp grounded shadows
     const keyLight = new THREE.DirectionalLight(atmosphere.keyColor, atmosphere.keyIntensity);
-    keyLight.position.set(8, 18, 10);
+    keyLight.position.set(-7.2, 17.5, 9.8);
     if (!isSoftwareGl) {
+      const shadowRes = window.innerWidth < 768 ? 1024 : 2048;
       keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(1024, 1024);
+      keyLight.shadow.mapSize.set(shadowRes, shadowRes);
       keyLight.shadow.camera.near = 2;
-      keyLight.shadow.camera.far = 42;
-      keyLight.shadow.camera.left = -13;
-      keyLight.shadow.camera.right = 13;
-      keyLight.shadow.camera.top = 11;
-      keyLight.shadow.camera.bottom = -11;
-      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.camera.far = 45;
+      keyLight.shadow.camera.left = -13.5;
+      keyLight.shadow.camera.right = 15.8;
+      keyLight.shadow.camera.top = 11.5;
+      keyLight.shadow.camera.bottom = -11.5;
+      keyLight.shadow.bias = -0.00035;
+      keyLight.shadow.normalBias = 0.022;
+      keyLight.shadow.radius = 2.2;
     }
     scene.add(keyLight);
 
-    const hearthLight = new THREE.PointLight(
-      atmosphere.hearthColor,
-      4.4 * atmosphere.hearthIntensity,
-      19,
+    // Three warm amber lantern light pools tucked under the North hanging brass lanterns
+    const lanternPoolIntensity = 2.6 * atmosphere.hearthIntensity;
+    for (const lx of [-5.2, 0, 5.2]) {
+      const pool = new THREE.PointLight(atmosphere.hearthColor, lanternPoolIntensity, 14, 1.5);
+      pool.position.set(lx, 3.15, -5.85);
+      scene.add(pool);
+    }
+
+    // Dedicated warm terrace lantern fill so East Moroccan customers read crisply on all 3 maps
+    const terraceFillLight = new THREE.PointLight(
+      atmosphere.rimColor,
+      2.35 * atmosphere.rimIntensity,
+      14,
       1.45,
     );
-    hearthLight.position.set(0, 3.4, -5.2);
-    scene.add(hearthLight);
+    terraceFillLight.position.set((map.cols * map.tileSize) / 2 + 1.45, 3.25, 0.2);
+    scene.add(terraceFillLight);
 
+    // Soft warm courtyard rim bounce from the open South foreground
     const courtyardRimLight = new THREE.PointLight(
       atmosphere.rimColor,
-      4.2 * atmosphere.rimIntensity,
-      19,
+      2.7 * atmosphere.rimIntensity,
+      20,
       1.5,
     );
-    courtyardRimLight.position.set(0, 4.2, 2.2);
+    courtyardRimLight.position.set(0.4, 4.4, 4.0);
     scene.add(courtyardRimLight);
 
-    const camera = new THREE.PerspectiveCamera(38, 16 / 9, 0.2, 95);
+    const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.2, 95);
 
     const isLowPowerMobile =
       window.innerWidth < 768 ||
@@ -1331,21 +1367,24 @@ export function KitchenGame({
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
 
-      const tiltRad = THREE.MathUtils.degToRad(52);
+      // True 48° 3D Miniature Diorama Camera framing both the 14×10 interior and East Customer Terrace
+      const tiltRad = THREE.MathUtils.degToRad(48);
       const vFovRad = THREE.MathUtils.degToRad(camera.fov);
       const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
 
-      const kitchenSpanW = map.cols * map.tileSize + 2.2;
-      const kitchenSpanD = map.rows * map.tileSize + 2.8;
-      const projectedV = kitchenSpanD * Math.sin(tiltRad) + 3.2 * Math.cos(tiltRad);
+      const terraceW = 2.6 * map.tileSize;
+      const kitchenSpanW = map.cols * map.tileSize + terraceW + 1.65;
+      const kitchenSpanD = map.rows * map.tileSize + 2.1;
+      const projectedV = kitchenSpanD * Math.sin(tiltRad) + 3.1 * Math.cos(tiltRad);
       const distForHeight = projectedV / (2 * Math.tan(vFovRad / 2));
       const distForWidth = kitchenSpanW / (2 * Math.tan(hFovRad / 2));
-      const computedDist = Math.max(distForHeight, distForWidth) * (isNarrow ? 1.1 : 1.05);
-      const dist = Number.isFinite(computedDist) && computedDist > 2 && computedDist < 120 ? computedDist : 24;
+      const computedDist = Math.max(distForHeight, distForWidth) * (isNarrow ? 1.06 : 1.03);
+      const dist = Number.isFinite(computedDist) && computedDist > 2 && computedDist < 120 ? computedDist : 26;
 
-      const lookZ = isNarrow ? 0.55 : 0.25;
-      camera.position.set(0, dist * Math.sin(tiltRad), lookZ + dist * Math.cos(tiltRad));
-      camera.lookAt(0, 0.25, lookZ);
+      const lookX = terraceW * 0.5;
+      const lookZ = isNarrow ? 0.35 : 0.14;
+      camera.position.set(lookX, dist * Math.sin(tiltRad), lookZ + dist * Math.cos(tiltRad));
+      camera.lookAt(lookX, 0.42, lookZ);
       camera.updateMatrixWorld();
     };
 
@@ -1354,6 +1393,13 @@ export function KitchenGame({
     const builtScene = buildRiadKitchenScene(map, maxAniso, !isSoftwareGl, maxFxParticles);
     scene.add(builtScene.root);
     builtScene.syncWorldItems(worldStateRef.current);
+    builtScene.syncCustomers(
+      worldStateRef.current.orders,
+      worldStateRef.current.servedCount,
+      worldStateRef.current.expiredCount,
+      0,
+      0.016,
+    );
     builtSceneRef.current = builtScene;
 
     syncChefRigsWithScene();
@@ -1412,6 +1458,7 @@ export function KitchenGame({
     let lastHudSyncMs = 0;
     let lastBadgeHash = '';
     let lastLabelHash = '';
+    let lastCustomerBubbleHash = '';
     let lastPhaseSynced: KitchenMatchPhase = worldStateRef.current.matchPhase;
     let lastCountdownStepSynced: number = 3;
     let lastFireCountSynced = 0;
@@ -1511,11 +1558,13 @@ export function KitchenGame({
     };
 
     const computeProjectedChefLabels = (): ProjectedChefLabel[] => {
+      // Hide redundant "Joueur" overhead label completely in Solo mode for a clean unobstructed view
+      if (seatedChefsRef.current.length <= 1) return [];
       const labels: ProjectedChefLabel[] = [];
       for (const info of seatedChefsRef.current) {
         const rig = chefRigsMapRef.current.get(info.id);
         if (!rig) continue;
-        projVec.set(rig.root.position.x, 2.08, rig.root.position.z).project(camera);
+        projVec.set(rig.root.position.x, 2.18, rig.root.position.z).project(camera);
         if (projVec.z > 1) continue;
         const leftPct = Math.round((projVec.x * 0.5 + 0.5) * 1000) / 10;
         const topPct = Math.round((-projVec.y * 0.5 + 0.5) * 1000) / 10;
@@ -1530,6 +1579,27 @@ export function KitchenGame({
         });
       }
       return labels;
+    };
+
+    const computeProjectedCustomerBubbles = (): ProjectedCustomerBubble[] => {
+      const descs = builtScene.getCustomerBubbles();
+      if (descs.length === 0) return [];
+      const out: ProjectedCustomerBubble[] = [];
+      for (const d of descs) {
+        projVec.set(d.worldX, d.worldY, d.worldZ).project(camera);
+        if (projVec.z > 1) continue;
+        const leftPct = Math.round((projVec.x * 0.5 + 0.5) * 1000) / 10;
+        const topPct = Math.round((-projVec.y * 0.5 + 0.5) * 1000) / 10;
+        if (leftPct < 2 || leftPct > 98 || topPct < 4 || topPct > 96) continue;
+        out.push({
+          id: d.id,
+          kind: d.kind,
+          dishId: d.dishId,
+          leftPct,
+          topPct,
+        });
+      }
+      return out;
     };
 
     const afterDraw = (cb: () => void) => {
@@ -1551,7 +1621,7 @@ export function KitchenGame({
           frameId = window.setTimeout(poll, 4);
         } else {
           if (sync) gl.deleteSync(sync);
-          frameId = window.setTimeout(cb, 14);
+          frameId = window.setTimeout(cb, 80);
         }
       };
       frameId = window.setTimeout(poll, 4);
@@ -2046,7 +2116,16 @@ export function KitchenGame({
         setExpiredCount(worldNow.expiredCount);
       }
 
-      // Throttled floating station badge overlay projection (~12Hz when changed)
+      // 5b. Deterministically step animated 3D Moroccan Customers on East Terrace from synced orders
+      builtScene.syncCustomers(
+        worldNow.orders,
+        worldNow.servedCount,
+        worldNow.expiredCount,
+        elapsedSec,
+        dt,
+      );
+
+      // Throttled floating station badge + customer mini-bubble projection (~12Hz when changed)
       if (nowMs - lastBadgeBroadcastMs >= 80) {
         lastBadgeBroadcastMs = nowMs;
         const projected = computeProjectedBadges(worldNow);
@@ -2059,6 +2138,15 @@ export function KitchenGame({
         if (hash !== lastBadgeHash) {
           lastBadgeHash = hash;
           setStationBadges(projected);
+        }
+
+        const cBubbles = computeProjectedCustomerBubbles();
+        const cHash = cBubbles
+          .map((c) => `${c.id}:${c.kind}:${c.dishId}:${c.leftPct},${c.topPct}`)
+          .join(';');
+        if (cHash !== lastCustomerBubbleHash) {
+          lastCustomerBubbleHash = cHash;
+          setCustomerBubbles(cBubbles);
         }
       }
 
@@ -2135,33 +2223,37 @@ export function KitchenGame({
     };
   }, [map, solidRects, tileLookup, syncChefRigsWithScene, recordSharedEvent, webglRecoveryEpoch]);
 
-  // Virtual Analog Joystick pointer handlers (touch-action: none, always LTR)
-  const updateJoystickFromClient = useCallback((clientX: number, clientY: number) => {
-    const baseEl = joystickBaseRef.current;
-    if (!baseEl) return;
-    const rect = baseEl.getBoundingClientRect();
-    const cx = rect.left + rect.width / 2;
-    const cy = rect.top + rect.height / 2;
-    const maxR = rect.width * 0.36;
-    const dx = clientX - cx;
-    const dy = clientY - cy;
-    const dist = Math.hypot(dx, dy);
-    const clampedDist = Math.min(dist, maxR);
-    const angle = Math.atan2(dy, dx);
-    const kx = dist > 1 ? Math.cos(angle) * clampedDist : 0;
-    const ky = dist > 1 ? Math.sin(angle) * clampedDist : 0;
+  // Virtual Analog Joystick pointer handlers (touch-action: none, always LTR, CSS 90° rotation-aware)
+  const updateJoystickFromClient = useCallback(
+    (clientX: number, clientY: number) => {
+      const baseEl = joystickBaseRef.current;
+      if (!baseEl) return;
+      const rect = baseEl.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      const maxR = (baseEl.clientWidth || rect.width) * 0.36;
+      const remapped = remapJoystickDelta(clientX - cx, clientY - cy, isCssRotated90);
+      const dx = remapped.dx;
+      const dy = remapped.dy;
+      const dist = Math.hypot(dx, dy);
+      const clampedDist = Math.min(dist, maxR);
+      const angle = Math.atan2(dy, dx);
+      const kx = dist > 1 ? Math.cos(angle) * clampedDist : 0;
+      const ky = dist > 1 ? Math.sin(angle) * clampedDist : 0;
 
-    setJoyKnob({ x: kx, y: ky });
-    const norm = maxR > 0 ? clampedDist / maxR : 0;
-    if (norm < 0.14) {
-      joystickVecRef.current = { x: 0, z: 0 };
-    } else {
-      joystickVecRef.current = {
-        x: Math.cos(angle) * norm,
-        z: Math.sin(angle) * norm,
-      };
-    }
-  }, []);
+      setJoyKnob({ x: kx, y: ky });
+      const norm = maxR > 0 ? clampedDist / maxR : 0;
+      if (norm < 0.14) {
+        joystickVecRef.current = { x: 0, z: 0 };
+      } else {
+        joystickVecRef.current = {
+          x: Math.cos(angle) * norm,
+          z: Math.sin(angle) * norm,
+        };
+      }
+    },
+    [isCssRotated90],
+  );
 
   const handleJoystickPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -2264,203 +2356,19 @@ export function KitchenGame({
       data-fires-count={activeFireCount}
       data-time-left={Math.ceil(shiftTimeLeftSec)}
       data-chef-pos={`${chefDebugPos.x},${chefDebugPos.z}`}
-      className={`relative flex-1 min-h-0 w-full h-full overflow-hidden select-none ${
-        map.theme === 'jemaa_night' ? 'bg-[#120E1D]' : 'bg-[#261B14]'
+      className={`relative flex flex-col w-full h-full overflow-hidden select-none ${
+        map.theme === 'jemaa_night' ? 'bg-[#16101E]' : 'bg-[#1A120E]'
       }`}
     >
-      {/* Isolated WebGL Canvas Container (strictly dir="ltr" so Arabic RTL never mirrors 3D controls) */}
-      <div
-        ref={canvasMountRef}
-        dir="ltr"
-        data-testid="kitchen-canvas-mount"
-        className="absolute inset-0 w-full h-full"
-        style={{ touchAction: 'none' }}
-      />
-
-      {/* Projected Floating Overhead Chef Name Pills (with gold ▼ on local chef) */}
-      <div
-        dir="ltr"
-        data-testid="kitchen-chef-labels"
-        className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
-      >
-        {chefLabels.map((lbl) => (
-          <div
-            key={lbl.id}
-            data-testid={`kitchen-chef-label-${lbl.id}`}
-            data-local-chef={lbl.isLocal ? 'true' : 'false'}
-            style={{
-              left: `${lbl.leftPct}%`,
-              top: `${lbl.topPct}%`,
-              transform: 'translate(-50%, -100%)',
-            }}
-            className="absolute flex flex-col items-center"
-          >
-            <span
-              className="px-2 py-0.5 rounded-full border text-[10px] sm:text-[11px] font-black text-[#FFFDF9] shadow-[0_4px_12px_rgba(0,0,0,0.55)] whitespace-nowrap leading-tight"
-              style={{
-                backgroundColor: lbl.pillBgCss,
-                borderColor: lbl.isLocal ? '#FCE588' : lbl.ringHex,
-              }}
-            >
-              {lbl.name}
-            </span>
-            {lbl.isLocal && (
-              <span
-                className="text-[10px] leading-none text-[#FCE588] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] -mt-0.5"
-                aria-hidden="true"
-              >
-                ▼
-              </span>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {/* Projected World-to-Screen Floating Station Badges (pointer-events-none, razor-sharp on all DPIs) */}
-      <div
-        dir="ltr"
-        data-testid="kitchen-station-badges"
-        className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
-      >
-        {stationBadges.map((badge) => (
-          <div
-            key={badge.key}
-            data-badge-kind={badge.kind}
-            style={{
-              left: `${badge.leftPct}%`,
-              top: `${badge.topPct}%`,
-              transform: 'translate(-50%, -100%)',
-            }}
-            className="absolute flex flex-col items-center gap-0.5"
-          >
-            {badge.kind === 'fire' && (
-              <div className="px-1.5 py-1 rounded-lg bg-[#7F1D1D]/95 border-2 border-[#FBBF24] shadow-[0_0_14px_rgba(239,68,68,0.85)] flex items-center gap-1 animate-pulse">
-                <span className="text-xs leading-none" aria-hidden="true">🔥</span>
-                <div className="w-10 h-2 rounded-full bg-[#450A0A] overflow-hidden">
-                  <div
-                    className="h-full bg-[#FB923C] transition-[width] duration-75"
-                    style={{ width: `${Math.round((badge.progress ?? 1) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {badge.kind === 'chop' && (
-              <div className="px-1.5 py-1 rounded-lg bg-[#1F120A]/92 border border-[#10B981]/80 shadow-md flex items-center gap-1">
-                <span className="text-[10px] leading-none" aria-hidden="true">🔪</span>
-                <div className="w-10 h-2 rounded-full bg-[#3A2316] overflow-hidden">
-                  <div
-                    className="h-full bg-[#10B981] transition-[width] duration-75"
-                    style={{ width: `${Math.round((badge.progress ?? 0) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {badge.kind === 'cook' && (
-              <div className="px-1.5 py-1 rounded-lg bg-[#1F120A]/92 border border-[#F59E0B]/80 shadow-md flex items-center gap-1">
-                <span className="text-[10px] leading-none" aria-hidden="true">🔥</span>
-                <div className="w-11 h-2 rounded-full bg-[#3A2316] overflow-hidden">
-                  <div
-                    className="h-full bg-[#F59E0B] transition-[width] duration-75"
-                    style={{ width: `${Math.round((badge.progress ?? 0) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {badge.kind === 'ready' && (
-              <div className="px-2 py-0.5 rounded-full bg-[#059669] border border-[#FCE588] text-[#FFFDF9] text-[11px] font-black shadow-[0_0_14px_rgba(16,185,129,0.75)] animate-bounce">
-                ✓
-              </div>
-            )}
-
-            {badge.kind === 'burning' && (
-              <div className="px-1.5 py-1 rounded-lg bg-[#7F1D1D]/95 border border-[#FCA5A5] shadow-[0_0_12px_rgba(239,68,68,0.8)] flex items-center gap-1 animate-pulse">
-                <span className="text-xs leading-none" aria-hidden="true">⚠️</span>
-                <div className="w-10 h-2 rounded-full bg-[#450A0A] overflow-hidden">
-                  <div
-                    className="h-full bg-[#EF4444]"
-                    style={{ width: `${Math.round((badge.progress ?? 0) * 100)}%` }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {badge.kind === 'burnt' && (
-              <div className="px-2 py-0.5 rounded-full bg-[#1C1917]/95 border border-[#EF4444]/85 text-[#FCA5A5] text-[11px] font-black shadow-md flex items-center gap-1">
-                <span aria-hidden="true">🗑️</span>
-                <span>{t.kitchenItemBurntLabel}</span>
-              </div>
-            )}
-
-            {badge.kind === 'couscous_slots' && (
-              <div className="px-1.5 py-0.5 rounded-lg bg-[#1F120A]/90 border border-[#D4A23C]/70 shadow-md flex items-center gap-1 text-[11px] font-black">
-                <span
-                  className={`px-1 rounded ${
-                    badge.hasMeat
-                      ? 'bg-[#059669] text-[#FFFDF9]'
-                      : 'bg-[#3A2316] text-[#E2CCB0]/85'
-                  }`}
-                >
-                  🥩{badge.hasMeat ? '✓' : ''}
-                </span>
-                <span
-                  className={`px-1 rounded ${
-                    badge.hasVeggies
-                      ? 'bg-[#059669] text-[#FFFDF9]'
-                      : 'bg-[#3A2316] text-[#E2CCB0]/85'
-                  }`}
-                >
-                  🥕{badge.hasVeggies ? '✓' : ''}
-                </span>
-              </div>
-            )}
-
-            {badge.kind === 'wash' && (
-              <div className="px-1.5 py-1 rounded-lg bg-[#0F292E]/95 border border-[#2DD4BF]/80 shadow-md flex items-center gap-1.5">
-                <span className="text-[11px] font-black text-[#A7F3D0] whitespace-nowrap">
-                  🫧×{badge.dirtyCount ?? 1}
-                </span>
-                {(badge.progress ?? 0) > 0 && (
-                  <div className="w-10 h-2 rounded-full bg-[#134E4A] overflow-hidden">
-                    <div
-                      className="h-full bg-[#2DD4BF] transition-[width] duration-75"
-                      style={{ width: `${Math.round((badge.progress ?? 0) * 100)}%` }}
-                    />
-                  </div>
-                )}
-              </div>
-            )}
-
-            {badge.kind === 'dirty_stack' && (
-              <div className="px-1.5 py-0.5 rounded-full bg-[#3A2316]/95 border border-[#F59E0B]/75 text-[#FDE68A] text-[10px] font-black shadow-md">
-                🍽️×{badge.dirtyCount ?? 1}
-              </div>
-            )}
-          </div>
-        ))}
-      </div>
-
-      {contextLost && (
-        <div
-          dir={lang === 'ar' ? 'rtl' : 'ltr'}
-          data-testid="kitchen-webgl-recovering"
-          className="absolute inset-0 z-30 flex items-center justify-center bg-[#2B1911]/95 text-[#FAF3E6] p-6 text-center"
-        >
-          <p className="px-4 py-2 rounded-2xl bg-[#24160E] border border-[#D4A23C]/55 text-sm font-extrabold text-[#FCE588]">
-            {t.kitchenWebglRecovering}
-          </p>
-        </div>
-      )}
-
-      {/* World-Matched Top Perimeter HUD (Safe-Area Aware, Zero Overlap) */}
+      {/* DEDICATED NON-OVERLAPPING TOP BAR: Docked STRICTLY ABOVE the 3D Canvas (zero tickets over stoves!) */}
       <header
         dir={lang === 'ar' ? 'rtl' : 'ltr'}
-        className="pointer-events-none absolute top-0 inset-x-0 z-20 flex items-center justify-between gap-1.5 sm:gap-2 px-2 sm:px-4 pt-[max(8px,env(safe-area-inset-top))]"
+        className={`shrink-0 z-20 h-[48px] sm:h-[54px] w-full border-b border-[#D4A23C]/40 px-2 sm:px-3 pr-12 sm:pr-14 flex items-center justify-between gap-1.5 sm:gap-2 ${
+          map.theme === 'jemaa_night' ? 'bg-[#171124]' : 'bg-[#1E130D]'
+        }`}
       >
-        {/* Top-Start: Back Button + Compact Kitchen Title */}
-        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 min-w-0">
+        {/* Top-Start: Compact Back Button + Map Pill */}
+        <div className="flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             data-testid="kitchen-back-to-lobby-btn"
@@ -2470,68 +2378,134 @@ export function KitchenGame({
               onReturnToRoomMenu();
             }}
             aria-label={t.backToRoomMenu}
-            className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-[#24160E]/92 hover:bg-[#3A2316] border border-[#D4A23C]/50 text-[#FAF3E6] text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.4)] cursor-pointer whitespace-nowrap shrink-0"
+            className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl bg-[#2B1A10] hover:bg-[#3A2316] border border-[#D4A23C]/50 text-[#FAF3E6] text-xs font-extrabold inline-flex items-center gap-1 shadow-[0_3px_10px_rgba(0,0,0,0.4)] cursor-pointer whitespace-nowrap shrink-0"
           >
-            <ArrowLeft className="w-4 h-4 text-[#FCE588] rtl:rotate-180" />
-            <span className="hidden md:inline">{t.backToRoomMenu}</span>
+            <ArrowLeft className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-[#FCE588] rtl:rotate-180" />
+            <span className="hidden xl:inline">{t.backToRoomMenu}</span>
           </button>
 
           <div
             data-testid="kitchen-active-map-pill"
-            className="px-2 sm:px-2.5 py-1 rounded-xl bg-[#24160E]/90 border border-[#D4A23C]/45 shadow-[0_6px_18px_rgba(0,0,0,0.35)] min-w-0 flex items-center gap-1.5"
+            className="hidden md:flex items-center gap-1.5 h-8 sm:h-9 px-2 rounded-xl bg-[#2B1A10] border border-[#D4A23C]/40 shrink-0"
           >
             <span className="text-sm leading-none shrink-0" aria-hidden="true">
               {map.icon}
             </span>
-            <div className="min-w-0">
-              <h1 className="hidden sm:block text-xs sm:text-sm font-black text-[#FCE588] leading-tight truncate">
-                {t.lobbyGameShortKitchen}
-              </h1>
-              <p className="text-[10px] sm:text-[11px] font-extrabold text-[#FCE588] sm:text-[#E2CCB0]/90 leading-tight truncate max-w-[92px] sm:max-w-[160px]">
-                {map.name[lang]}
-              </p>
-            </div>
+            <p className="text-[11px] font-black text-[#FCE588] leading-tight truncate max-w-[116px]">
+              {map.name[lang]}
+            </p>
           </div>
         </div>
 
-        {/* Top-End: 180s Rush Clock + Live Score/Combo + 1★-3★ Gauge + Recipes + Mute */}
-        <div className="pointer-events-auto flex items-center gap-1.5 sm:gap-2 shrink-0">
-          {/* Compact Rush Clock Pill */}
+        {/* Center: Compact Single-Row Horizontal Order Ticket Strip (Strictly Inside Top Bar!) */}
+        <div
+          dir={lang === 'ar' ? 'rtl' : 'ltr'}
+          data-testid="kitchen-order-strip"
+          className="flex-1 min-w-0 flex items-center gap-1.5 overflow-x-auto py-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+        >
+          {orders.map((order) => {
+            const recipe = KITCHEN_RECIPES[order.dishId];
+            const appliance = KITCHEN_APPLIANCE_LABELS[recipe.appliance];
+            const ratio = Math.max(0, Math.min(1, order.patienceSec / order.maxPatienceSec));
+            const isCritical = ratio < 0.25;
+            const isAmber = ratio >= 0.25 && ratio <= 0.5;
+            const barColor = isCritical
+              ? 'bg-[#EF4444]'
+              : isAmber
+                ? 'bg-[#F59E0B]'
+                : 'bg-[#10B981]';
+
+            return (
+              <div
+                key={order.id}
+                data-testid="kitchen-order-ticket"
+                data-dish-id={order.dishId}
+                className={`h-[38px] sm:h-[44px] min-w-[98px] max-w-[130px] shrink-0 rounded-lg bg-[#2B1A10] border px-1.5 py-0.5 flex flex-col justify-between shadow-[0_3px_10px_rgba(0,0,0,0.4)] ${
+                  isCritical
+                    ? 'border-[#EF4444] ring-1 ring-[#EF4444]/85 animate-pulse'
+                    : 'border-[#D4A23C]/55'
+                }`}
+              >
+                {/* Row 1: Dish Emoji + Concise Localized Name */}
+                <div className="flex items-center gap-1 min-w-0 leading-none">
+                  <span className="text-xs sm:text-sm leading-none shrink-0" aria-hidden="true">
+                    {recipe.emoji}
+                  </span>
+                  <span className="text-[10px] sm:text-[11px] font-black text-[#FFFDF9] leading-tight truncate">
+                    {getDishLabel(order.dishId, lang)}
+                  </span>
+                </div>
+
+                {/* Row 2: Mini Ingredient Formula + Crisp 3.5px Patience Bar */}
+                <div className="flex flex-col gap-0.5">
+                  <div
+                    dir="ltr"
+                    className="flex items-center justify-center gap-0.5 text-[9px] sm:text-[10px] leading-none whitespace-nowrap overflow-hidden"
+                  >
+                    {recipe.ingredients.map((ingId, idx) => {
+                      const ing = KITCHEN_INGREDIENTS[ingId];
+                      return (
+                        <span key={ingId} className="inline-flex items-center">
+                          {idx > 0 && (
+                            <span className="text-[#D4A23C]/85 font-black mx-0.5 text-[8px]">+</span>
+                          )}
+                          <span>{ing.emoji}</span>
+                          {ing.needsChop && <span className="text-[8px]">🔪</span>}
+                        </span>
+                      );
+                    })}
+                    <span className="text-[#D4A23C]/90 font-black mx-0.5 text-[8px]">→</span>
+                    <span>{appliance.emoji}</span>
+                  </div>
+
+                  <div className="h-[3.5px] w-full rounded-full bg-[#160D08] overflow-hidden">
+                    <div
+                      className={`h-full transition-[width] duration-150 ${barColor}`}
+                      style={{ width: `${Math.round(ratio * 100)}%` }}
+                    />
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Top-End: Compact Rush Clock + Score/Stars + Icon-Only Recipes + Mute */}
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
           <div
             data-testid="kitchen-rush-clock"
-            className={`h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl border shadow-[0_6px_18px_rgba(0,0,0,0.4)] inline-flex items-center gap-1.5 font-black text-xs sm:text-sm tabular-nums whitespace-nowrap ${
+            className={`h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl border inline-flex items-center gap-1 font-black text-[11px] sm:text-xs tabular-nums whitespace-nowrap ${
               clockUrgent
-                ? 'bg-[#7F1D1D]/95 border-[#FCA5A5] text-[#FEF2F2] animate-pulse'
+                ? 'bg-[#7F1D1D] border-[#FCA5A5] text-[#FEF2F2] animate-pulse'
                 : clockWarn
-                  ? 'bg-[#78350F]/95 border-[#FBBF24] text-[#FEF3C7]'
-                  : 'bg-[#24160E]/92 border-[#D4A23C]/55 text-[#FCE588]'
+                  ? 'bg-[#78350F] border-[#FBBF24] text-[#FEF3C7]'
+                  : 'bg-[#2B1A10] border-[#D4A23C]/55 text-[#FCE588]'
             }`}
           >
             <span aria-hidden="true">⏱️</span>
             <span>{formatShiftClock(shiftTimeLeftSec)}</span>
           </div>
 
-          {/* Live Score + Combo + Scaled 1★/2★/3★ Milestone Gauge */}
           <div
             data-testid="kitchen-score-gauge"
-            className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-[#24160E]/92 border border-[#D4A23C]/55 shadow-[0_6px_18px_rgba(0,0,0,0.4)] flex flex-col justify-center min-w-[98px] sm:min-w-[126px]"
+            className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-xl bg-[#2B1A10] border border-[#D4A23C]/55 flex flex-col justify-center min-w-[82px] sm:min-w-[104px]"
           >
-            <div className="flex items-center justify-between gap-1.5 leading-none">
-              <span className="text-xs sm:text-sm font-black text-[#FCE588] tabular-nums whitespace-nowrap">
+            <div className="flex items-center justify-between gap-1 leading-none">
+              <span className="text-[11px] sm:text-xs font-black text-[#FCE588] tabular-nums whitespace-nowrap">
                 {score}{' '}
-                <span className="text-[10px] font-bold text-[#E2CCB0]/90">
+                <span className="text-[9px] font-bold text-[#E2CCB0]/85">
                   {t.kitchenPointsShort}
                 </span>
               </span>
               {comboStreak >= 2 ? (
                 <span
                   data-testid="kitchen-combo-badge"
-                  className="px-1.5 py-0.5 rounded-md bg-[#C2410C] text-[#FEF08A] text-[10px] font-black leading-none whitespace-nowrap"
+                  className="px-1 py-0.5 rounded bg-[#C2410C] text-[#FEF08A] text-[9px] font-black leading-none whitespace-nowrap"
                 >
                   🔥×{comboStreak}
                 </span>
               ) : (
-                <div className="flex items-center gap-0.5 text-[10px] leading-none" aria-hidden="true">
+                <div className="flex items-center gap-0.5 text-[9px] leading-none" aria-hidden="true">
                   {[1, 2, 3].map((st) => (
                     <span
                       key={st}
@@ -2543,18 +2517,17 @@ export function KitchenGame({
                 </div>
               )}
             </div>
-            {/* Scaled 1★ / 2★ / 3★ Progress Bar */}
-            <div className="relative mt-1 h-1.5 w-full rounded-full bg-[#3A2316] overflow-hidden">
+            <div className="relative mt-1 h-1 w-full rounded-full bg-[#160D08] overflow-hidden">
               <div
                 className="h-full bg-gradient-to-r from-[#D4A23C] via-[#FBBF24] to-[#10B981] transition-[width] duration-200"
                 style={{ width: `${starProgressPct}%` }}
               />
               <span
-                className="absolute top-0 bottom-0 w-px bg-[#24160E]/80"
+                className="absolute top-0 bottom-0 w-px bg-[#24160E]"
                 style={{ left: `${star1TickPct}%` }}
               />
               <span
-                className="absolute top-0 bottom-0 w-px bg-[#24160E]/80"
+                className="absolute top-0 bottom-0 w-px bg-[#24160E]"
                 style={{ left: `${star2TickPct}%` }}
               />
             </div>
@@ -2568,10 +2541,10 @@ export function KitchenGame({
               setRecipesOpen(true);
             }}
             aria-label={t.kitchenRecipesBtnLabel}
-            className="h-9 sm:h-10 px-2.5 sm:px-3 rounded-xl bg-[#0F766E] hover:bg-[#115E59] border border-[#D4A23C]/60 text-[#FFFDF9] text-xs sm:text-sm font-black inline-flex items-center gap-1.5 shadow-[0_6px_18px_rgba(0,0,0,0.4)] cursor-pointer whitespace-nowrap"
+            title={t.kitchenRecipesBtnLabel}
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#0F766E] hover:bg-[#115E59] border border-[#D4A23C]/60 text-[#FCE588] flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.4)] cursor-pointer shrink-0"
           >
-            <BookOpen className="w-4 h-4 text-[#FCE588]" />
-            <span className="hidden sm:inline">{t.kitchenRecipesBtnLabel}</span>
+            <BookOpen className="w-4 h-4" />
           </button>
 
           <button
@@ -2583,266 +2556,429 @@ export function KitchenGame({
               setLocalMuted((m) => !m);
             }}
             aria-label={localMuted ? t.reactionSfxUnmuteAria : t.reactionSfxMuteAria}
-            className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-[#24160E]/92 hover:bg-[#3A2316] border border-[#D4A23C]/45 text-[#FCE588] flex items-center justify-center shadow-[0_6px_18px_rgba(0,0,0,0.35)] cursor-pointer shrink-0"
+            className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-[#2B1A10] hover:bg-[#3A2316] border border-[#D4A23C]/45 text-[#FCE588] flex items-center justify-center shadow-[0_3px_10px_rgba(0,0,0,0.35)] cursor-pointer shrink-0"
           >
             {localMuted ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
         </div>
       </header>
 
-      {/* Row 2: Compact Animated Customer Order Ticket Strip (max 4 mobile / 5 desktop, zero overlap) */}
-      <div
-        dir={lang === 'ar' ? 'rtl' : 'ltr'}
-        data-testid="kitchen-order-strip"
-        className="pointer-events-none absolute top-[52px] sm:top-[60px] inset-x-0 z-20 px-2 sm:px-4 flex items-start gap-1.5 sm:gap-2 overflow-hidden"
-      >
-        {orders.map((order) => {
-          const recipe = KITCHEN_RECIPES[order.dishId];
-          const appliance = KITCHEN_APPLIANCE_LABELS[recipe.appliance];
-          const ratio = Math.max(0, Math.min(1, order.patienceSec / order.maxPatienceSec));
-          const isCritical = ratio < 0.25;
-          const isAmber = ratio >= 0.25 && ratio <= 0.5;
-          const barColor = isCritical
-            ? 'bg-[#EF4444]'
-            : isAmber
-              ? 'bg-[#F59E0B]'
-              : 'bg-[#10B981]';
-
-          return (
-            <div
-              key={order.id}
-              data-testid="kitchen-order-ticket"
-              data-dish-id={order.dishId}
-              className={`w-[104px] sm:w-[132px] shrink-0 rounded-xl bg-[#24160E]/92 border px-1.5 sm:px-2 py-1 sm:py-1.5 shadow-[0_8px_20px_rgba(0,0,0,0.45)] transition-transform ${
-                isCritical
-                  ? 'border-[#EF4444] ring-1 ring-[#EF4444]/80 animate-pulse'
-                  : 'border-[#D4A23C]/60'
-              }`}
-            >
-              {/* Dish Icon + Concise Localized Name */}
-              <div className="flex items-center gap-1 min-w-0">
-                <span className="text-sm sm:text-base leading-none shrink-0" aria-hidden="true">
-                  {recipe.emoji}
-                </span>
-                <span className="text-[10px] sm:text-[11px] font-black text-[#FFFDF9] leading-tight truncate">
-                  {getDishLabel(order.dishId, lang)}
-                </span>
-              </div>
-
-              {/* Mini Visual Ingredient Recipe Pill (always LTR: ingredients -> appliance) */}
-              <div
-                dir="ltr"
-                className="mt-1 px-1 py-0.5 rounded-md bg-[#160D08]/85 border border-[#D4A23C]/25 flex items-center justify-center gap-0.5 text-[10px] sm:text-[11px] leading-none whitespace-nowrap overflow-hidden"
-              >
-                {recipe.ingredients.map((ingId, idx) => {
-                  const ing = KITCHEN_INGREDIENTS[ingId];
-                  return (
-                    <span key={ingId} className="inline-flex items-center">
-                      {idx > 0 && (
-                        <span className="text-[#D4A23C]/80 font-black mx-0.5 text-[9px]">+</span>
-                      )}
-                      <span>{ing.emoji}</span>
-                      {ing.needsChop && <span className="text-[9px]">🔪</span>}
-                    </span>
-                  );
-                })}
-                <span className="text-[#D4A23C]/90 font-black mx-0.5 text-[9px]">→</span>
-                <span>{appliance.emoji}</span>
-              </div>
-
-              {/* Live Patience Bar (Emerald >50% -> Amber 50-25% -> Pulsing Crimson <25%) */}
-              <div className="mt-1.5 h-1.5 w-full rounded-full bg-[#3A2316] overflow-hidden">
-                <div
-                  className={`h-full transition-[width] duration-150 ${barColor}`}
-                  style={{ width: `${Math.round(ratio * 100)}%` }}
-                />
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Non-Blocking Center-Top Alert Stack: Fire Alert / Rush 30s / Serve Combo / Wrong Dish */}
-      <div className="pointer-events-none absolute top-[122px] sm:top-[136px] inset-x-0 z-25 flex flex-col items-center gap-1.5 px-3">
-        {activeFireCount > 0 && (
-          <div
-            data-testid="kitchen-fire-alert"
-            className="px-3.5 py-1.5 rounded-full bg-[#991B1B]/95 border-2 border-[#FBBF24] text-[#FFFDF9] text-xs sm:text-sm font-black shadow-[0_10px_28px_rgba(220,38,38,0.55)] flex items-center gap-1.5 animate-pulse"
-          >
-            <span aria-hidden="true">🔥</span>
-            <span>{t.kitchenFireAlertPill}</span>
-          </div>
-        )}
-
-        {alertToast && (
-          <div
-            key={alertToast.id}
-            data-testid={
-              alertToast.kind === 'final_30s'
-                ? 'kitchen-final-30s-toast'
-                : 'kitchen-wrong-dish-toast'
-            }
-            className={`px-3.5 py-1.5 rounded-2xl border-2 text-xs sm:text-sm font-black shadow-[0_10px_28px_rgba(0,0,0,0.5)] flex items-center gap-1.5 ${
-              alertToast.kind === 'final_30s'
-                ? 'bg-[#991B1B]/95 border-[#FCA5A5] text-[#FEF2F2] animate-bounce'
-                : 'bg-[#92400E]/95 border-[#FBBF24] text-[#FEF3C7]'
-            }`}
-          >
-            <span aria-hidden="true">{alertToast.kind === 'final_30s' ? '⏱️' : '⚠️'}</span>
-            <span>
-              {alertToast.kind === 'final_30s' ? t.kitchenFinal30sToast : t.kitchenWrongDishToast}
-            </span>
-          </div>
-        )}
-
-        {serveToast && (
-          <div
-            key={serveToast.id}
-            data-testid="kitchen-serve-toast"
-            className="px-4 py-1.5 rounded-2xl bg-[#065F46]/95 border-2 border-[#FCE588] text-[#FFFDF9] text-xs sm:text-sm font-black shadow-[0_10px_28px_rgba(0,0,0,0.5)] flex items-center gap-2 animate-bounce"
-          >
-            <span aria-hidden="true">{KITCHEN_RECIPES[serveToast.dishId].emoji}</span>
-            <span className="tabular-nums">
-              +{serveToast.basePoints}
-              {serveToast.tipBonus > 0 ? ` +${serveToast.tipBonus} ${t.kitchenTipShort}` : ''}
-              {serveToast.comboUsed >= 2 ? ` • ×${serveToast.comboUsed}!` : ` ${t.kitchenPointsShort}!`}
-            </span>
-          </div>
-        )}
-      </div>
-
-      {/* Energetic Synchronized 3-2-1-GO! Launch Countdown Overlay */}
-      {(matchPhase === 'ready' || showGoBanner) && (
+      {/* DEDICATED UNOBSTRUCTED 3D DIORAMA VIEWPORT (Fills 100% of remaining screen below Top Bar) */}
+      <div className="relative flex-1 min-h-0 w-full overflow-hidden">
+        {/* Isolated WebGL Canvas Container (strictly dir="ltr" so Arabic RTL never mirrors 3D controls) */}
         <div
-          data-testid="kitchen-launch-countdown"
-          className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
-        >
-          <div className="px-8 py-4 rounded-3xl bg-[#24160E]/90 border-2 border-[#FCE588] shadow-[0_16px_48px_rgba(0,0,0,0.65)] text-center">
-            <span className="block text-5xl sm:text-6xl font-black text-[#FCE588] drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)] tracking-tight">
-              {showGoBanner ? t.kitchenGoBanner : countdownStep}
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* Bottom Interactive Controls Layer (strictly dir="ltr" so joystick stays bottom-left & buttons stay bottom-right in Arabic RTL) */}
-      <div
-        dir="ltr"
-        className="pointer-events-none absolute bottom-0 inset-x-0 z-20 flex items-end justify-between gap-2 px-3 sm:px-5 pb-[max(12px,env(safe-area-inset-bottom))]"
-      >
-        {/* Bottom-Left: Responsive Virtual Analog Joystick */}
-        <div
-          ref={joystickBaseRef}
+          ref={canvasMountRef}
           dir="ltr"
-          data-testid="kitchen-joystick"
-          onPointerDown={handleJoystickPointerDown}
-          onPointerMove={handleJoystickPointerMove}
-          onPointerUp={handleJoystickPointerEnd}
-          onPointerCancel={handleJoystickPointerEnd}
-          onContextMenu={(e) => e.preventDefault()}
+          data-testid="kitchen-canvas-mount"
+          className="absolute inset-0 w-full h-full"
           style={{ touchAction: 'none' }}
-          className="pointer-events-auto relative w-[104px] h-[104px] sm:w-[116px] sm:h-[116px] rounded-full bg-[#24160E]/80 border-2 border-[#D4A23C]/55 shadow-[0_10px_28px_rgba(0,0,0,0.5)] flex items-center justify-center shrink-0"
-          aria-label={t.kitchenJoystickAria}
-        >
-          <div className="w-14 h-14 rounded-full border border-[#D4A23C]/25 pointer-events-none" />
-          <div
-            className="absolute w-11 h-11 rounded-full bg-[#D4A23C] border-2 border-[#FFF7E8] shadow-[0_4px_12px_rgba(0,0,0,0.5)] pointer-events-none transition-transform duration-75"
-            style={{
-              transform: `translate3d(${joyKnob.x}px, ${joyKnob.y}px, 0)`,
-            }}
-          />
-        </div>
+        />
 
-        {/* Bottom-Center: Compact Live Carry & Target Readout + Desktop Control Hint */}
-        <div className="hidden sm:flex flex-col items-center gap-1.5 mb-1 max-w-lg min-w-0">
-          {(heldInfo || targetLabel) && (
-            <div
-              dir={lang === 'ar' ? 'rtl' : 'ltr'}
-              className="px-3.5 py-1.5 rounded-xl bg-[#24160E]/92 border border-[#D4A23C]/45 text-xs font-extrabold text-[#FAF3E6] flex items-center gap-2.5 shadow-[0_8px_20px_rgba(0,0,0,0.45)]"
-            >
-              {heldInfo && (
-                <span className="text-[#FCE588] whitespace-nowrap">
-                  {heldInfo.emoji} {heldInfo.label}
-                </span>
-              )}
-              {heldInfo && targetLabel && (
-                <span className="text-[#D4A23C]/60" aria-hidden="true">
-                  ·
-                </span>
-              )}
-              {targetLabel && (
-                <span className="text-[#E2CCB0] whitespace-nowrap">{targetLabel}</span>
-              )}
-            </div>
-          )}
-          <p className="text-[11px] font-bold text-[#FAF3E6]/80 drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)] whitespace-nowrap">
-            {t.kitchenControlsHint}
-          </p>
-        </div>
-
-        {/* Bottom-Right Ergonomic 2-Button Thumb Cluster: Secondary Work (🔪/🫧/🧯) + Primary Take/Place (✋) */}
+        {/* Projected Ultra-Compact Overhead Chef Name Pills (Hidden in Solo mode!) */}
         <div
           dir="ltr"
-          data-testid="kitchen-actions-cluster"
-          className="pointer-events-auto flex flex-col items-end gap-1.5 shrink-0"
+          data-testid="kitchen-chef-labels"
+          className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
         >
-          {heldInfo && (
+          {chefLabels.map((lbl) => (
             <div
-              dir={lang === 'ar' ? 'rtl' : 'ltr'}
-              className="sm:hidden px-2.5 py-1 rounded-lg bg-[#24160E]/92 border border-[#D4A23C]/50 text-[11px] font-extrabold text-[#FCE588] whitespace-nowrap shadow-[0_4px_12px_rgba(0,0,0,0.45)]"
+              key={lbl.id}
+              data-testid={`kitchen-chef-label-${lbl.id}`}
+              data-local-chef={lbl.isLocal ? 'true' : 'false'}
+              style={{
+                left: `${lbl.leftPct}%`,
+                top: `${lbl.topPct}%`,
+                transform: 'translate(-50%, -100%)',
+              }}
+              className="absolute flex flex-col items-center"
             >
-              {heldInfo.emoji} {heldInfo.label}
+              <span
+                className="px-1.5 py-0.5 rounded-full border text-[10px] font-black text-[#FFFDF9] shadow-[0_3px_10px_rgba(0,0,0,0.55)] whitespace-nowrap leading-none"
+                style={{
+                  backgroundColor: lbl.pillBgCss,
+                  borderColor: lbl.isLocal ? '#FCE588' : lbl.ringHex,
+                }}
+              >
+                {lbl.name}
+              </span>
+              {lbl.isLocal && (
+                <span
+                  className="text-[9px] leading-none text-[#FCE588] drop-shadow-[0_2px_4px_rgba(0,0,0,0.85)] -mt-0.5"
+                  aria-hidden="true"
+                >
+                  ▼
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+
+        {/* Projected Compact Animated Customer Emotion / Order Mini-Bubbles */}
+        <div
+          dir="ltr"
+          data-testid="kitchen-customer-bubbles"
+          className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+        >
+          {customerBubbles.map((cb) => {
+            const recipe = KITCHEN_RECIPES[cb.dishId];
+            return (
+              <div
+                key={cb.id}
+                data-customer-bubble-kind={cb.kind}
+                style={{
+                  left: `${cb.leftPct}%`,
+                  top: `${cb.topPct}%`,
+                  transform: 'translate(-50%, -100%)',
+                }}
+                className="absolute flex flex-col items-center"
+              >
+                {cb.kind === 'order' && (
+                  <div className="px-1.5 py-0.5 rounded-full bg-[#FFFDF7] border-2 border-[#D4A23C] shadow-[0_4px_12px_rgba(0,0,0,0.5)] text-[12px] leading-none">
+                    {recipe.emoji}
+                  </div>
+                )}
+                {cb.kind === 'impatient' && (
+                  <div className="px-1.5 py-0.5 rounded-full bg-[#78350F] border-2 border-[#FBBF24] text-[#FEF3C7] shadow-[0_4px_12px_rgba(0,0,0,0.5)] text-[11px] font-black leading-none flex items-center gap-0.5">
+                    <span>{recipe.emoji}</span>
+                    <span>⏳</span>
+                  </div>
+                )}
+                {cb.kind === 'furious' && (
+                  <div className="px-1.5 py-0.5 rounded-full bg-[#991B1B] border-2 border-[#FCA5A5] text-[#FFFDF9] shadow-[0_0_14px_rgba(239,68,68,0.8)] text-[12px] font-black leading-none animate-bounce">
+                    💢
+                  </div>
+                )}
+                {cb.kind === 'happy' && (
+                  <div className="px-1.5 py-0.5 rounded-full bg-[#065F46] border-2 border-[#FCE588] text-[#FCE588] shadow-[0_0_12px_rgba(252,229,136,0.7)] text-[12px] font-black leading-none animate-bounce">
+                    💛
+                  </div>
+                )}
+                {cb.kind === 'angry_leave' && (
+                  <div className="px-1.5 py-0.5 rounded-full bg-[#7F1D1D] border-2 border-[#EF4444] text-[#FEF2F2] shadow-[0_4px_12px_rgba(0,0,0,0.55)] text-[12px] font-black leading-none">
+                    😤
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {/* Projected World-to-Screen Floating Station Badges (Minimalist Circular Pie Timers) */}
+        <div
+          dir="ltr"
+          data-testid="kitchen-station-badges"
+          className="pointer-events-none absolute inset-0 z-10 overflow-hidden"
+        >
+          {stationBadges.map((badge) => {
+            const pct = Math.max(0, Math.min(1, badge.progress ?? 0));
+            const wedgeRadius = 11.5;
+            const circumference = 2 * Math.PI * wedgeRadius;
+            const renderPieTimer = (
+              wedgeColor: string,
+              ringColor: string,
+              icon: string | null,
+              pulse = false,
+            ) => (
+              <div
+                className={`relative w-9 h-9 rounded-full bg-[#2A190F]/95 border-2 shadow-[0_4px_12px_rgba(0,0,0,0.62)] flex items-center justify-center ${
+                  pulse ? 'animate-pulse' : ''
+                }`}
+                style={{ borderColor: ringColor }}
+              >
+                <svg viewBox="0 0 32 32" className="w-7 h-7 -rotate-90" aria-hidden="true">
+                  <circle cx="16" cy="16" r={wedgeRadius} fill="#342014" />
+                  <circle
+                    cx="16"
+                    cy="16"
+                    r={wedgeRadius / 2}
+                    fill="none"
+                    stroke={wedgeColor}
+                    strokeWidth={wedgeRadius}
+                    strokeDasharray={`${pct * (circumference / 2)} ${circumference / 2}`}
+                  />
+                </svg>
+                {icon && (
+                  <span
+                    className="absolute inset-0 flex items-center justify-center text-[11px] leading-none drop-shadow-[0_1px_2px_rgba(0,0,0,0.9)]"
+                    aria-hidden="true"
+                  >
+                    {icon}
+                  </span>
+                )}
+              </div>
+            );
+
+            return (
+              <div
+                key={badge.key}
+                data-badge-kind={badge.kind}
+                style={{
+                  left: `${badge.leftPct}%`,
+                  top: `${badge.topPct}%`,
+                  transform: 'translate(-50%, -100%)',
+                }}
+                className="absolute flex flex-col items-center gap-0.5"
+              >
+                {badge.kind === 'fire' && renderPieTimer('#FB923C', '#FBBF24', '🔥', true)}
+
+                {badge.kind === 'chop' && renderPieTimer('#F6D88C', '#FAF0D4', null)}
+
+                {badge.kind === 'cook' && renderPieTimer('#F5CF74', '#FAF0D4', null)}
+
+                {badge.kind === 'ready' && (
+                  <div className="w-8 h-8 rounded-full bg-[#059669] border-2 border-[#FAF0D4] text-[#FFFDF9] text-[14px] font-black shadow-[0_0_14px_rgba(16,185,129,0.85)] flex items-center justify-center animate-bounce">
+                    ✓
+                  </div>
+                )}
+
+                {badge.kind === 'burning' && renderPieTimer('#EF4444', '#FCA5A5', '⚠️', true)}
+
+                {badge.kind === 'burnt' && (
+                  <div className="px-2 py-0.5 rounded-full bg-[#23140B]/95 border border-[#EF4444]/85 text-[#FCA5A5] text-[11px] font-black shadow-md flex items-center gap-1">
+                    <span aria-hidden="true">🗑️</span>
+                    <span>{t.kitchenItemBurntLabel}</span>
+                  </div>
+                )}
+
+                {badge.kind === 'couscous_slots' && (
+                  <div className="px-1.5 py-0.5 rounded-full bg-[#23140B]/95 border border-[#F5E2B8]/75 shadow-md flex items-center gap-1 text-[11px] font-black">
+                    <span
+                      className={`px-1 rounded-full ${
+                        badge.hasMeat
+                          ? 'bg-[#059669] text-[#FFFDF9]'
+                          : 'bg-[#3A2316] text-[#E2CCB0]/85'
+                      }`}
+                    >
+                      🥩{badge.hasMeat ? '✓' : ''}
+                    </span>
+                    <span
+                      className={`px-1 rounded-full ${
+                        badge.hasVeggies
+                          ? 'bg-[#059669] text-[#FFFDF9]'
+                          : 'bg-[#3A2316] text-[#E2CCB0]/85'
+                      }`}
+                    >
+                      🥕{badge.hasVeggies ? '✓' : ''}
+                    </span>
+                  </div>
+                )}
+
+                {badge.kind === 'wash' && (
+                  <div className="flex items-center gap-1">
+                    {(badge.progress ?? 0) > 0 ? (
+                      renderPieTimer('#2DD4BF', '#F5E2B8', '🫧')
+                    ) : (
+                      <div className="px-1.5 py-0.5 rounded-full bg-[#23140B]/95 border border-[#2DD4BF]/80 shadow-md text-[11px] font-black text-[#A7F3D0] whitespace-nowrap">
+                        🫧×{badge.dirtyCount ?? 1}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {badge.kind === 'dirty_stack' && (
+                  <div className="px-1.5 py-0.5 rounded-full bg-[#23140B]/95 border border-[#F5E2B8]/75 text-[#FDE68A] text-[10px] font-black shadow-md">
+                    🍽️×{badge.dirtyCount ?? 1}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {contextLost && (
+          <div
+            dir={lang === 'ar' ? 'rtl' : 'ltr'}
+            data-testid="kitchen-webgl-recovering"
+            className="absolute inset-0 z-30 flex items-center justify-center bg-[#2B1911]/95 text-[#FAF3E6] p-6 text-center"
+          >
+            <p className="px-4 py-2 rounded-2xl bg-[#24160E] border border-[#D4A23C]/55 text-sm font-extrabold text-[#FCE588]">
+              {t.kitchenWebglRecovering}
+            </p>
+          </div>
+        )}
+
+        {/* Non-Blocking Center-Top Alert Stack: Fire Alert / Rush 30s / Serve Combo / Wrong Dish */}
+        <div className="pointer-events-none absolute top-2.5 inset-x-0 z-20 flex flex-col items-center gap-1.5 px-3">
+          {activeFireCount > 0 && (
+            <div
+              data-testid="kitchen-fire-alert"
+              className="px-3.5 py-1 rounded-full bg-[#991B1B]/95 border-2 border-[#FBBF24] text-[#FFFDF9] text-xs sm:text-sm font-black shadow-[0_8px_22px_rgba(220,38,38,0.55)] flex items-center gap-1.5 animate-pulse"
+            >
+              <span aria-hidden="true">🔥</span>
+              <span>{t.kitchenFireAlertPill}</span>
             </div>
           )}
-          <div className="flex items-end gap-2">
-            {/* Secondary Contextual Hold Button: Chop / Wash / Spray CO₂ Extinguisher */}
-            <button
-              type="button"
-              data-testid="kitchen-work-btn"
-              onPointerDown={handleWorkPointerDown}
-              onPointerUp={handleWorkPointerEnd}
-              onPointerCancel={handleWorkPointerEnd}
-              onContextMenu={(e) => e.preventDefault()}
-              style={{ touchAction: 'none' }}
-              className={`min-h-[68px] min-w-[68px] px-3 py-2 rounded-2xl border-2 text-[11px] sm:text-xs font-black shadow-[0_10px_28px_rgba(0,0,0,0.5)] transition-transform flex flex-col items-center justify-center gap-0.5 cursor-pointer select-none ${
-                workBtnPressed ? 'scale-95' : ''
-              } ${
-                workContext === 'extinguish'
-                  ? 'bg-[#0284C7] hover:bg-[#0369A1] border-[#E0F2FE] text-[#FFFDF9] shadow-[0_0_20px_rgba(56,189,248,0.65)]'
-                  : workContext === 'chop'
-                    ? 'bg-[#059669] hover:bg-[#047857] border-[#FCE588] text-[#FFFDF9] shadow-[0_0_18px_rgba(16,185,129,0.5)]'
-                    : workContext === 'wash'
-                      ? 'bg-[#0D9488] hover:bg-[#0F766E] border-[#99F6E4] text-[#FFFDF9] shadow-[0_0_18px_rgba(45,212,191,0.5)]'
-                      : 'bg-[#2B1A10]/90 border-[#D4A23C]/40 text-[#E2CCB0]/85'
-              }`}
-            >
-              <span className="text-xl leading-none" aria-hidden="true">
-                {workBtnEmoji}
-              </span>
-              <span className="whitespace-nowrap leading-tight">{workBtnText}</span>
-            </button>
 
-            {/* Primary Tactile Take / Place / Plate / Serve Button */}
-            <button
-              type="button"
-              data-testid="kitchen-interact-btn"
-              onClick={(e) => {
-                e.currentTarget.blur();
-                triggerPrimaryInteract();
-              }}
-              onContextMenu={(e) => e.preventDefault()}
-              style={{ touchAction: 'none' }}
-              className={`min-h-[68px] min-w-[68px] px-3.5 py-2 rounded-2xl border-2 text-[11px] sm:text-xs font-black shadow-[0_10px_28px_rgba(0,0,0,0.5)] active:scale-95 transition-transform flex flex-col items-center justify-center gap-0.5 cursor-pointer select-none ${
-                targetTile
-                  ? 'bg-[#C2410C] hover:bg-[#9A3412] border-[#FCE588] text-[#FFFDF9]'
-                  : 'bg-[#3A2316]/90 border-[#D4A23C]/45 text-[#E2CCB0]'
+          {alertToast && (
+            <div
+              key={alertToast.id}
+              data-testid={
+                alertToast.kind === 'final_30s'
+                  ? 'kitchen-final-30s-toast'
+                  : 'kitchen-wrong-dish-toast'
+              }
+              className={`px-3.5 py-1 rounded-2xl border-2 text-xs sm:text-sm font-black shadow-[0_8px_22px_rgba(0,0,0,0.5)] flex items-center gap-1.5 ${
+                alertToast.kind === 'final_30s'
+                  ? 'bg-[#991B1B]/95 border-[#FCA5A5] text-[#FEF2F2] animate-bounce'
+                  : 'bg-[#92400E]/95 border-[#FBBF24] text-[#FEF3C7]'
               }`}
             >
-              <span className="text-xl leading-none" aria-hidden="true">
-                ✋
+              <span aria-hidden="true">{alertToast.kind === 'final_30s' ? '⏱️' : '⚠️'}</span>
+              <span>
+                {alertToast.kind === 'final_30s' ? t.kitchenFinal30sToast : t.kitchenWrongDishToast}
               </span>
-              <span className="whitespace-nowrap leading-tight">{t.kitchenTakePlaceBtn}</span>
-            </button>
+            </div>
+          )}
+
+          {serveToast && (
+            <div
+              key={serveToast.id}
+              data-testid="kitchen-serve-toast"
+              className="px-3.5 py-1 rounded-2xl bg-[#065F46]/95 border-2 border-[#FCE588] text-[#FFFDF9] text-xs sm:text-sm font-black shadow-[0_8px_22px_rgba(0,0,0,0.5)] flex items-center gap-2 animate-bounce"
+            >
+              <span aria-hidden="true">{KITCHEN_RECIPES[serveToast.dishId].emoji}</span>
+              <span className="tabular-nums">
+                +{serveToast.basePoints}
+                {serveToast.tipBonus > 0 ? ` +${serveToast.tipBonus} ${t.kitchenTipShort}` : ''}
+                {serveToast.comboUsed >= 2 ? ` • ×${serveToast.comboUsed}!` : ` ${t.kitchenPointsShort}!`}
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Energetic Synchronized 3-2-1-GO! Launch Countdown Overlay */}
+        {(matchPhase === 'ready' || showGoBanner) && (
+          <div
+            data-testid="kitchen-launch-countdown"
+            className="pointer-events-none absolute inset-0 z-30 flex items-center justify-center"
+          >
+            <div className="px-7 py-3.5 rounded-3xl bg-[#24160E]/92 border-2 border-[#FCE588] shadow-[0_14px_40px_rgba(0,0,0,0.65)] text-center">
+              <span className="block text-5xl sm:text-6xl font-black text-[#FCE588] drop-shadow-[0_4px_12px_rgba(0,0,0,0.6)] tracking-tight">
+                {showGoBanner ? t.kitchenGoBanner : countdownStep}
+              </span>
+            </div>
+          </div>
+        )}
+
+        {/* Bottom Interactive Controls Layer (strictly dir="ltr" so joystick stays bottom-left & buttons stay bottom-right in Arabic RTL) */}
+        <div
+          dir="ltr"
+          className="pointer-events-none absolute bottom-0 inset-x-0 z-20 flex items-end justify-between gap-2 px-3 sm:px-4 pb-[max(10px,env(safe-area-inset-bottom))]"
+        >
+          {/* Bottom-Left: Responsive Virtual Analog Joystick */}
+          <div
+            ref={joystickBaseRef}
+            dir="ltr"
+            data-testid="kitchen-joystick"
+            onPointerDown={handleJoystickPointerDown}
+            onPointerMove={handleJoystickPointerMove}
+            onPointerUp={handleJoystickPointerEnd}
+            onPointerCancel={handleJoystickPointerEnd}
+            onContextMenu={(e) => e.preventDefault()}
+            style={{ touchAction: 'none' }}
+            className="pointer-events-auto relative w-[92px] h-[92px] sm:w-[104px] sm:h-[104px] rounded-full bg-[#24160E]/82 border-2 border-[#D4A23C]/55 shadow-[0_8px_22px_rgba(0,0,0,0.5)] flex items-center justify-center shrink-0"
+            aria-label={t.kitchenJoystickAria}
+          >
+            <div className="w-12 h-12 rounded-full border border-[#D4A23C]/25 pointer-events-none" />
+            <div
+              className="absolute w-10 h-10 rounded-full bg-[#D4A23C] border-2 border-[#FFF7E8] shadow-[0_4px_10px_rgba(0,0,0,0.5)] pointer-events-none transition-transform duration-75"
+              style={{
+                transform: `translate3d(${joyKnob.x}px, ${joyKnob.y}px, 0)`,
+              }}
+            />
+          </div>
+
+          {/* Bottom-Center: Compact Live Carry/Target Pill + Subtle Desktop-Only Keyboard Hint */}
+          <div className="hidden md:flex flex-col items-center gap-1 mb-0.5 max-w-md min-w-0">
+            {(heldInfo || targetLabel) && (
+              <div
+                dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                className="px-3 py-1 rounded-xl bg-[#24160E]/92 border border-[#D4A23C]/45 text-[11px] font-extrabold text-[#FAF3E6] flex items-center gap-2 shadow-[0_6px_16px_rgba(0,0,0,0.45)]"
+              >
+                {heldInfo && (
+                  <span className="text-[#FCE588] whitespace-nowrap">
+                    {heldInfo.emoji} {heldInfo.label}
+                  </span>
+                )}
+                {heldInfo && targetLabel && (
+                  <span className="text-[#D4A23C]/60" aria-hidden="true">
+                    ·
+                  </span>
+                )}
+                {targetLabel && (
+                  <span className="text-[#E2CCB0] whitespace-nowrap">{targetLabel}</span>
+                )}
+              </div>
+            )}
+            <p className="hidden lg:inline-flex px-2.5 py-0.5 rounded-full bg-[#1A120E]/75 text-[10px] font-bold text-[#FAF3E6]/75 whitespace-nowrap">
+              {t.kitchenControlsHint}
+            </p>
+          </div>
+
+          {/* Bottom-Right Ergonomic 2-Button Thumb Cluster: Secondary Work (🔪/🫧/🧯) + Primary Take/Place (✋) */}
+          <div
+            dir="ltr"
+            data-testid="kitchen-actions-cluster"
+            className="pointer-events-auto flex flex-col items-end gap-1 shrink-0"
+          >
+            {heldInfo && (
+              <div
+                dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                className="md:hidden px-2 py-0.5 rounded-lg bg-[#24160E]/92 border border-[#D4A23C]/50 text-[10px] font-extrabold text-[#FCE588] whitespace-nowrap shadow-[0_4px_10px_rgba(0,0,0,0.45)]"
+              >
+                {heldInfo.emoji} {heldInfo.label}
+              </div>
+            )}
+            <div className="flex items-end gap-2">
+              {/* Secondary Contextual Hold Button: Chop / Wash / Spray CO₂ Extinguisher */}
+              <button
+                type="button"
+                data-testid="kitchen-work-btn"
+                onPointerDown={handleWorkPointerDown}
+                onPointerUp={handleWorkPointerEnd}
+                onPointerCancel={handleWorkPointerEnd}
+                onContextMenu={(e) => e.preventDefault()}
+                style={{ touchAction: 'none' }}
+                className={`min-h-[60px] min-w-[60px] sm:min-h-[64px] sm:min-w-[64px] px-2.5 py-1.5 rounded-2xl border-2 text-[10px] sm:text-[11px] font-black shadow-[0_8px_22px_rgba(0,0,0,0.5)] transition-transform flex flex-col items-center justify-center gap-0.5 cursor-pointer select-none ${
+                  workBtnPressed ? 'scale-95' : ''
+                } ${
+                  workContext === 'extinguish'
+                    ? 'bg-[#0284C7] hover:bg-[#0369A1] border-[#E0F2FE] text-[#FFFDF9] shadow-[0_0_20px_rgba(56,189,248,0.65)]'
+                    : workContext === 'chop'
+                      ? 'bg-[#059669] hover:bg-[#047857] border-[#FCE588] text-[#FFFDF9] shadow-[0_0_18px_rgba(16,185,129,0.5)]'
+                      : workContext === 'wash'
+                        ? 'bg-[#0D9488] hover:bg-[#0F766E] border-[#99F6E4] text-[#FFFDF9] shadow-[0_0_18px_rgba(45,212,191,0.5)]'
+                        : 'bg-[#2B1A10]/92 border-[#D4A23C]/40 text-[#E2CCB0]/85'
+                }`}
+              >
+                <span className="text-lg sm:text-xl leading-none" aria-hidden="true">
+                  {workBtnEmoji}
+                </span>
+                <span className="whitespace-nowrap leading-tight">{workBtnText}</span>
+              </button>
+
+              {/* Primary Tactile Take / Place / Plate / Serve Button */}
+              <button
+                type="button"
+                data-testid="kitchen-interact-btn"
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  triggerPrimaryInteract();
+                }}
+                onContextMenu={(e) => e.preventDefault()}
+                style={{ touchAction: 'none' }}
+                className={`min-h-[60px] min-w-[60px] sm:min-h-[64px] sm:min-w-[64px] px-3 py-1.5 rounded-2xl border-2 text-[10px] sm:text-[11px] font-black shadow-[0_8px_22px_rgba(0,0,0,0.5)] active:scale-95 transition-transform flex flex-col items-center justify-center gap-0.5 cursor-pointer select-none ${
+                  targetTile
+                    ? 'bg-[#C2410C] hover:bg-[#9A3412] border-[#FCE588] text-[#FFFDF9]'
+                    : 'bg-[#3A2316]/92 border-[#D4A23C]/45 text-[#E2CCB0]'
+                }`}
+              >
+                <span className="text-lg sm:text-xl leading-none" aria-hidden="true">
+                  ✋
+                </span>
+                <span className="whitespace-nowrap leading-tight">{t.kitchenTakePlaceBtn}</span>
+              </button>
+            </div>
           </div>
         </div>
       </div>

@@ -9,6 +9,7 @@ import {
   POOL_CUSHION_VISUALS,
   POOL_FIXED_DT,
   POOL_FIXED_SUBSTEPS,
+  POOL_FOOT_SPOT_X,
   POOL_FOOT_SPOT_Y,
   POOL_HEAD_STRING_X,
   POOL_JAW_POSTS,
@@ -29,8 +30,10 @@ import {
   createLegalRackBalls,
   findSafeCueBallPlacement,
   hydratePoolBalls,
+  isCueBallPlacementValid,
   quatToBasis3x3,
   quatToBasis3x3Into,
+  respotPoolBall,
   simulateShotToRest,
   slerpBallQuaternionInto,
   stepPoolSimulation,
@@ -43,6 +46,7 @@ import {
   computeAiPoolShot,
   computeNextChallengerRotation,
   computePlayerAccuracyPct,
+  isLegalPoolTargetBall,
   createInitialPoolState,
   evaluatePoolShotOutcome,
   getPoolBallGroup,
@@ -1494,8 +1498,251 @@ test('strict open-table break rule: pocketing balls on legal break keeps turn AN
   assert.equal(afterNextShot.groups['1'], 'solids');
 });
 
+test('official 8-ball on break re-spots cleanly on foot spot without instant win/loss, handles scratch, and avoids overlap', () => {
+  const initial = createInitialPoolState(
+    [
+      { seat: 0, name: 'Host', isAi: false },
+      { seat: 1, name: 'Guest', isAi: false },
+    ],
+    { guideEnabled: true, tableSkin: 'classic', rackSeed: 88888 },
+    1000,
+  );
 
+  // Move all balls slightly away from foot spot except ball 2 occupying exact foot spot to test nudging!
+  const restingAfterBreak = initial.balls.map((b) => {
+    if (b.id === 8) return { ...b, pocketed: true };
+    if (b.id === 2) return { ...b, x: POOL_FOOT_SPOT_X, y: POOL_FOOT_SPOT_Y, pocketed: false };
+    return { ...b, x: 180 + b.id * 28, y: 110, pocketed: false };
+  });
 
+  // 1. Clean 8-ball pocketed on break -> re-spotted, shooter keeps turn, table stays OPEN, no GAME_OVER
+  const cleanRes = evaluatePoolShotOutcome(
+    initial,
+    {
+      firstHitBallId: 1,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [1, 2, 8],
+      pocketedBallIds: [8],
+      pocketedDetails: [{ ballId: 8, pocketIndex: 2, hitRailAfterCueContact: false }],
+    },
+    restingAfterBreak,
+    2000,
+  );
+  assert.equal(cleanRes.phase, 'AIMING');
+  assert.equal(cleanRes.winnerSeat, null);
+  assert.equal(cleanRes.turnSeat, 0);
+  assert.equal(cleanRes.isBreakShot, false);
+  assert.equal(cleanRes.ballInHand, false);
+  assert.equal(cleanRes.groups['0'], null);
+  assert.equal(cleanRes.groups['1'], null);
+  assert.equal(cleanRes.lastEvent?.kind, 'eight_respot');
+  assert.equal(cleanRes.pocketedOrder.includes(8), false);
 
+  const respotted8 = cleanRes.balls.find((b) => b.id === 8)!;
+  const blocker2 = cleanRes.balls.find((b) => b.id === 2)!;
+  assert.equal(respotted8.pocketed, false);
+  assert.ok(
+    Math.hypot(respotted8.x - blocker2.x, respotted8.y - blocker2.y) >= POOL_BALL_RADIUS * 2 + 1,
+    'Re-spotted 8-ball must not overlap ball occupying the foot spot',
+  );
 
+  // 2. 8-ball + cue ball scratch on break -> re-spots 8-ball AND awards opponent Ball-in-Hand (no instant loss)
+  const scratchRes = evaluatePoolShotOutcome(
+    initial,
+    {
+      firstHitBallId: 1,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [1, 8],
+      pocketedBallIds: [8, 0],
+      pocketedDetails: [{ ballId: 8, pocketIndex: 2, hitRailAfterCueContact: false }],
+    },
+    restingAfterBreak.map((b) => (b.id === 0 ? { ...b, pocketed: true } : b)),
+    3000,
+  );
+  assert.equal(scratchRes.phase, 'BALL_IN_HAND');
+  assert.equal(scratchRes.winnerSeat, null);
+  assert.equal(scratchRes.turnSeat, 1);
+  assert.equal(scratchRes.ballInHand, true);
+  assert.equal(scratchRes.ballInHandBehindHeadString, false);
+  assert.equal(scratchRes.isBreakShot, false);
+  assert.equal(scratchRes.balls.find((b) => b.id === 8)?.pocketed, false);
+  assert.equal(scratchRes.balls.find((b) => b.id === 0)?.pocketed, false);
+  assert.equal(scratchRes.lastEvent?.foulReason, 'scratch');
 
+  // Direct respotPoolBall check on empty foot spot -> lands exactly on foot spot
+  const openSpotBalls = initial.balls.map((b) =>
+    b.id === 8 ? { ...b, pocketed: true } : { ...b, x: 100 + b.id * 22, y: 80, pocketed: false },
+  );
+  const respotted = respotPoolBall(openSpotBalls, 8);
+  const eight = respotted.find((b) => b.id === 8)!;
+  assert.equal(eight.pocketed, false);
+  assert.equal(eight.x, POOL_FOOT_SPOT_X);
+  assert.equal(eight.y, POOL_FOOT_SPOT_Y);
+});
+
+test('isLegalPoolTargetBall enforces Forbidden Target Sign (⊘) legality across break, open, assigned, and 8-ball states', () => {
+  const base = createInitialPoolState(
+    [
+      { seat: 0, name: 'Host', isAi: false },
+      { seat: 1, name: 'Guest', isAi: false },
+    ],
+    { guideEnabled: true, tableSkin: 'classic', rackSeed: 12345 },
+    1000,
+  );
+
+  // 1. Break shot: every object ball 1..15 is legal (including 8-ball); cue ball 0 is false
+  assert.equal(isLegalPoolTargetBall(base, 0, 0), false);
+  for (let id = 1; id <= 15; id += 1) {
+    assert.equal(isLegalPoolTargetBall(base, 0, id), true, `Break shot should allow ball #${id}`);
+  }
+
+  // 2. Post-break open table: 1..7 and 9..15 legal; 8-ball FORBIDDEN
+  const openState = { ...base, isBreakShot: false };
+  for (let id = 1; id <= 7; id += 1) {
+    assert.equal(isLegalPoolTargetBall(openState, 0, id), true);
+  }
+  for (let id = 9; id <= 15; id += 1) {
+    assert.equal(isLegalPoolTargetBall(openState, 0, id), true);
+  }
+  assert.equal(isLegalPoolTargetBall(openState, 0, 8), false, '8-ball is forbidden on post-break open table');
+
+  // 3. Assigned group (Seat 0 = solids, Seat 1 = stripes) with balls remaining
+  const assignedState = {
+    ...openState,
+    groups: { '0': 'solids' as const, '1': 'stripes' as const },
+  };
+  assert.equal(isLegalPoolTargetBall(assignedState, 0, 3), true);
+  assert.equal(isLegalPoolTargetBall(assignedState, 0, 11), false, 'Opponent stripe is forbidden for solids player');
+  assert.equal(isLegalPoolTargetBall(assignedState, 0, 8), false, '8-ball is forbidden while solids remain');
+  assert.equal(isLegalPoolTargetBall(assignedState, 1, 11), true);
+  assert.equal(isLegalPoolTargetBall(assignedState, 1, 3), false, 'Opponent solid is forbidden for stripes player');
+
+  // 4. Assigned group cleared (Seat 0 has 0 solids left -> shooting for 8-ball)
+  const clearedState = {
+    ...assignedState,
+    balls: assignedState.balls.map((b) => (b.id >= 1 && b.id <= 7 ? { ...b, pocketed: true } : b)),
+  };
+  assert.equal(isLegalPoolTargetBall(clearedState, 0, 8), true, '8-ball becomes legal once group cleared');
+  assert.equal(isLegalPoolTargetBall(clearedState, 0, 12), false, 'Opponent stripes remain forbidden when on 8-ball');
+});
+
+test('isCueBallPlacementValid validates cushion margins, head-string kitchen, and non-overlap clearance', () => {
+  const balls = [
+    { id: 0, x: 200, y: 200, pocketed: false },
+    { id: 4, x: 420, y: 230, pocketed: false },
+  ];
+  assert.equal(isCueBallPlacementValid(balls, 200, 200, false), true);
+  assert.equal(isCueBallPlacementValid(balls, 420, 230, false), false, 'Direct overlap with ball 4 must be invalid');
+  assert.equal(isCueBallPlacementValid(balls, 420 + POOL_BALL_RADIUS, 230, false), false, 'Partial overlap must be invalid');
+  assert.equal(isCueBallPlacementValid(balls, 5, 230, false), false, 'Inside cushion margin must be invalid');
+  assert.equal(isCueBallPlacementValid(balls, POOL_HEAD_STRING_X + 20, 230, true), false, 'Past head string must be invalid on break');
+  assert.equal(isCueBallPlacementValid(balls, POOL_HEAD_STRING_X - POOL_BALL_RADIUS - 5, 230, true), true);
+});
+
+test('multi-turn switching alternates cleanly between players and never locks on a single player', () => {
+  let state = createInitialPoolState(
+    [
+      { seat: 0, name: 'Host', isAi: false },
+      { seat: 1, name: 'Guest', isAi: false },
+    ],
+    { guideEnabled: true, tableSkin: 'classic', rackSeed: 40404 },
+    1000,
+  );
+  assert.equal(state.turnSeat, 0);
+  assert.equal(state.shotCount, 0);
+
+  // Turn 1: Host dry break -> switches to Guest (seat 1)
+  state = evaluatePoolShotOutcome(
+    state,
+    {
+      firstHitBallId: 1,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [1, 2, 3, 4],
+      pocketedBallIds: [],
+      pocketedDetails: [],
+    },
+    state.balls,
+    2000,
+  );
+  assert.equal(state.turnSeat, 1, 'Dry break must pass turn to Guest');
+  assert.equal(state.shotCount, 1);
+  assert.equal(state.ballInHand, false);
+
+  // Turn 2: Guest pockets both stripe #11 first and solid #2 on open table -> assigned STRIPES & keeps turn!
+  state = evaluatePoolShotOutcome(
+    state,
+    {
+      firstHitBallId: 11,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [11],
+      pocketedBallIds: [11, 2],
+      pocketedDetails: [
+        { ballId: 11, pocketIndex: 2, hitRailAfterCueContact: false },
+        { ballId: 2, pocketIndex: 5, hitRailAfterCueContact: false },
+      ],
+    },
+    state.balls.map((b) => (b.id === 11 || b.id === 2 ? { ...b, pocketed: true } : b)),
+    3000,
+  );
+  assert.equal(state.turnSeat, 1, 'Guest keeps turn after legal open-table pot');
+  assert.equal(state.groups['1'], 'stripes');
+  assert.equal(state.groups['0'], 'solids');
+  assert.equal(state.shotCount, 2);
+
+  // Turn 3: Guest hits Host solid #3 first -> wrong_ball foul -> Host gets turn + Ball-in-Hand!
+  state = evaluatePoolShotOutcome(
+    state,
+    {
+      firstHitBallId: 3,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [3],
+      pocketedBallIds: [],
+      pocketedDetails: [],
+    },
+    state.balls,
+    4000,
+  );
+  assert.equal(state.turnSeat, 0, 'Foul must pass turn back to Host');
+  assert.equal(state.ballInHand, true);
+  assert.equal(state.phase, 'BALL_IN_HAND');
+  assert.equal(state.lastEvent?.foulReason, 'wrong_ball');
+  assert.equal(state.shotCount, 3);
+
+  // Turn 4: Host misses cleanly -> switches back to Guest without Ball-in-Hand!
+  state = evaluatePoolShotOutcome(
+    state,
+    {
+      firstHitBallId: 4,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [4],
+      pocketedBallIds: [],
+      pocketedDetails: [],
+    },
+    state.balls,
+    5000,
+  );
+  assert.equal(state.turnSeat, 1, 'Clean miss must pass turn back to Guest');
+  assert.equal(state.ballInHand, false);
+  assert.equal(state.phase, 'AIMING');
+  assert.equal(state.shotCount, 4);
+});
+
+test('new pool foul, re-spot, and Ball-in-Hand confirmation translations are pure FR/EN/AR with zero Latin leakage in AR', () => {
+  const newKeys = [
+    'poolPlaceConfirm',
+    'poolFoulNoHit',
+    'poolFoulWrongBall',
+    'poolFoulNoRail',
+    'poolFoulIllegalBreak',
+    'poolEightRespot',
+    'poolWaitingTurn',
+  ] as const;
+
+  for (const key of newKeys) {
+    assert.ok(TRANSLATIONS.fr[key].trim().length > 0, `Missing FR key ${key}`);
+    assert.ok(TRANSLATIONS.en[key].trim().length > 0, `Missing EN key ${key}`);
+    assert.ok(TRANSLATIONS.ar[key].trim().length > 0, `Missing AR key ${key}`);
+    assert.ok(/[\u0600-\u06FF]/.test(TRANSLATIONS.ar[key]), `AR key ${key} must contain Arabic script`);
+    assert.equal(/[A-Za-z]/.test(TRANSLATIONS.ar[key]), false, `AR key ${key} must have ZERO Latin letters: ${TRANSLATIONS.ar[key]}`);
+  }
+});

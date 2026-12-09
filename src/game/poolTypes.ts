@@ -109,6 +109,7 @@ export type PoolEventKind =
   | 'assigned'
   | 'foul'
   | 'scratch'
+  | 'eight_respot'
   | 'eight_win'
   | 'eight_loss';
 
@@ -157,6 +158,8 @@ export interface PoolState {
   stateVersion: number;
   phase: PoolPhase;
   guideEnabled: boolean;
+  /** Synced mutual-agreement flag for the 8-Ball Precision Aiming Arrow (mirrors guideEnabled) */
+  enableAimGuide?: boolean;
   tableSkin: PoolTableSkin;
   /** Optional 30-second competitive shot clock (defaults ON in multiplayer, optional in Solo) */
   shotClockEnabled?: boolean;
@@ -199,6 +202,7 @@ export interface PoolState {
 
 export interface PoolLaunchOptions {
   guideEnabled: boolean;
+  enableAimGuide?: boolean;
   tableSkin: PoolTableSkin;
   shotClockEnabled?: boolean;
   callPocketEnabled?: boolean;

@@ -26,6 +26,7 @@ import {
   isPairOfferer,
   isPolitePeer,
   NO_AUDIO_PACKETS_GRACE_MS,
+  PEER_HARD_RECREATE_MS,
   parseMeteredTurnServers,
   parseRoomVoiceField,
   parseRoomVoicePairs,
@@ -45,20 +46,22 @@ test('ICE_SERVERS includes Google, Cloudflare & Twilio STUN defaults, pool size 
     'stun:stun.l.google.com:19302',
     'stun:stun1.l.google.com:19302',
     'stun:stun2.l.google.com:19302',
+    'stun:stun3.l.google.com:19302',
+    'stun:stun4.l.google.com:19302',
     'stun:stun.cloudflare.com:3478',
     'stun:global.stun.twilio.com:3478',
   ]);
 
   const withoutTurn = buildVoiceIceServers({});
-  assert.equal(withoutTurn.length, 5);
+  assert.equal(withoutTurn.length, 7);
 
   const withTurn = buildVoiceIceServers({
     VITE_TURN_URL: 'turn:relay.example.com:3478',
     VITE_TURN_USERNAME: 'duo-user',
     VITE_TURN_CREDENTIAL: 'duo-secret',
   });
-  assert.equal(withTurn.length, 6);
-  assert.deepEqual(withTurn[5], {
+  assert.equal(withTurn.length, 8);
+  assert.deepEqual(withTurn[7], {
     urls: 'turn:relay.example.com:3478',
     username: 'duo-user',
     credential: 'duo-secret',
@@ -116,8 +119,8 @@ test('parseMeteredTurnServers & resolveVoiceIceServers append Metered TURN/TURNS
     { VITE_METERED_API_URL: 'https://demo.metered.live/api/v1/turn/credentials?apiKey=test' },
     okFetch,
   );
-  // 5 default STUN + 3 Metered TURN/TURNS entries
-  assert.equal(resolved.length, 8);
+  // 7 default STUN + 3 Metered TURN/TURNS entries
+  assert.equal(resolved.length, 10);
   assert.ok(
     resolved.some(
       (s) => s.urls === 'turns:global.relay.metered.ca:443?transport=tcp' && s.username === 'u1',
@@ -132,7 +135,7 @@ test('parseMeteredTurnServers & resolveVoiceIceServers append Metered TURN/TURNS
     { VITE_METERED_API_URL: 'https://demo.metered.live/api/v1/turn/credentials?apiKey=test' },
     failingFetch,
   );
-  assert.equal(fallback.length, 5);
+  assert.equal(fallback.length, 7);
 
   // Timeout aborts cleanly and returns []
   const slowFetch = (async (_url: string, init?: RequestInit) => {
@@ -334,8 +337,9 @@ test('IceRestartLimiter enforces exponential backoff (2s, 4s, 8s) up to 4 attemp
   assert.equal(limiter.canAttempt(100_000), true);
 });
 
-test('deriveVoiceConnectionStatus classifies direct live, 4G relay, 3000ms disconnect grace, reconnecting, and blocked-failed accurately', () => {
-  assert.equal(DISCONNECT_GRACE_MS, 3000);
+test('deriveVoiceConnectionStatus classifies direct live, 4G relay, 3500ms disconnect grace, reconnecting, and blocked-failed accurately', () => {
+  assert.equal(DISCONNECT_GRACE_MS, 3500);
+  assert.equal(PEER_HARD_RECREATE_MS, 7000);
 
   // 1. Not in Duo room -> idle
   assert.equal(

@@ -67,6 +67,11 @@ import {
   sanitizePlayerName,
   stripUndefinedDeep,
 } from '../utils/roomCode';
+import {
+  applyAtomicSessionScoreAward,
+  getCanonicalPlayerKey,
+  isPlayerOnline,
+} from './roomPlatformLogic';
 
 export type { RoomRole };
 
@@ -78,8 +83,15 @@ export interface SdpPayload {
 export interface FirestoreRoomDoc {
   hostName: string;
   guestName: string;
+  originalHostId?: string;
+  hostId?: string;
   players?: Record<string, RoomPlayerSlot>;
   presence?: Record<string, number>;
+  readyMap?: Record<string, boolean>;
+  selectedLobbyGame?: Exclude<ActiveGame, null>;
+  poolAimVotes?: Record<string, boolean>;
+  sessionScores?: Record<string, number>;
+  scoredMatchIds?: string[];
   status: 'waiting' | 'connected' | 'playing' | 'closed';
   activeGame: ActiveGame;
   matchId?: string | null;
@@ -142,8 +154,15 @@ export interface RoomStateSummary {
   code: string;
   hostName: string;
   guestName: string;
+  originalHostId: string;
+  hostId: string;
   players: RoomPlayerSlot[];
   presence: Record<string, number>;
+  readyMap: Record<string, boolean>;
+  selectedLobbyGame: Exclude<ActiveGame, null>;
+  poolAimVotes: Record<string, boolean>;
+  sessionScores: Record<string, number>;
+  scoredMatchIds: string[];
   status: FirestoreRoomDoc['status'];
   activeGame: ActiveGame;
   matchId: string | null;
@@ -429,6 +448,8 @@ export class FirestoreRoomService {
   private sessionGen = 0;
   private role: RoomRole = 'host';
   private seatIndex: RoomSeatIndex = 0;
+  private localPlayerId = '';
+  private activeHostId = '';
   private diceSkin: DiceSkin = 'simple';
   private activeRoomCode = '';
   private localName = 'Player 1';
@@ -496,6 +517,26 @@ export class FirestoreRoomService {
     return this.activeRoomCode;
   }
 
+  public getLocalPlayerId(): string {
+    return this.localPlayerId || `seat_${this.seatIndex}`;
+  }
+
+  public getActiveHostId(): string {
+    return this.activeHostId;
+  }
+
+  /**
+   * True when this client is the current acting host (either original creator or dynamically
+   * promoted online player after host failover). Falls back to `role === 'host'` for legacy docs.
+   */
+  public isActingHost(): boolean {
+    const localKey = this.getLocalPlayerId();
+    if (this.activeHostId && localKey) {
+      return this.activeHostId === localKey;
+    }
+    return this.role === 'host';
+  }
+
   private normalizePresenceMap(raw: unknown): Record<string, number> {
     const out: Record<string, number> = {};
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
@@ -512,10 +553,63 @@ export class FirestoreRoomService {
     return cleaned || `seat_${this.seatIndex}`;
   }
 
+  private normalizeBooleanMap(raw: unknown): Record<string, boolean> {
+    const out: Record<string, boolean> = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === 'boolean' && k.trim().length > 0) {
+        out[k.trim()] = v;
+      }
+    }
+    return out;
+  }
+
+  private normalizeSessionScoresMap(raw: unknown): Record<string, number> {
+    const out: Record<string, number> = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+      if (typeof v === 'number' && Number.isFinite(v) && k.trim().length > 0) {
+        out[k.trim()] = Math.max(0, Math.min(999999, Math.trunc(v)));
+      }
+    }
+    return out;
+  }
+
+  private normalizeLobbyGame(raw: unknown): Exclude<ActiveGame, null> {
+    if (
+      raw === 'parcheesi' ||
+      raw === 'monopoly' ||
+      raw === 'mirage' ||
+      raw === 'pool' ||
+      raw === 'hez2' ||
+      raw === 'impostor' ||
+      raw === 'onebody' ||
+      raw === 'kitchen'
+    ) {
+      return raw;
+    }
+    return 'hez2';
+  }
+
   private normalizePlayersFromDoc(room: FirestoreRoomDoc): RoomPlayerSlot[] {
     const out: RoomPlayerSlot[] = [];
     const presence = this.normalizePresenceMap(room.presence);
+    const readyMap = this.normalizeBooleanMap(room.readyMap);
+    const sessionScores = this.normalizeSessionScoresMap(room.sessionScores);
     const rawMap = room.players;
+    const seat0Key =
+      rawMap?.['0'] && typeof rawMap['0'].playerId === 'string' && rawMap['0'].playerId.trim()
+        ? rawMap['0'].playerId.trim()
+        : 'seat_0';
+    const originalHostId =
+      typeof room.originalHostId === 'string' && room.originalHostId.trim()
+        ? room.originalHostId.trim()
+        : seat0Key;
+    const effectiveHostId =
+      typeof room.hostId === 'string' && room.hostId.trim()
+        ? room.hostId.trim()
+        : originalHostId;
+
     if (rawMap && typeof rawMap === 'object') {
       for (const seat of [0, 1, 2, 3] as RoomSeatIndex[]) {
         const slot = rawMap[String(seat)];
@@ -524,6 +618,7 @@ export class FirestoreRoomService {
             typeof slot.playerId === 'string' && slot.playerId.trim().length > 0
               ? slot.playerId.trim()
               : undefined;
+          const canonicalKey = cleanPid || `seat_${seat}`;
           const presenceTs =
             (cleanPid ? presence[cleanPid] : undefined) ?? presence[`seat_${seat}`];
           const slotLastSeen =
@@ -531,6 +626,11 @@ export class FirestoreRoomService {
               ? slot.lastSeen
               : 0;
           const mergedLastSeen = Math.max(slotLastSeen, presenceTs ?? 0);
+          const resolvedPoints =
+            sessionScores[canonicalKey] ??
+            sessionScores[`seat_${seat}`] ??
+            (typeof slot.points === 'number' && Number.isFinite(slot.points) ? Math.max(0, Math.trunc(slot.points)) : 0);
+          const resolvedReady = Boolean(readyMap[canonicalKey] ?? readyMap[`seat_${seat}`]);
 
           out.push({
             seat,
@@ -545,7 +645,10 @@ export class FirestoreRoomService {
               : {}),
             ...(cleanPid ? { playerId: cleanPid } : {}),
             ...(mergedLastSeen > 0 ? { lastSeen: mergedLastSeen } : {}),
-            isHost: seat === 0,
+            isHost: canonicalKey === effectiveHostId || (!room.hostId && seat === 0),
+            isOriginalHost: canonicalKey === originalHostId || (!room.originalHostId && seat === 0),
+            isReady: resolvedReady,
+            points: resolvedPoints,
           });
         }
       }
@@ -562,7 +665,10 @@ export class FirestoreRoomService {
           micMuted: Boolean(room.hostMicMuted),
           diceSkin: 'simple',
           ...(hostPresence ? { lastSeen: hostPresence } : {}),
-          isHost: true,
+          isHost: effectiveHostId === 'seat_0' || !room.hostId,
+          isOriginalHost: true,
+          isReady: Boolean(readyMap['seat_0']),
+          points: sessionScores['seat_0'] ?? 0,
         });
       }
       if (room.guestName) {
@@ -575,7 +681,10 @@ export class FirestoreRoomService {
           micMuted: Boolean(room.guestMicMuted),
           diceSkin: 'simple',
           ...(guestPresence ? { lastSeen: guestPresence } : {}),
-          isHost: false,
+          isHost: effectiveHostId === 'seat_1',
+          isOriginalHost: false,
+          isReady: Boolean(readyMap['seat_1']),
+          points: sessionScores['seat_1'] ?? 0,
         });
       }
     }
@@ -593,12 +702,38 @@ export class FirestoreRoomService {
     this.latestRoom = room;
     const players = this.normalizePlayersFromDoc(room);
     const presence = this.normalizePresenceMap(room.presence);
+    const readyMap = this.normalizeBooleanMap(room.readyMap);
+    const poolAimVotes = this.normalizeBooleanMap(room.poolAimVotes);
+    const sessionScores = this.normalizeSessionScoresMap(room.sessionScores);
+    const scoredMatchIds = Array.isArray(room.scoredMatchIds)
+      ? room.scoredMatchIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0).slice(-50)
+      : [];
+    const seat0Key = players.find((p) => p.seat === 0)
+      ? getCanonicalPlayerKey(players.find((p) => p.seat === 0)!)
+      : 'seat_0';
+    const originalHostId =
+      typeof room.originalHostId === 'string' && room.originalHostId.trim()
+        ? room.originalHostId.trim()
+        : seat0Key;
+    const hostId =
+      typeof room.hostId === 'string' && room.hostId.trim()
+        ? room.hostId.trim()
+        : originalHostId;
+    this.activeHostId = hostId;
+
     this.callbacks.onRoomState?.({
       code,
       hostName: room.hostName || 'Player 1',
       guestName: room.guestName || '',
+      originalHostId,
+      hostId,
       players,
       presence,
+      readyMap,
+      selectedLobbyGame: this.normalizeLobbyGame(room.selectedLobbyGame),
+      poolAimVotes,
+      sessionScores,
+      scoredMatchIds,
       status: room.status,
       activeGame:
         room.activeGame === 'parcheesi'
@@ -792,6 +927,8 @@ export class FirestoreRoomService {
       const safeStake = normalizeStakeTier(selectedStake, 0);
       const nowMs = Date.now();
       const presenceKey = this.sanitizePresenceKey(playerId);
+      this.localPlayerId = presenceKey;
+      this.activeHostId = presenceKey;
       const hostSlot: RoomPlayerSlot = {
         seat: 0,
         name: cleanHostName,
@@ -801,6 +938,9 @@ export class FirestoreRoomService {
         diceSkin,
         coins: safeCoins,
         isHost: true,
+        isOriginalHost: true,
+        isReady: false,
+        points: 0,
         ...(playerId && playerId.trim() ? { playerId: presenceKey } : {}),
         lastSeen: nowMs,
       };
@@ -808,8 +948,15 @@ export class FirestoreRoomService {
       const roomDoc: FirestoreRoomDoc = {
         hostName: cleanHostName,
         guestName: '',
+        originalHostId: presenceKey,
+        hostId: presenceKey,
         players: { '0': hostSlot },
         presence: { [presenceKey]: nowMs },
+        readyMap: {},
+        selectedLobbyGame: 'hez2',
+        poolAimVotes: {},
+        sessionScores: { [presenceKey]: 0 },
+        scoredMatchIds: [],
         status: 'waiting',
         activeGame: null,
         matchId: null,
@@ -947,6 +1094,9 @@ export class FirestoreRoomService {
             : 'connected';
 
         const presenceKey = cleanPid || `seat_${freeSeat}`;
+        const existingScores = this.normalizeSessionScoresMap(room.sessionScores);
+        const existingReady = this.normalizeBooleanMap(room.readyMap);
+        const preservedPoints = existingScores[presenceKey] ?? existingScores[`seat_${freeSeat}`] ?? 0;
         const newSlot: RoomPlayerSlot = {
           seat: freeSeat,
           name: resolvedName,
@@ -956,6 +1106,9 @@ export class FirestoreRoomService {
           diceSkin,
           coins: safeCoins,
           isHost: false,
+          isOriginalHost: false,
+          isReady: false,
+          points: preservedPoints,
           ...(cleanPid ? { playerId: cleanPid } : {}),
           lastSeen: nowMs,
         };
@@ -970,10 +1123,20 @@ export class FirestoreRoomService {
           ...this.normalizePresenceMap(room.presence),
           [presenceKey]: nowMs,
         };
+        const nextSessionScores: Record<string, number> = {
+          ...existingScores,
+          [presenceKey]: preservedPoints,
+        };
+        const nextReadyMap: Record<string, boolean> = {
+          ...existingReady,
+          [presenceKey]: false,
+        };
 
         const patch: Record<string, unknown> = {
           players: nextPlayersMap,
           presence: nextPresence,
+          sessionScores: nextSessionScores,
+          readyMap: nextReadyMap,
           status: nextStatus,
           updatedAt: this.adapter.serverNow(),
         };
@@ -987,6 +1150,8 @@ export class FirestoreRoomService {
           ...room,
           players: nextPlayersMap,
           presence: nextPresence,
+          sessionScores: nextSessionScores,
+          readyMap: nextReadyMap,
           guestName: freeSeat === 1 || !room.guestName ? resolvedName : room.guestName,
           status: nextStatus,
           guestHasAudio: freeSeat === 1 ? hasAudio : room.guestHasAudio,
@@ -1012,6 +1177,7 @@ export class FirestoreRoomService {
 
       this.seatIndex = outcome.seat;
       this.localName = outcome.name;
+      this.localPlayerId = this.sanitizePresenceKey(playerId);
 
       this.callbacks.onRoomCodeChange?.(cleanCode);
       this.emitRoomSummary(cleanCode, outcome.updatedRoom);
@@ -1069,6 +1235,7 @@ export class FirestoreRoomService {
           ? playerId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 48)
           : '';
       const presenceKey = cleanPid || `seat_${assignedSeat}`;
+      this.localPlayerId = presenceKey;
 
       type ResumeOutcome =
         | { ok: false }
@@ -1784,7 +1951,7 @@ export class FirestoreRoomService {
    * Host-only: syncs the selected VIP casino stake tier (`0 | 50 | 100 | 250 | 500`) in Room Menu.
    */
   public syncSelectedStake(stake: StakeTier): void {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     if (this.latestRoom?.activeGame !== null && this.latestRoom?.activeGame !== undefined) return;
     const safeStake = normalizeStakeTier(stake, 0);
     if (this.latestRoom) {
@@ -1802,7 +1969,7 @@ export class FirestoreRoomService {
    * Host-only: syncs the active match stake & payout settlement onto `rooms/{code}.activeStake`.
    */
   public async syncActiveStake(stake: ActiveMatchStake | null): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     const cleanStake = stake ? stripUndefinedDeep(stake) : null;
     if (this.latestRoom) {
       this.latestRoom = { ...this.latestRoom, activeStake: cleanStake };
@@ -1810,6 +1977,222 @@ export class FirestoreRoomService {
     await this.adapter.updateRoom(this.activeRoomCode, {
       activeStake: cleanStake,
       updatedAt: this.adapter.serverNow(),
+    });
+  }
+
+  /**
+   * Any seated player: toggles their own readiness flag inside `rooms/{code}.readyMap`.
+   */
+  public async togglePlayerReady(playerId: string, ready: boolean): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return false;
+    const key = this.sanitizePresenceKey(playerId);
+    const nextVal = Boolean(ready);
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        readyMap: {
+          ...this.normalizeBooleanMap(this.latestRoom.readyMap),
+          [key]: nextVal,
+        },
+      };
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      [`readyMap.${key}`]: nextVal,
+      updatedAt: this.adapter.serverNow(),
+    });
+    return true;
+  }
+
+  /**
+   * Acting host: updates the selected lobby game AND automatically resets `readyMap = {}`
+   * so all players must re-confirm Ready when the host switches games.
+   */
+  public async syncSelectedLobbyGame(game: Exclude<ActiveGame, null>): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
+    if (this.latestRoom?.activeGame !== null && this.latestRoom?.activeGame !== undefined) return;
+    const safeGame = this.normalizeLobbyGame(game);
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        selectedLobbyGame: safeGame,
+        readyMap: {},
+      };
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      selectedLobbyGame: safeGame,
+      readyMap: {},
+      updatedAt: this.adapter.serverNow(),
+    });
+  }
+
+  /**
+   * Any seated player: toggles their mutual-agreement vote for the 8-Ball Pool Precision Aim Guide
+   * inside `rooms/{code}.poolAimVotes`.
+   */
+  public async togglePoolAimVote(playerId: string, vote: boolean): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return false;
+    const key = this.sanitizePresenceKey(playerId);
+    const nextVal = Boolean(vote);
+    if (this.latestRoom) {
+      this.latestRoom = {
+        ...this.latestRoom,
+        poolAimVotes: {
+          ...this.normalizeBooleanMap(this.latestRoom.poolAimVotes),
+          [key]: nextVal,
+        },
+      };
+    }
+    await this.adapter.updateRoom(this.activeRoomCode, {
+      [`poolAimVotes.${key}`]: nextVal,
+      updatedAt: this.adapter.serverNow(),
+    });
+    return true;
+  }
+
+  /**
+   * Dynamic Admin Failover: promotes the lowest-seat online player to acting `hostId` via
+   * atomic `runTransaction` when the current acting host has been offline > 12s.
+   * NEVER modifies immutable `originalHostId` or disrupts an active match.
+   */
+  public async tryPromoteActingHost(
+    candidatePlayerId: string,
+    nowMs = Date.now(),
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return false;
+    const cleanCandidate = this.sanitizePresenceKey(candidatePlayerId);
+    return this.executeRoomTransaction<boolean>(this.activeRoomCode, (current) => {
+      if (!current || current.status === 'closed') {
+        return { abort: true, result: false };
+      }
+      const players = this.normalizePlayersFromDoc(current);
+      const presence = this.normalizePresenceMap(current.presence);
+      const seat0 = players.find((p) => p.seat === 0);
+      const origHost =
+        typeof current.originalHostId === 'string' && current.originalHostId.trim()
+          ? current.originalHostId.trim()
+          : seat0
+            ? getCanonicalPlayerKey(seat0)
+            : 'seat_0';
+      const activeHost =
+        typeof current.hostId === 'string' && current.hostId.trim()
+          ? current.hostId.trim()
+          : origHost;
+      if (activeHost === cleanCandidate) {
+        return { abort: true, result: false };
+      }
+      const activeHostSlot = players.find((p) => getCanonicalPlayerKey(p) === activeHost);
+      if (activeHostSlot && isPlayerOnline(activeHostSlot, presence, nowMs)) {
+        return { abort: true, result: false };
+      }
+      const onlineHumans = players
+        .filter((p) => !p.isAi && isPlayerOnline(p, presence, nowMs))
+        .sort((a, b) => a.seat - b.seat);
+      if (onlineHumans.length === 0 || getCanonicalPlayerKey(onlineHumans[0]) !== cleanCandidate) {
+        return { abort: true, result: false };
+      }
+      return {
+        patch: {
+          hostId: cleanCandidate,
+          updatedAt: this.adapter.serverNow(),
+        },
+        result: true,
+      };
+    });
+  }
+
+  /**
+   * Automatic Admin Restoration: when the original creator (`originalHostId`) comes back online,
+   * restores `hostId = originalHostId` atomically WITHOUT interrupting any active match.
+   */
+  public async tryRestoreOriginalHost(originalHostId: string): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return false;
+    const cleanOrig = this.sanitizePresenceKey(originalHostId);
+    return this.executeRoomTransaction<boolean>(this.activeRoomCode, (current) => {
+      if (!current || current.status === 'closed') {
+        return { abort: true, result: false };
+      }
+      const storedOrig =
+        typeof current.originalHostId === 'string' && current.originalHostId.trim()
+          ? current.originalHostId.trim()
+          : '';
+      if (!storedOrig || storedOrig !== cleanOrig) {
+        return { abort: true, result: false };
+      }
+      if (current.hostId === cleanOrig) {
+        return { abort: true, result: false };
+      }
+      return {
+        patch: {
+          hostId: cleanOrig,
+          updatedAt: this.adapter.serverNow(),
+        },
+        result: true,
+      };
+    });
+  }
+
+  /**
+   * Single-writer atomic match-end score transaction executed ONLY by the acting host.
+   * Guarded by `scoredMatchIds` so duplicate callbacks can NEVER double-award points.
+   */
+  public async awardMatchSessionPoints(
+    matchId: string,
+    deltasByPlayerId: Record<string, number>,
+  ): Promise<boolean> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return false;
+    const cleanMatchId = matchId.trim();
+    if (!cleanMatchId) return false;
+
+    return this.executeRoomTransaction<boolean>(this.activeRoomCode, (current) => {
+      if (!current || current.status === 'closed') {
+        return { abort: true, result: false };
+      }
+      const existingScores = this.normalizeSessionScoresMap(current.sessionScores);
+      const existingIds = Array.isArray(current.scoredMatchIds)
+        ? current.scoredMatchIds.filter((id): id is string => typeof id === 'string')
+        : [];
+      const outcome = applyAtomicSessionScoreAward({
+        sessionScores: existingScores,
+        scoredMatchIds: existingIds,
+        matchId: cleanMatchId,
+        deltasByPlayerId,
+      });
+      if (!outcome.applied) {
+        return { abort: true, result: false };
+      }
+      return {
+        patch: {
+          sessionScores: outcome.sessionScores,
+          scoredMatchIds: outcome.scoredMatchIds,
+          updatedAt: this.adapter.serverNow(),
+        },
+        result: true,
+      };
+    });
+  }
+
+  /**
+   * Acting host: resets cumulative session points for all seated players to 0.
+   */
+  public async resetSessionScores(): Promise<void> {
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
+    await this.executeRoomTransaction<boolean>(this.activeRoomCode, (current) => {
+      if (!current || current.status === 'closed') {
+        return { abort: true, result: false };
+      }
+      const players = this.normalizePlayersFromDoc(current);
+      const zeroed: Record<string, number> = {};
+      for (const slot of players) {
+        zeroed[getCanonicalPlayerKey(slot)] = 0;
+      }
+      return {
+        patch: {
+          sessionScores: zeroed,
+          scoredMatchIds: [],
+          updatedAt: this.adapter.serverNow(),
+        },
+        result: true,
+      };
     });
   }
 
@@ -1824,7 +2207,7 @@ export class FirestoreRoomService {
     patchFields: Record<string, unknown>,
     startedAtOverride?: number | null,
   ): Promise<boolean> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return false;
     const code = this.activeRoomCode;
     const startedAt =
       typeof startedAtOverride === 'number' && Number.isFinite(startedAtOverride) && startedAtOverride > 0
@@ -1886,7 +2269,7 @@ export class FirestoreRoomService {
     initialGameState: ParchisiState | null = null,
     initialStake: ActiveMatchStake | null = null,
   ): Promise<boolean> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return false;
     const safeDice: ParchisiDiceCount = diceCount === 1 ? 1 : 2;
     const safeMode: ParchisiMode = this.normalizeGameMode(gameMode);
     const cleanState = initialGameState ? stripUndefinedDeep(initialGameState) : null;
@@ -1908,7 +2291,7 @@ export class FirestoreRoomService {
     state: ParchisiState,
     scores?: Record<string, number>,
   ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     const cleanState = stripUndefinedDeep(state);
     const patch: Record<string, unknown> = {
       gameState: cleanState,
@@ -1929,7 +2312,7 @@ export class FirestoreRoomService {
     initialMonopolyState: MonopolyState,
     initialStake: ActiveMatchStake | null = null,
   ): Promise<boolean> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return false;
     const cleanState = stripUndefinedDeep(initialMonopolyState);
     const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
     const matchId = cleanState.matchId || `monopoly-${Date.now()}`;
@@ -1946,7 +2329,7 @@ export class FirestoreRoomService {
     state: MonopolyState,
     scores?: Record<string, number>,
   ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     const cleanState = stripUndefinedDeep(state);
     const patch: Record<string, unknown> = {
       monopolyState: cleanState,
@@ -1967,7 +2350,7 @@ export class FirestoreRoomService {
     initialMirageState: MirageState,
     initialStake: ActiveMatchStake | null = null,
   ): Promise<boolean> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return false;
     const cleanState = stripUndefinedDeep(initialMirageState);
     const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
     const matchId = cleanState.matchId || `mirage-${Date.now()}`;
@@ -1984,7 +2367,7 @@ export class FirestoreRoomService {
     state: MirageState,
     scores?: Record<string, number>,
   ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     const cleanState = stripUndefinedDeep(state);
     const patch: Record<string, unknown> = {
       mirageState: cleanState,
@@ -2008,7 +2391,7 @@ export class FirestoreRoomService {
     computeNext: (current: MirageState) => MirageState | null,
     scores?: Record<string, number>,
   ): Promise<MirageState | null> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return null;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return null;
     if (this.adapter.runRoomTransaction) {
       return this.adapter.runRoomTransaction<MirageState | null>(this.activeRoomCode, (current) => {
         if (!current || current.status === 'closed' || current.activeGame !== 'mirage') {
@@ -2083,7 +2466,7 @@ export class FirestoreRoomService {
     initialImpostorState: ImpostorState,
     initialStake: ActiveMatchStake | null = null,
   ): Promise<boolean> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return false;
     const cleanState = stripUndefinedDeep(initialImpostorState);
     const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
     const matchId = cleanState.matchId || `impostor-${Date.now()}`;
@@ -2102,7 +2485,7 @@ export class FirestoreRoomService {
     initialAgentDoc?: OneBodyAgentLiveDoc | null,
     activeStake?: ActiveMatchStake | null,
   ): Promise<boolean> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return false;
     const code = this.activeRoomCode;
     const cleanState = initialOneBodyState ? stripUndefinedDeep(initialOneBodyState) : null;
     const cleanStake = activeStake ? stripUndefinedDeep(activeStake) : null;
@@ -2157,7 +2540,7 @@ export class FirestoreRoomService {
     initialAgentDoc: OneBodyAgentLiveDoc,
     activeStake?: ActiveMatchStake | null,
   ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     const cleanState = stripUndefinedDeep(nextState);
     const cleanStake = activeStake ? stripUndefinedDeep(activeStake) : null;
     await this.adapter.updateRoom(this.activeRoomCode, {
@@ -2185,7 +2568,7 @@ export class FirestoreRoomService {
     mapId: KitchenMapId = 'riad_kitchen',
     startedAtOverride?: number | null,
   ): Promise<boolean> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return false;
     const code = this.activeRoomCode;
     const safeMapId = getKitchenMap(mapId).id;
     const syncedStartedAt =
@@ -2229,7 +2612,7 @@ export class FirestoreRoomService {
     nextStake?: ActiveMatchStake | null,
     mapId: KitchenMapId = 'riad_kitchen',
   ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     const code = this.activeRoomCode;
     const safeMapId = getKitchenMap(mapId).id;
     if (nextWorldDoc) {
@@ -2264,7 +2647,7 @@ export class FirestoreRoomService {
    * Host-only: marks the active kitchen shift ended and syncs the settled VIP coin stake in a single updateDoc call.
    */
   public async finishKitchenShift(settledStake?: ActiveMatchStake | null): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     const cleanStake = settledStake ? stripUndefinedDeep(settledStake) : null;
     if (this.latestRoom) {
       this.latestRoom = {
@@ -2287,7 +2670,7 @@ export class FirestoreRoomService {
     state: ImpostorState,
     scores?: Record<string, number>,
   ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     const cleanState = stripUndefinedDeep(state);
     const patch: Record<string, unknown> = {
       impostorState: cleanState,
@@ -2311,7 +2694,7 @@ export class FirestoreRoomService {
     computeNext: (current: ImpostorState) => ImpostorState | null,
     scores?: Record<string, number>,
   ): Promise<ImpostorState | null> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return null;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return null;
     if (this.adapter.runRoomTransaction) {
       return this.adapter.runRoomTransaction<ImpostorState | null>(
         this.activeRoomCode,
@@ -2386,7 +2769,7 @@ export class FirestoreRoomService {
     initialPoolState: PoolState,
     initialStake: ActiveMatchStake | null = null,
   ): Promise<boolean> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return false;
     const cleanState = stripUndefinedDeep(initialPoolState);
     const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
     const matchId = cleanState.matchId || `pool-${Date.now()}`;
@@ -2397,24 +2780,56 @@ export class FirestoreRoomService {
   }
 
   /**
-   * Host-only: persists authoritative 8-Ball Pool `poolState` (and optional `scores`) onto `rooms/{code}`.
+   * Active-shooter / Host authoritative commit: persists monotonic 8-Ball Pool `poolState`
+   * (and optional `scores`) onto `rooms/{code}` using a transaction guard when available so
+   * stale snapshots can never overwrite a newer shot or turn transition.
    */
   public async updatePoolState(
     state: PoolState,
     scores?: Record<string, number>,
   ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return;
     const cleanState = stripUndefinedDeep(state);
-    const patch: Record<string, unknown> = {
-      poolState: cleanState,
-      matchId: cleanState.matchId,
-      matchEnded: cleanState.phase === 'GAME_OVER',
-      updatedAt: this.adapter.serverNow(),
+    const buildPatch = (): Record<string, unknown> => {
+      const patch: Record<string, unknown> = {
+        poolState: cleanState,
+        matchId: cleanState.matchId,
+        matchEnded: cleanState.phase === 'GAME_OVER',
+        updatedAt: this.adapter.serverNow(),
+      };
+      if (scores) {
+        patch.scores = scores;
+      }
+      return patch;
     };
-    if (scores) {
-      patch.scores = scores;
+
+    if (this.adapter.runRoomTransaction) {
+      await this.adapter.runRoomTransaction<boolean>(this.activeRoomCode, (current) => {
+        if (!current || current.status === 'closed' || current.activeGame !== 'pool') {
+          return { abort: true, result: false };
+        }
+        const existing = current.poolState;
+        if (existing && existing.matchId === cleanState.matchId) {
+          if (cleanState.stateVersion < existing.stateVersion) {
+            return { abort: true, result: false };
+          }
+          if (
+            cleanState.stateVersion === existing.stateVersion &&
+            cleanState.shotCount < existing.shotCount
+          ) {
+            return { abort: true, result: false };
+          }
+        }
+        return {
+          abort: false,
+          patch: buildPatch(),
+          result: true,
+        };
+      });
+      return;
     }
-    await this.adapter.updateRoom(this.activeRoomCode, patch);
+
+    await this.adapter.updateRoom(this.activeRoomCode, buildPatch());
   }
 
   /**
@@ -2424,7 +2839,7 @@ export class FirestoreRoomService {
     initialHez2State: Hez2State,
     initialStake: ActiveMatchStake | null = null,
   ): Promise<boolean> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return false;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return false;
     const cleanState = stripUndefinedDeep(initialHez2State);
     const cleanStake = initialStake ? stripUndefinedDeep(initialStake) : null;
     const matchId = cleanState.matchId || `hez2-${Date.now()}`;
@@ -2441,7 +2856,7 @@ export class FirestoreRoomService {
     state: Hez2State,
     scores?: Record<string, number>,
   ): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     const cleanState = stripUndefinedDeep(state);
     const patch: Record<string, unknown> = {
       hez2State: cleanState,
@@ -2457,9 +2872,10 @@ export class FirestoreRoomService {
 
   /**
    * Host-only: returns all players smoothly to the Room Menu WITHOUT closing the room or voice call.
+   * Automatically resets `readyMap = {}` so all players confirm Ready before the next match.
    */
   public async returnToRoomMenu(): Promise<void> {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     this.clearPendingLaunchGuard();
     const hasGuest = Boolean(this.latestRoom?.guestName) || this.guestJoinedNotified;
     if (this.latestRoom) {
@@ -2469,6 +2885,7 @@ export class FirestoreRoomService {
         matchId: null,
         startedAt: null,
         matchEnded: false,
+        readyMap: {},
         gameState: null,
         monopolyState: null,
         mirageState: null,
@@ -2486,6 +2903,7 @@ export class FirestoreRoomService {
       matchId: null,
       startedAt: null,
       matchEnded: false,
+      readyMap: {},
       gameState: null,
       monopolyState: null,
       mirageState: null,
@@ -2505,7 +2923,7 @@ export class FirestoreRoomService {
    * Strictly ignored once a match has started (`activeGame === 'parcheesi'`).
    */
   public syncDiceCount(diceCount: ParchisiDiceCount): void {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     if (this.latestRoom?.activeGame === 'parcheesi') return;
     const safeDice: ParchisiDiceCount = diceCount === 1 ? 1 : 2;
     void this.adapter
@@ -2521,7 +2939,7 @@ export class FirestoreRoomService {
    * Strictly ignored once a match has started (`activeGame === 'parcheesi'`).
    */
   public syncGameMode(gameMode: ParchisiMode): void {
-    if (!this.hasEnteredRoom || !this.activeRoomCode || this.role !== 'host') return;
+    if (!this.hasEnteredRoom || !this.activeRoomCode || !this.isActingHost()) return;
     if (this.latestRoom?.activeGame === 'parcheesi') return;
     const safeMode: ParchisiMode = this.normalizeGameMode(gameMode);
     void this.adapter
@@ -2600,6 +3018,7 @@ export class FirestoreRoomService {
     this.hasEnteredRoom = false;
     this.guestJoinedNotified = false;
     this.activeRoomCode = '';
+    this.activeHostId = '';
     this.latestRoom = null;
     this.clearPendingLaunchGuard();
     this.seenChatIds.clear();

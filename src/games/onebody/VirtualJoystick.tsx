@@ -1,4 +1,5 @@
 import React, { useCallback, useRef, useState } from 'react';
+import { remapJoystickDelta, useLandscapeModeContext } from '../../hooks/useLandscapeMode';
 
 interface VirtualJoystickProps {
   onVectorChange: (vx: number, vz: number) => void;
@@ -16,6 +17,7 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
   onVectorChange,
   hintLabel,
 }) => {
+  const { isCssRotated90 } = useLandscapeModeContext();
   const baseRef = useRef<HTMLDivElement | null>(null);
   const pointerIdRef = useRef<number | null>(null);
   const [knob, setKnob] = useState<{ x: number; y: number; active: boolean }>({
@@ -31,8 +33,9 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
       const rect = el.getBoundingClientRect();
       const cx = rect.left + rect.width * 0.5;
       const cy = rect.top + rect.height * 0.5;
-      const dx = clientX - cx;
-      const dy = clientY - cy;
+      const remapped = remapJoystickDelta(clientX - cx, clientY - cy, isCssRotated90);
+      const dx = remapped.dx;
+      const dy = remapped.dy;
       const dist = Math.hypot(dx, dy);
       const clamped = Math.min(dist, KNOB_MAX_TRAVEL);
       const nx = dist > 1e-4 ? (dx / dist) * clamped : 0;
@@ -48,7 +51,7 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({
         onVectorChange(nx / KNOB_MAX_TRAVEL, ny / KNOB_MAX_TRAVEL);
       }
     },
-    [onVectorChange]
+    [isCssRotated90, onVectorChange]
   );
 
   const handlePointerDown = useCallback(

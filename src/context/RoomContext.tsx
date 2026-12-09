@@ -141,6 +141,16 @@ import {
   recordMatchScoreboardResult,
   saveScoreboardStore,
 } from '../game/scoreboard';
+import {
+  evaluateHostFailover,
+  getCanonicalPlayerKey,
+} from '../services/roomPlatformLogic';
+
+export interface HostFailoverToastEvent {
+  id: number;
+  kind: 'promoted' | 'restored';
+  hostName: string;
+}
 
 export interface MicDeviceOption {
   deviceId: string;
@@ -152,7 +162,17 @@ export interface RoomContextValue {
   roomCode: string;
   role: RoomRole;
   localSeat: RoomSeatIndex;
+  localPlayerId: string;
+  originalHostId: string;
+  activeHostId: string;
+  activeHostSeat: RoomSeatIndex;
   roomPlayers: RoomPlayerSlot[];
+  roomPresence: Record<string, number>;
+  readyMap: Record<string, boolean>;
+  selectedLobbyGame: Exclude<ActiveGame, null>;
+  poolAimVotes: Record<string, boolean>;
+  sessionScores: Record<string, number>;
+  hostFailoverToast: HostFailoverToastEvent | null;
   aiOpponentCount: AiOpponentCount;
   setAiOpponentCount: (count: AiOpponentCount) => void;
   diceSkin: DiceSkin;
@@ -278,6 +298,10 @@ export interface RoomContextValue {
     options?: { bypassLockForTest?: boolean },
   ) => Promise<void>;
   returnToRoomMenu: () => Promise<void>;
+  toggleLocalReady: () => Promise<void>;
+  setSelectedLobbyGame: (game: Exclude<ActiveGame, null>) => Promise<void>;
+  togglePoolAimVote: () => Promise<void>;
+  resetRoomSessionScores: () => Promise<void>;
   setDiceCount: (count: ParchisiDiceCount) => void;
   setGameMode: (mode: ParchisiMode) => void;
   commitRoomGameState: (state: ParchisiState, scores?: Record<string, number>) => Promise<void>;
@@ -712,13 +736,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   const setSelectedStake = useCallback((tier: StakeTier) => {
     if (activeGameRef.current !== null) return;
-    if (connectionModeRef.current === 'p2p-guest') return;
+    if (connectionModeRef.current !== 'solo' && !isActingHostRef.current) return;
     const normalized = normalizeStakeTier(tier, 0);
     const safeTier = clampStakeToAffordable(normalized, walletStateRef.current.coins);
     setSelectedStakeState(safeTier);
     selectedStakeRef.current = safeTier;
     casinoAudio.playChipSelect(safeTier);
-    if (connectionModeRef.current === 'p2p-host') {
+    if (isActingHostRef.current) {
       serviceRef.current?.syncSelectedStake(safeTier);
     }
   }, []);
@@ -809,12 +833,31 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     [],
   );
 
-  const isHost = connectionMode === 'p2p-host';
-  const isGuest = connectionMode === 'p2p-guest';
+  const [originalHostId, setOriginalHostId] = useState<string>('');
+  const [activeHostId, setActiveHostId] = useState<string>('');
+  const [roomPresence, setRoomPresence] = useState<Record<string, number>>({});
+  const [readyMap, setReadyMap] = useState<Record<string, boolean>>({});
+  const [selectedLobbyGame, setSelectedLobbyGameState] = useState<Exclude<ActiveGame, null>>('hez2');
+  const [poolAimVotes, setPoolAimVotes] = useState<Record<string, boolean>>({});
+  const [sessionScores, setSessionScores] = useState<Record<string, number>>({});
+  const [hostFailoverToast, setHostFailoverToast] = useState<HostFailoverToastEvent | null>(null);
+  const prevActiveHostIdRef = useRef<string>('');
+  const failoverToastSeqRef = useRef<number>(1);
+  const failoverInFlightRef = useRef<boolean>(false);
+
+  const localPlayerId = stablePlayerIdRef.current;
   const isAIMode = connectionMode === 'solo';
+  const isMultiplayerMode = connectionMode === 'p2p-host' || connectionMode === 'p2p-guest';
+  const isHost =
+    isMultiplayerMode &&
+    (activeHostId ? activeHostId === localPlayerId : connectionMode === 'p2p-host');
+  const isGuest = isMultiplayerMode && !isHost;
+  const isActingHostRef = useRef<boolean>(isHost);
+  isActingHostRef.current = isHost;
+
   const inRoom =
     isAIMode ||
-    ((isHost || isGuest) &&
+    (isMultiplayerMode &&
       (connectionStatus === 'waiting' || connectionStatus === 'connected'));
   const inDuoRoom = !isAIMode && inRoom;
 
@@ -898,6 +941,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const roomPlayersRef = useRef<RoomPlayerSlot[]>(roomPlayers);
   roomPlayersRef.current = roomPlayers;
 
+  const activeHostSeat = useMemo<RoomSeatIndex>(() => {
+    if (isAIMode) return 0;
+    const found = roomPlayers.find(
+      (p) => (activeHostId && getCanonicalPlayerKey(p) === activeHostId) || p.isHost,
+    );
+    return found?.seat ?? 0;
+  }, [isAIMode, roomPlayers, activeHostId]);
+
   const remoteSeats = useMemo<RoomSeatIndex[]>(() => {
     if (!inDuoRoom) return [];
     return roomPlayers
@@ -970,6 +1021,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
             activeStakeRef.current = null;
             setGuestName('');
             setFirestorePlayers([]);
+            setOriginalHostId('');
+            setActiveHostId('');
+            prevActiveHostIdRef.current = '';
+            setRoomPresence({});
+            setReadyMap({});
+            setPoolAimVotes({});
+            setSessionScores({});
             setChatMessages([]);
             setUnreadChatCount(0);
           }
@@ -981,7 +1039,38 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         onRoomState: (summary) => {
           setHostName(summary.hostName);
           setGuestName(summary.guestName);
+          setOriginalHostId(summary.originalHostId);
+          setActiveHostId(summary.hostId);
+          setRoomPresence(summary.presence);
+          setReadyMap(summary.readyMap);
+          setSelectedLobbyGameState(summary.selectedLobbyGame);
+          setPoolAimVotes(summary.poolAimVotes);
+          setSessionScores(summary.sessionScores);
           setFirestorePlayers(summary.players);
+
+          if (
+            prevActiveHostIdRef.current &&
+            summary.hostId &&
+            prevActiveHostIdRef.current !== summary.hostId
+          ) {
+            const newHostSlot = summary.players.find(
+              (p) => getCanonicalPlayerKey(p) === summary.hostId,
+            );
+            const newHostLabel =
+              newHostSlot?.name ||
+              (summary.hostId === summary.originalHostId ? summary.hostName : 'Admin');
+            const kind: 'promoted' | 'restored' =
+              summary.hostId === summary.originalHostId ? 'restored' : 'promoted';
+            setHostFailoverToast({
+              id: failoverToastSeqRef.current++,
+              kind,
+              hostName: newHostLabel,
+            });
+          }
+          if (summary.hostId) {
+            prevActiveHostIdRef.current = summary.hostId;
+          }
+
           setActiveGame(summary.activeGame);
           setRoomMatchId(summary.matchId);
           setRoomStartedAt(summary.startedAt);
@@ -990,7 +1079,16 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           setRoomGameState(summary.gameState);
           setRoomMonopolyState(summary.monopolyState);
           setRoomMirageState(summary.mirageState);
-          setRoomPoolState(summary.poolState);
+          setRoomPoolState((prev) => {
+            const next = summary.poolState;
+            if (!next || !prev) return next;
+            if (next.matchId !== prev.matchId) return next;
+            if (next.stateVersion < prev.stateVersion) return prev;
+            if (next.stateVersion === prev.stateVersion && next.shotCount < prev.shotCount) {
+              return prev;
+            }
+            return next;
+          });
           setRoomHez2State(summary.hez2State);
           setRoomImpostorState(summary.impostorState);
           setRoomOneBodyState(summary.onebodyState);
@@ -1574,7 +1672,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame('parcheesi');
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+    if (!isActingHostRef.current || isStartingMatchRef.current) return;
     serviceRef.current?.armPendingLaunch('parcheesi', initialState.matchId, 8000);
     setGameModeState(lockedMode);
     setRoomGameState(initialState);
@@ -1654,7 +1752,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         setActiveGame('monopoly');
         return;
       }
-      if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+      if (!isActingHostRef.current || isStartingMatchRef.current) return;
       serviceRef.current?.armPendingLaunch('monopoly', initialState.matchId, 8000);
       setRoomMonopolyState(initialState);
       setActiveStakeState(initialStake);
@@ -1725,7 +1823,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame('mirage');
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+    if (!isActingHostRef.current || isStartingMatchRef.current) return;
     serviceRef.current?.armPendingLaunch('mirage', initialState.matchId, 8000);
     setRoomMirageState(initialState);
     setActiveStakeState(initialStake);
@@ -1788,7 +1886,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame('impostor');
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+    if (!isActingHostRef.current || isStartingMatchRef.current) return;
     serviceRef.current?.armPendingLaunch('impostor', initialState.matchId, 8000);
     setRoomImpostorState(initialState);
     setActiveStakeState(initialStake);
@@ -1833,7 +1931,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         setActiveGame('onebody');
         return;
       }
-      if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+      if (!isActingHostRef.current || isStartingMatchRef.current) return;
       const seatedIds = [...roomPlayersRef.current]
         .sort((a, b) => a.seat - b.seat)
         .map((slot) => getOneBodySeatKey(slot.seat));
@@ -1895,7 +1993,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         setActiveGame('kitchen');
         return;
       }
-      if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+      if (!isActingHostRef.current || isStartingMatchRef.current) return;
 
       const sortedSeats = [...roomPlayersRef.current].sort((a, b) => a.seat - b.seat);
       const seatedIds =
@@ -1984,7 +2082,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      if (connectionModeRef.current !== 'p2p-host') return;
+      if (!isActingHostRef.current) return;
       const sortedSeats = [...roomPlayersRef.current].sort((a, b) => a.seat - b.seat);
       const seatedIds =
         sortedSeats.length > 0
@@ -2067,7 +2165,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         activeStakeRef.current = nextStake;
         return;
       }
-      if (connectionModeRef.current !== 'p2p-host') return;
+      if (!isActingHostRef.current) return;
       const seatedIds = [...roomPlayersRef.current]
         .sort((a, b) => a.seat - b.seat)
         .map((slot) => getOneBodySeatKey(slot.seat));
@@ -2215,9 +2313,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
       let resolvedPayout = 0;
 
-      // 1. Host / Solo settles VIP coin stake + Free Mode tip bonus idempotently once per matchId
+      // 1. Acting Host / Solo settles VIP coin stake + Free Mode tip bonus idempotently once per matchId
       const currentStake = activeStakeRef.current;
-      if (mode === 'solo' || mode === 'p2p-host') {
+      const isAuthoritativeSettler = mode === 'solo' || isActingHostRef.current;
+      if (isAuthoritativeSettler) {
         const baseStake =
           currentStake && currentStake.gameKey === 'kitchen'
             ? currentStake.matchId === safeMatchId
@@ -2239,7 +2338,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         if (settled.settledNow) {
           activeStakeRef.current = settled.stake;
           setActiveStakeState(settled.stake);
-          if (mode === 'p2p-host') {
+          if (isActingHostRef.current) {
             void serviceRef.current?.finishKitchenShift(settled.stake).catch(() => {});
           }
         }
@@ -2253,7 +2352,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           walletStateRef.current = res.wallet;
           setWalletState(res.wallet);
           savePersistedWallet(res.wallet);
-          if (mode === 'p2p-host') {
+          if (mode === 'p2p-host' || mode === 'p2p-guest') {
             serviceRef.current?.syncLocalCoins(res.wallet.coins);
           }
         }
@@ -2281,6 +2380,20 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       });
       if (recorded.recorded) {
         saveScoreboardStore(recorded.store);
+      }
+
+      // 3. Single-writer atomic Firestore sessionScores award (Acting Host only)
+      if (isActingHostRef.current && params.starsEarned > 0) {
+        const deltas: Record<string, number> = {};
+        for (const p of participants) {
+          const slot = roster.find((r) => r.seat === p.seat);
+          if (slot && !slot.isAi) {
+            deltas[getCanonicalPlayerKey(slot)] = params.starsEarned;
+          }
+        }
+        if (Object.keys(deltas).length > 0) {
+          void serviceRef.current?.awardMatchSessionPoints(safeMatchId, deltas).catch(() => {});
+        }
       }
 
       return resolvedPayout;
@@ -2356,7 +2469,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame('pool');
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+    if (!isActingHostRef.current || isStartingMatchRef.current) return;
     serviceRef.current?.armPendingLaunch('pool', initialState.matchId, 8000);
     setRoomPoolState(initialState);
     setActiveStakeState(initialStake);
@@ -2459,7 +2572,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame('hez2');
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host' || isStartingMatchRef.current) return;
+    if (!isActingHostRef.current || isStartingMatchRef.current) return;
     serviceRef.current?.armPendingLaunch('hez2', initialState.matchId, 8000);
     setRoomHez2State(initialState);
     setActiveStakeState(initialStake);
@@ -2493,7 +2606,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setActiveGame(null);
       return;
     }
-    if (connectionModeRef.current !== 'p2p-host') return;
+    if (!isActingHostRef.current) return;
     setRoomGameState(null);
     setRoomMonopolyState(null);
     setRoomMirageState(null);
@@ -2505,6 +2618,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setRoomStartedAt(null);
     setActiveStakeState(null);
     activeStakeRef.current = null;
+    setReadyMap({});
     setActiveGame(null);
     try {
       await serviceRef.current?.returnToRoomMenu();
@@ -2513,11 +2627,55 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const toggleLocalReady = useCallback(async (): Promise<void> => {
+    if (connectionModeRef.current === 'solo') return;
+    const pid = stablePlayerIdRef.current;
+    const nextReady = !Boolean(readyMap[pid]);
+    setReadyMap((prev) => ({ ...prev, [pid]: nextReady }));
+    try {
+      await serviceRef.current?.togglePlayerReady(pid, nextReady);
+    } catch (err) {
+      console.warn('[TitritGames RoomContext] toggleLocalReady failed:', err);
+    }
+  }, [readyMap]);
+
+  const setSelectedLobbyGame = useCallback(async (game: Exclude<ActiveGame, null>): Promise<void> => {
+    setSelectedLobbyGameState(game);
+    if (!isActingHostRef.current) return;
+    setReadyMap({});
+    try {
+      await serviceRef.current?.syncSelectedLobbyGame(game);
+    } catch (err) {
+      console.warn('[TitritGames RoomContext] setSelectedLobbyGame failed:', err);
+    }
+  }, []);
+
+  const togglePoolAimVote = useCallback(async (): Promise<void> => {
+    const pid = stablePlayerIdRef.current;
+    const nextVote = !Boolean(poolAimVotes[pid]);
+    setPoolAimVotes((prev) => ({ ...prev, [pid]: nextVote }));
+    if (connectionModeRef.current === 'solo') return;
+    try {
+      await serviceRef.current?.togglePoolAimVote(pid, nextVote);
+    } catch (err) {
+      console.warn('[TitritGames RoomContext] togglePoolAimVote failed:', err);
+    }
+  }, [poolAimVotes]);
+
+  const resetRoomSessionScores = useCallback(async (): Promise<void> => {
+    if (!isActingHostRef.current) return;
+    try {
+      await serviceRef.current?.resetSessionScores();
+    } catch (err) {
+      console.warn('[TitritGames RoomContext] resetRoomSessionScores failed:', err);
+    }
+  }, []);
+
   const setDiceCount = useCallback((count: ParchisiDiceCount): void => {
     if (activeGameRef.current === 'parcheesi') return;
     const safe: ParchisiDiceCount = count === 1 ? 1 : 2;
     setDiceCountState(safe);
-    if (connectionModeRef.current === 'p2p-host') {
+    if (isActingHostRef.current) {
       serviceRef.current?.syncDiceCount(safe);
     }
   }, []);
@@ -2527,7 +2685,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     const safe: ParchisiMode =
       mode === '4p' || mode === '3p' || mode === '2p' ? mode : '1v1';
     setGameModeState(safe);
-    if (connectionModeRef.current === 'p2p-host') {
+    if (isActingHostRef.current) {
       serviceRef.current?.syncGameMode(safe);
     }
   }, []);
@@ -2535,7 +2693,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const commitRoomGameState = useCallback(
     async (state: ParchisiState, scores?: Record<string, number>): Promise<void> => {
       setRoomGameState(state);
-      if (connectionModeRef.current !== 'p2p-host') return;
+      if (!isActingHostRef.current) return;
       try {
         await serviceRef.current?.updateGameState(state, scores);
       } catch (err) {
@@ -2548,7 +2706,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const commitMonopolyState = useCallback(
     async (state: MonopolyState, scores?: Record<string, number>): Promise<void> => {
       setRoomMonopolyState(state);
-      if (connectionModeRef.current !== 'p2p-host') return;
+      if (!isActingHostRef.current) return;
       try {
         await serviceRef.current?.updateMonopolyState(state, scores);
       } catch (err) {
@@ -2561,7 +2719,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const commitMirageState = useCallback(
     async (state: MirageState, scores?: Record<string, number>): Promise<void> => {
       setRoomMirageState(state);
-      if (connectionModeRef.current !== 'p2p-host') return;
+      if (!isActingHostRef.current) return;
       try {
         await serviceRef.current?.updateMirageState(state, scores);
       } catch (err) {
@@ -2578,7 +2736,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       computeNext: (current: MirageState) => MirageState | null,
       scores?: Record<string, number>,
     ): Promise<MirageState | null> => {
-      if (connectionModeRef.current !== 'p2p-host') {
+      if (!isActingHostRef.current) {
         let applied: MirageState | null = null;
         setRoomMirageState((prev) => {
           if (!prev || prev.matchId !== expectedMatchId || prev.turnVersion !== expectedTurnVersion) {
@@ -2613,7 +2771,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const commitImpostorState = useCallback(
     async (state: ImpostorState, scores?: Record<string, number>): Promise<void> => {
       setRoomImpostorState(state);
-      if (connectionModeRef.current !== 'p2p-host') return;
+      if (!isActingHostRef.current) return;
       try {
         await serviceRef.current?.updateImpostorState(state, scores);
       } catch (err) {
@@ -2630,7 +2788,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       computeNext: (current: ImpostorState) => ImpostorState | null,
       scores?: Record<string, number>,
     ): Promise<ImpostorState | null> => {
-      if (connectionModeRef.current !== 'p2p-host') {
+      if (!isActingHostRef.current) {
         let applied: ImpostorState | null = null;
         setRoomImpostorState((prev) => {
           if (!prev || prev.matchId !== expectedMatchId || prev.turnVersion !== expectedTurnVersion) {
@@ -2664,8 +2822,18 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
   const commitPoolState = useCallback(
     async (state: PoolState, scores?: Record<string, number>): Promise<void> => {
-      setRoomPoolState(state);
-      if (connectionModeRef.current !== 'p2p-host') return;
+      setRoomPoolState((prev) => {
+        if (prev && prev.matchId === state.matchId) {
+          if (state.stateVersion < prev.stateVersion) return prev;
+          if (state.stateVersion === prev.stateVersion && state.shotCount < prev.shotCount) {
+            return prev;
+          }
+        }
+        return state;
+      });
+      if (connectionModeRef.current !== 'p2p-host' && connectionModeRef.current !== 'p2p-guest') {
+        return;
+      }
       try {
         await serviceRef.current?.updatePoolState(state, scores);
       } catch (err) {
@@ -2678,7 +2846,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const commitHez2State = useCallback(
     async (state: Hez2State, scores?: Record<string, number>): Promise<void> => {
       setRoomHez2State(state);
-      if (connectionModeRef.current !== 'p2p-host') return;
+      if (!isActingHostRef.current) return;
       try {
         await serviceRef.current?.updateHez2State(state, scores);
       } catch (err) {
@@ -3003,6 +3171,49 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     };
   }, [inDuoRoom, roomCode, refreshVoiceAudio]);
 
+  // Dynamic Host Failover & Automatic Original Admin Restoration (3s monitor):
+  // - If current acting host has been offline > 12s, lowest-seat online human takes over `hostId` atomically.
+  // - When `originalHostId` comes back online, cleanly restores `hostId = originalHostId` without interrupting active games.
+  useEffect(() => {
+    if (!inDuoRoom || !roomCode || typeof window === 'undefined') return;
+
+    const evaluate = () => {
+      if (failoverInFlightRef.current) return;
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const decision = evaluateHostFailover({
+        players: roomPlayersRef.current,
+        presence: roomPresence,
+        originalHostId,
+        activeHostId,
+        localPlayerId,
+        nowMs: Date.now(),
+      });
+      if (decision.action === 'promote') {
+        failoverInFlightRef.current = true;
+        void serviceRef.current
+          ?.tryPromoteActingHost(localPlayerId, Date.now())
+          .catch(() => {})
+          .finally(() => {
+            failoverInFlightRef.current = false;
+          });
+      } else if (decision.action === 'restore') {
+        failoverInFlightRef.current = true;
+        void serviceRef.current
+          ?.tryRestoreOriginalHost(originalHostId)
+          .catch(() => {})
+          .finally(() => {
+            failoverInFlightRef.current = false;
+          });
+      }
+    };
+
+    evaluate();
+    const timer = window.setInterval(evaluate, 3000);
+    return () => {
+      window.clearInterval(timer);
+    };
+  }, [inDuoRoom, roomCode, roomPresence, originalHostId, activeHostId, localPlayerId]);
+
   // ============================================================================
   // Luxury VIP Casino Betting Lifecycle (strictly isolated from WebRTC Voice)
   // ============================================================================
@@ -3010,20 +3221,20 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   // 1. Auto-clamp selectedStake when returning to Room Menu if balance dropped below tier
   useEffect(() => {
     if (activeGame !== null) return;
-    if (connectionMode === 'p2p-guest') return;
+    if (connectionMode !== 'solo' && !isHost) return;
     const clamped = clampStakeToAffordable(selectedStakeRef.current, walletState.coins);
     if (clamped !== selectedStakeRef.current) {
       setSelectedStakeState(clamped);
       selectedStakeRef.current = clamped;
-      if (connectionMode === 'p2p-host') {
+      if (isHost) {
         serviceRef.current?.syncSelectedStake(clamped);
       }
     }
-  }, [activeGame, connectionMode, walletState.coins]);
+  }, [activeGame, connectionMode, isHost, walletState.coins]);
 
   // 2. Create fresh ActiveMatchStake when an in-game Rematch starts (new matchId)
   useEffect(() => {
-    if (connectionMode !== 'solo' && connectionMode !== 'p2p-host') return;
+    if (connectionMode !== 'solo' && !isHost) return;
     if (!activeGame || activeGame === 'kitchen') return;
 
     const currentState =
@@ -3054,12 +3265,13 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     activeStakeRef.current = nextStake;
     setActiveStakeState(nextStake);
 
-    if (connectionMode === 'p2p-host') {
+    if (isHost) {
       void serviceRef.current?.syncActiveStake(nextStake).catch(() => {});
     }
   }, [
     activeGame,
     connectionMode,
+    isHost,
     roomGameState,
     roomMonopolyState,
     roomMirageState,
@@ -3121,8 +3333,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
     let effectiveStake = activeStake;
 
-    // Host / Solo settles the pot once when the active game finishes
-    if ((connectionMode === 'solo' || connectionMode === 'p2p-host') && activeGame && activeGame !== 'kitchen') {
+    // Acting Host / Solo settles the pot once when the active game finishes
+    if ((connectionMode === 'solo' || isHost) && activeGame && activeGame !== 'kitchen') {
       const currentState =
         activeGame === 'parcheesi'
           ? roomGameState
@@ -3152,7 +3364,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           effectiveStake = settled.stake;
           activeStakeRef.current = settled.stake;
           setActiveStakeState(settled.stake);
-          if (connectionMode === 'p2p-host') {
+          if (isHost) {
             void serviceRef.current?.syncActiveStake(settled.stake).catch(() => {});
           }
         }
@@ -3197,6 +3409,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     activeGame,
     activeStake,
     connectionMode,
+    isHost,
     localSeat,
     roomGameState,
     roomMonopolyState,
@@ -3268,9 +3481,25 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     if (res.recorded) {
       saveScoreboardStore(res.store);
     }
+
+    // Single-writer atomic Firestore sessionScores award (Acting Host only, strictly idempotent per matchId)
+    if (isHost) {
+      const winnerSet = new Set(outcome.rankedWinnerIds);
+      const deltas: Record<string, number> = {};
+      for (const p of participants) {
+        const slot = roomPlayersRef.current.find((r) => r.seat === p.seat);
+        if (!slot || slot.isAi) continue;
+        const canonicalKey = getCanonicalPlayerKey(slot);
+        deltas[canonicalKey] = winnerSet.has(p.id) ? 3 : 1;
+      }
+      if (Object.keys(deltas).length > 0) {
+        void serviceRef.current?.awardMatchSessionPoints(outcome.matchId, deltas).catch(() => {});
+      }
+    }
   }, [
     activeGame,
     connectionMode,
+    isHost,
     roomGameState,
     roomMonopolyState,
     roomMirageState,
@@ -3293,7 +3522,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomCode,
       role,
       localSeat,
+      localPlayerId,
+      originalHostId,
+      activeHostId,
+      activeHostSeat,
       roomPlayers,
+      roomPresence,
+      readyMap,
+      selectedLobbyGame,
+      poolAimVotes,
+      sessionScores,
+      hostFailoverToast,
       aiOpponentCount,
       setAiOpponentCount,
       diceSkin,
@@ -3401,6 +3640,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startOneBody,
       startKitchen,
       returnToRoomMenu,
+      toggleLocalReady,
+      setSelectedLobbyGame,
+      togglePoolAimVote,
+      resetRoomSessionScores,
       setDiceCount,
       setGameMode,
       commitRoomGameState,
@@ -3433,7 +3676,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       roomCode,
       role,
       localSeat,
+      localPlayerId,
+      originalHostId,
+      activeHostId,
+      activeHostSeat,
       roomPlayers,
+      roomPresence,
+      readyMap,
+      selectedLobbyGame,
+      poolAimVotes,
+      sessionScores,
+      hostFailoverToast,
       aiOpponentCount,
       setAiOpponentCount,
       diceSkin,
@@ -3537,6 +3790,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       startOneBody,
       startKitchen,
       returnToRoomMenu,
+      toggleLocalReady,
+      setSelectedLobbyGame,
+      togglePoolAimVote,
+      resetRoomSessionScores,
       setDiceCount,
       setGameMode,
       commitRoomGameState,

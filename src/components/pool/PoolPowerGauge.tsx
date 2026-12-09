@@ -1,4 +1,5 @@
 import type { PointerEventHandler, RefObject } from 'react';
+import type { PoolCueDesign } from '../../game/poolCues';
 import {
   POOL_POWER_CANCEL_THRESHOLD,
   POOL_POWER_HIGH_THRESHOLD,
@@ -21,6 +22,7 @@ interface PoolPowerGaugeProps {
   ariaLabel: string;
   cancelLabel: string;
   theme: PoolPowerGaugeTheme;
+  cue?: PoolCueDesign;
   testId: string;
   onPointerDown: PointerEventHandler<HTMLDivElement>;
   onPointerMove: PointerEventHandler<HTMLDivElement>;
@@ -102,6 +104,7 @@ export function PoolPowerGauge({
   ariaLabel,
   cancelLabel,
   theme,
+  cue,
   testId,
   onPointerDown,
   onPointerMove,
@@ -112,13 +115,20 @@ export function PoolPowerGauge({
   const pct = Math.round(clamped * 100);
   const zone = getPowerZoneStyle(clamped, vertical);
 
+  const cueTip = cue?.tipColor ?? '#2563C9';
+  const cueFerrule = cue?.ferruleMid ?? '#FAF7F0';
+  const cueShaft = cue?.shaftMid ?? theme.cueShaft;
+  const cueRing = cue?.collarMid ?? cue?.ringColor ?? theme.cueRing;
+  const cueButt = cue?.buttLight ?? theme.cueButt;
+  const cueButtAccent = cue?.buttDark ?? theme.cueButtAccent;
+
   // Thumb travel range keeps the miniature cue butt cleanly inset within the capsule
   const thumbPct = Math.round(clamped * 76);
 
   if (vertical) {
     return (
       <div className="relative flex items-center justify-center flex-1 w-full">
-        {/* Outer Warm Ivory + Brushed Champagne-Gold Sculpted Capsule */}
+        {/* Outer Midnight Navy & Brushed Antique-Gold Sculpted Capsule */}
         <div
           ref={trackRef}
           data-testid={testId}
@@ -135,39 +145,39 @@ export function PoolPowerGauge({
           onPointerMove={onPointerMove}
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerUp}
-          className={`relative w-[38px] sm:w-[42px] h-full ${
-            compact ? 'min-h-[148px] sm:min-h-[192px]' : 'min-h-[214px]'
+          className={`relative w-[36px] sm:w-[40px] h-full ${
+            compact ? 'min-h-[144px] sm:min-h-[186px]' : 'min-h-[214px]'
           } rounded-full p-[3px] touch-none select-none transition-all duration-150 ${
             disabled ? 'opacity-45 cursor-not-allowed' : 'cursor-ns-resize opacity-100'
           } ${
             isCharging && zone.isHigh
-              ? 'ring-[3px] ring-[#FF6B57]/45 shadow-[0_0_16px_rgba(255,107,87,0.34),0_10px_22px_rgba(31,36,45,0.12)]'
-              : 'shadow-[0_10px_24px_rgba(31,36,45,0.12),inset_0_1px_0_rgba(255,255,255,0.95)]'
+              ? 'ring-[3px] ring-[#FF6B57]/55 shadow-[0_0_18px_rgba(255,107,87,0.42),0_10px_24px_rgba(2,8,16,0.55)]'
+              : 'shadow-[0_10px_26px_rgba(2,8,16,0.52),inset_0_1px_0_rgba(248,224,158,0.28)]'
           }`}
           style={{
             background:
-              'linear-gradient(160deg, #FFFDF9 0%, #F4ECE0 52%, #E4D6BE 100%)',
+              'linear-gradient(160deg, #1A2F4A 0%, #102035 55%, #091322 100%)',
             border: isCharging && zone.isHigh
               ? '1.5px solid #FF6B57'
-              : '1.5px solid #D7C298',
+              : '1.5px solid rgba(212, 164, 60, 0.72)',
           }}
         >
-          {/* Brushed Champagne-Gold Inner Bezel */}
+          {/* Brushed Antique-Gold Inner Bezel */}
           <div
             className="relative w-full h-full rounded-full p-[2px]"
             style={{
               background:
-                'linear-gradient(180deg, rgba(232,185,49,0.52) 0%, rgba(208,181,126,0.35) 55%, rgba(168,136,78,0.45) 100%)',
+                'linear-gradient(180deg, rgba(242,202,102,0.58) 0%, rgba(190,144,48,0.34) 55%, rgba(132,96,28,0.52) 100%)',
             }}
           >
-            {/* Recessed Satin Channel */}
+            {/* Recessed Deep Slate Channel */}
             <div
               className="relative w-full h-full rounded-full overflow-hidden"
               style={{
                 background:
-                  'linear-gradient(90deg, #EDE6DA 0%, #F7F2E9 52%, #EAE2D4 100%)',
+                  'linear-gradient(90deg, #091320 0%, #112238 52%, #08101C 100%)',
                 boxShadow:
-                  'inset 0 2px 6px rgba(31,36,45,0.14), inset 0 -1px 3px rgba(255,255,255,0.65)',
+                  'inset 0 2px 7px rgba(0,0,0,0.68), inset 0 -1px 3px rgba(255,255,255,0.08)',
               }}
             >
               {/* Top 0–5% Subtle Cancel-Zone Well */}
@@ -212,16 +222,16 @@ export function PoolPowerGauge({
                 ))}
               </div>
 
-              {/* Miniature Two-Piece Maple & Brass Cue Butt Grip */}
+              {/* Miniature Active Cue Preview Grip */}
               <div
-                className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[22px] rounded-full border border-white/85 transition-opacity duration-100"
+                className="pointer-events-none absolute left-1/2 -translate-x-1/2 w-[20px] rounded-full border border-[#F5D98E]/75 transition-opacity duration-100"
                 style={{
                   top: `calc(${thumbPct}% + 3px)`,
                   height: '44px',
                   opacity: isCharging && zone.inCancelZone ? 0.62 : 1,
-                  background: `linear-gradient(180deg, #2563C9 0%, #2563C9 10%, #FAF7F0 10%, #FAF7F0 22%, ${theme.cueShaft} 22%, ${theme.cueShaft} 48%, #D9AF3C 48%, #F4DC8B 53%, #B8871B 58%, ${theme.cueButt} 58%, ${theme.cueButtAccent} 90%, #1C1F26 90%, #1C1F26 100%)`,
+                  background: `linear-gradient(180deg, ${cueTip} 0%, ${cueTip} 10%, ${cueFerrule} 10%, ${cueFerrule} 22%, ${cueShaft} 22%, ${cueShaft} 48%, ${cueRing} 48%, #F8E5A2 53%, ${cueRing} 58%, ${cueButt} 58%, ${cueButtAccent} 90%, #14171D 90%, #14171D 100%)`,
                   boxShadow:
-                    '0 4px 10px rgba(31,36,45,0.30), inset 1px 0 1px rgba(255,255,255,0.55)',
+                    '0 4px 12px rgba(0,0,0,0.55), inset 1px 0 1px rgba(255,255,255,0.55)',
                 }}
               />
             </div>
@@ -293,37 +303,37 @@ export function PoolPowerGauge({
         }`}
         style={{
           background:
-            'linear-gradient(180deg, #FFFDF9 0%, #F4ECE0 58%, #E4D6BE 100%)',
+            'linear-gradient(180deg, #1A2F4A 0%, #102035 58%, #091322 100%)',
           border: isCharging && zone.isHigh
             ? '1.5px solid #FF6B57'
-            : '1.5px solid #D7C298',
+            : '1.5px solid rgba(212, 164, 60, 0.72)',
         }}
       >
-        {/* Brushed Champagne-Gold Inner Bezel */}
+        {/* Brushed Antique-Gold Inner Bezel */}
         <div
           className="relative w-full h-full rounded-full p-[2px]"
           style={{
             background:
-              'linear-gradient(90deg, rgba(232,185,49,0.5) 0%, rgba(208,181,126,0.34) 55%, rgba(168,136,78,0.44) 100%)',
+              'linear-gradient(90deg, rgba(242,202,102,0.55) 0%, rgba(190,144,48,0.34) 55%, rgba(132,96,28,0.52) 100%)',
           }}
         >
-          {/* Recessed Satin Channel */}
+          {/* Recessed Deep Slate Channel */}
           <div
             className="relative w-full h-full rounded-full overflow-hidden"
             style={{
               background:
-                'linear-gradient(180deg, #EAE2D4 0%, #F7F2E9 56%, #EFE9DF 100%)',
+                'linear-gradient(180deg, #091320 0%, #112238 56%, #08101C 100%)',
               boxShadow:
-                'inset 0 2px 5px rgba(31,36,45,0.14), inset 0 -1px 2px rgba(255,255,255,0.65)',
+                'inset 0 2px 6px rgba(0,0,0,0.68), inset 0 -1px 2px rgba(255,255,255,0.08)',
             }}
           >
             {/* Left 0–5% Subtle Cancel-Zone Well */}
             <div
-              className="pointer-events-none absolute inset-y-0 left-0 w-[8%] border-r border-dashed border-[#B8AEA0]/45"
+              className="pointer-events-none absolute inset-y-0 left-0 w-[8%] border-r border-dashed border-[#D4A43C]/35"
               style={{
                 background: isCharging && zone.inCancelZone
-                  ? 'rgba(141, 133, 120, 0.18)'
-                  : 'rgba(255, 255, 255, 0.32)',
+                  ? 'rgba(148, 163, 184, 0.22)'
+                  : 'rgba(255, 255, 255, 0.06)',
               }}
             />
 
@@ -353,21 +363,21 @@ export function PoolPowerGauge({
                     backgroundColor:
                       pct >= mark && clamped > POOL_POWER_CANCEL_THRESHOLD
                         ? 'rgba(255,255,255,0.72)'
-                        : 'rgba(116,104,88,0.34)',
+                        : 'rgba(244,218,148,0.28)',
                   }}
                 />
               ))}
             </div>
 
-            {/* Miniature Horizontal Two-Piece Maple & Brass Cue Butt Grip */}
+            {/* Miniature Horizontal Active Cue Preview Grip */}
             <div
-              className="pointer-events-none absolute top-1/2 -translate-y-1/2 h-[20px] w-[42px] rounded-full border border-white/85 transition-opacity duration-100"
+              className="pointer-events-none absolute top-1/2 -translate-y-1/2 h-[20px] w-[42px] rounded-full border border-[#F5D98E]/75 transition-opacity duration-100"
               style={{
                 left: `calc(${thumbPct}% + 3px)`,
                 opacity: isCharging && zone.inCancelZone ? 0.62 : 1,
-                background: `linear-gradient(90deg, #2563C9 0%, #2563C9 10%, #FAF7F0 10%, #FAF7F0 22%, ${theme.cueShaft} 22%, ${theme.cueShaft} 48%, #D9AF3C 48%, #F4DC8B 53%, #B8871B 58%, ${theme.cueButt} 58%, ${theme.cueButtAccent} 90%, #1C1F26 90%, #1C1F26 100%)`,
+                background: `linear-gradient(90deg, ${cueTip} 0%, ${cueTip} 10%, ${cueFerrule} 10%, ${cueFerrule} 22%, ${cueShaft} 22%, ${cueShaft} 48%, ${cueRing} 48%, #F8E5A2 53%, ${cueRing} 58%, ${cueButt} 58%, ${cueButtAccent} 90%, #14171D 90%, #14171D 100%)`,
                 boxShadow:
-                  '0 3px 8px rgba(31,36,45,0.28), inset 0 1px 1px rgba(255,255,255,0.55)',
+                  '0 3px 10px rgba(0,0,0,0.52), inset 0 1px 1px rgba(255,255,255,0.55)',
               }}
             />
           </div>

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type MutableRefObject } from 'react';
 import {
+  POOL_POWER_CANCEL_THRESHOLD,
   POOL_BALL_RADIUS,
   POOL_CUSHION_DEPTH,
   POOL_CUSHION_VISUALS,
@@ -14,19 +15,23 @@ import {
   canvasToTablePoint,
   computeAimRaycast,
   findSafeCueBallPlacement,
+  isCueBallPlacementValid,
   quatToBasis3x3Into,
   slerpBallQuaternionInto,
   type PoolBasis3x3,
   type PoolCanvasProjection,
   type PoolQuatScratch,
 } from '../../game/poolPhysics';
-import type { PoolBall, PoolTableSkin } from '../../game/poolTypes';
+import { getPoolCueById, type PoolCueId } from '../../game/poolCues';
+import { isLegalPoolTargetByGroup } from '../../game/poolRules';
+import type { PoolBall, PoolBallGroup, PoolTableSkin } from '../../game/poolTypes';
 import {
   computeCuePullbackPx,
   sampleCameraPunchOffset,
   type PoolCameraPunchFx,
   type PoolContactChalkParticle,
 } from '../../game/poolCueStrike';
+import { getLocalPointerCoords, useLandscapeModeContext } from '../../hooks/useLandscapeMode';
 import { POOL_BALL_STYLES, POOL_SKIN_THEMES } from './PoolArtwork';
 import { createFeltGrainTile, paintHardwoodGrain } from './poolTextures';
 
@@ -44,7 +49,9 @@ export interface PoolCanvasRenderState {
   cueStrikeOffset: number;
   /** 0..1 smooth fade-out opacity during post-strike recoil */
   cueOpacity: number;
-  /** Whether to draw the cue stick + aiming line */
+  /** Active custom cue stick ID from the 5-cue luxury catalog */
+  cueId: PoolCueId;
+  /** Whether to draw the cue stick */
   showCue: boolean;
   /** Whether Ball-in-Hand placement ring is active */
   ballInHand: boolean;
@@ -66,6 +73,16 @@ export interface PoolCanvasRenderState {
   /** Fixed strike origin during cue follow-through so the stick stays grounded at impact */
   cueAnchorX: number | null;
   cueAnchorY: number | null;
+  /** True while balls are moving or cue strike animation is active */
+  isSimulating: boolean;
+  /** Official 8-ball target legality context for rendering the refined Forbidden Target sign (⊘) */
+  isBreakShot: boolean;
+  shooterGroup: PoolBallGroup | null;
+  shootingForEight: boolean;
+  /** True when current Ball-in-Hand cue position is clear of cushions & balls (emerald vs crimson ring) */
+  ballInHandPlacementValid: boolean;
+  /** Live readback of currently aimed illegal ball ID (null when legal or not aiming) */
+  forbiddenTargetBallId: number | null;
 }
 
 interface PoolCanvasTableProps {
@@ -74,6 +91,8 @@ interface PoolCanvasTableProps {
   onCueBallMove: (x: number, y: number) => void;
   onCueBallCommit: (x: number, y: number) => void;
   onCallPocket?: (pocketIndex: number) => void;
+  onDirectPowerChange?: (power: number) => void;
+  onDirectPowerRelease?: (power: number) => void;
 }
 
 const FRAME_MARGIN = 52;
@@ -169,7 +188,13 @@ export function PoolCanvasTable({
   onCueBallMove,
   onCueBallCommit,
   onCallPocket,
+  onDirectPowerChange,
+  onDirectPowerRelease,
 }: PoolCanvasTableProps) {
+  const { isCssRotated90 } = useLandscapeModeContext();
+  const isCssRotated90Ref = useRef(isCssRotated90);
+  isCssRotated90Ref.current = isCssRotated90;
+
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -186,11 +211,15 @@ export function PoolCanvasTable({
   const pointerRef = useRef<{
     active: boolean;
     pointerId: number;
-    mode: 'aim' | 'place';
+    mode: 'aim' | 'place' | 'pull' | 'cue-pending';
     lastAngleToCue: number;
     lastX: number;
     lastY: number;
     lastTime: number;
+    startTableX: number;
+    startTableY: number;
+    startBackProj: number;
+    pullPower: number;
     fingerTableX: number;
     fingerTableY: number;
   }>({
@@ -201,6 +230,10 @@ export function PoolCanvasTable({
     lastX: 0,
     lastY: 0,
     lastTime: 0,
+    startTableX: 0,
+    startTableY: 0,
+    startBackProj: 0,
+    pullPower: 0,
     fingerTableX: 0,
     fingerTableY: 0,
   });
@@ -212,11 +245,9 @@ export function PoolCanvasTable({
   ): { x: number; y: number } => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: POOL_HEAD_STRING_X, y: POOL_FOOT_SPOT_Y };
-    const rect = canvas.getBoundingClientRect();
-    const px = clientX - rect.left;
+    const local = getLocalPointerCoords(clientX, clientY, canvas, isCssRotated90Ref.current);
     const liftY = applyThumbLift && layoutRef.current.isPortrait ? PORTRAIT_THUMB_LIFT_PX : 0;
-    const py = clientY - rect.top - liftY;
-    return canvasToTablePoint(px, py, layoutRef.current);
+    return canvasToTablePoint(local.x, local.y - liftY, layoutRef.current);
   };
 
   useEffect(() => {
@@ -228,9 +259,9 @@ export function PoolCanvasTable({
     if (!ctx) return;
 
     const syncCanvasSize = () => {
-      const rect = container.getBoundingClientRect();
-      const cssW = Math.max(220, Math.floor(rect.width));
-      const cssH = Math.max(220, Math.floor(rect.height));
+      // Read unrotated logical clientWidth/clientHeight so CSS rotate(90deg) yields true widescreen dimensions
+      const cssW = Math.max(220, Math.floor(container.clientWidth || container.getBoundingClientRect().width));
+      const cssH = Math.max(220, Math.floor(container.clientHeight || container.getBoundingClientRect().height));
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       if (canvas.width !== Math.floor(cssW * dpr) || canvas.height !== Math.floor(cssH * dpr)) {
         canvas.width = Math.floor(cssW * dpr);
@@ -454,20 +485,20 @@ export function PoolCanvasTable({
 
       bctx.restore(); // end felt + throat shelf clip
 
-      // 3. Curved Slate Cutout Lip & Deep Matte-Black Pocket Cavities (on base layer beneath dropping balls)
+      // 3. Curved Slate Cutout Lip & Deep Matte-Black Leather-Lined Pocket Cavities
       for (const pocket of POOL_POCKETS) {
         const slateGrad = bctx.createRadialGradient(
           pocket.x,
           pocket.y,
-          pocket.radius * 0.55,
+          pocket.radius * 0.45,
           pocket.x,
           pocket.y,
           pocket.radius + 1.4,
         );
-        slateGrad.addColorStop(0, '#040507');
-        slateGrad.addColorStop(0.72, '#090B0F');
-        slateGrad.addColorStop(0.9, '#191D23');
-        slateGrad.addColorStop(1, '#282D35');
+        slateGrad.addColorStop(0, '#04060A');
+        slateGrad.addColorStop(0.7, '#070A0E');
+        slateGrad.addColorStop(0.9, '#161B23');
+        slateGrad.addColorStop(1, '#262C36');
         bctx.beginPath();
         bctx.arc(pocket.x, pocket.y, pocket.radius + 0.8, 0, Math.PI * 2);
         bctx.fillStyle = slateGrad;
@@ -475,7 +506,7 @@ export function PoolCanvasTable({
 
         bctx.beginPath();
         bctx.arc(pocket.x, pocket.y, pocket.radius - 2.2, 0, Math.PI * 2);
-        bctx.fillStyle = '#050608';
+        bctx.fillStyle = '#070A0E';
         bctx.fill();
       }
       bctx.restore();
@@ -837,23 +868,22 @@ export function PoolCanvasTable({
           ctx.restore();
         }
       } else {
-        // Authentic Aramith Pro-Cup 6 crimson-red dots (zero array allocations)
-        ctx.fillStyle = 'rgba(186, 28, 34, 0.82)';
-        const dotR = r * 0.105;
-        const drawSpot = (sx: number, sy: number, sz: number) => {
-          if (sz <= 0.08) return;
-          const px = bx + sx * r * 0.94;
-          const py = by + sy * r * 0.94;
+        // Luxury Tournament White Cue Ball with EXACTLY ONE crisp crimson-red dot (#DC2626)
+        // driven by the 3D quaternion orientation (basis.nx, basis.ny, basis.nz) so it visibly rolls,
+        // curves with spin, and disappears cleanly around the back hemisphere.
+        if (basis.nz > 0.05) {
+          const px = bx + basis.nx * r * 0.9;
+          const py = by + basis.ny * r * 0.9;
+          const dotR = r * 0.165;
+          const rot = Math.atan2(basis.ny, basis.nx);
+          const horizonAlpha = Math.max(0.42, Math.min(0.96, basis.nz * 1.4));
+          ctx.save();
+          ctx.fillStyle = `rgba(220, 38, 38, ${horizonAlpha})`;
           ctx.beginPath();
-          ctx.ellipse(px, py, Math.max(0.45, dotR * sz), dotR, Math.atan2(sy, sx), 0, Math.PI * 2);
+          ctx.ellipse(px, py, Math.max(0.65, dotR * basis.nz), dotR, rot, 0, Math.PI * 2);
           ctx.fill();
-        };
-        drawSpot(basis.ux, basis.uy, basis.uz);
-        drawSpot(-basis.ux, -basis.uy, -basis.uz);
-        drawSpot(basis.vx, basis.vy, basis.vz);
-        drawSpot(-basis.vx, -basis.vy, -basis.vz);
-        drawSpot(basis.nx, basis.ny, basis.nz);
-        drawSpot(-basis.nx, -basis.ny, -basis.nz);
+          ctx.restore();
+        }
       }
 
       // 5. Fixed Overhead Lambertian Spherical Shading (NEVER rotates with ball)
@@ -917,22 +947,33 @@ export function PoolCanvasTable({
 
       ctx.restore(); // end sphere clip (NO cartoon outline!)
 
-      // Clean minimal ivory placement guide for Ball-in-Hand / Pre-Break Kitchen placement
+      // Ball-in-Hand / Pre-Break Kitchen placement halo (emerald when valid, crimson when blocked)
       if (
         b.id === 0 &&
         renderStateRef.current.ballInHand &&
         renderStateRef.current.canInteract &&
+        !renderStateRef.current.isSimulating &&
         !b.pocketed &&
         !isDropping
       ) {
         const isDraggingCue = pointerRef.current.active && pointerRef.current.mode === 'place';
+        const isValidSpot = renderStateRef.current.ballInHandPlacementValid;
+        const ringColor = isValidSpot
+          ? isDraggingCue
+            ? 'rgba(16, 185, 129, 0.96)'
+            : 'rgba(16, 185, 129, 0.84)'
+          : 'rgba(239, 68, 68, 0.95)';
+        const fillTint = isValidSpot
+          ? 'rgba(16, 185, 129, 0.16)'
+          : 'rgba(239, 68, 68, 0.22)';
+
         ctx.beginPath();
-        ctx.arc(bx, by, r + (isDraggingCue ? 7.5 : 6.2), 0, Math.PI * 2);
-        ctx.strokeStyle = isDraggingCue
-          ? 'rgba(255, 248, 224, 0.92)'
-          : 'rgba(245, 242, 234, 0.76)';
-        ctx.lineWidth = isDraggingCue ? 1.85 : 1.5;
-        ctx.setLineDash([4.5, 4]);
+        ctx.arc(bx, by, r + (isDraggingCue ? 7.8 : 6.4), 0, Math.PI * 2);
+        ctx.fillStyle = fillTint;
+        ctx.fill();
+        ctx.strokeStyle = ringColor;
+        ctx.lineWidth = isDraggingCue ? 2.2 : 1.75;
+        ctx.setLineDash([5, 4]);
         ctx.stroke();
         ctx.setLineDash([]);
 
@@ -967,10 +1008,12 @@ export function PoolCanvasTable({
       strikeOffset: number,
       englishOffsetY: number,
       opacity: number,
-      skin: PoolTableSkin,
+      cueId: PoolCueId,
+      showInteractiveRing: boolean,
+      nowMs: number,
     ) => {
       if (opacity <= 0.01) return;
-      const theme = POOL_SKIN_THEMES[skin];
+      const cueDesign = getPoolCueById(cueId);
       const pullBack = computeCuePullbackPx(visualPower) + strikeOffset;
       const tipDist = Math.max(-18, POOL_BALL_RADIUS + 7 + pullBack);
       const cueLength = 356;
@@ -985,38 +1028,38 @@ export function PoolCanvasTable({
 
       // 1. Soft Realistic Cast Shadow Directly on the Felt Beneath the Cue Stick
       ctx.save();
-      ctx.translate(3, 8.5);
+      ctx.translate(3 + visualPower * 1.6, 8.5 + visualPower * 2.2);
       ctx.beginPath();
       ctx.moveTo(-tipDist, -2.5);
-      ctx.lineTo(-(tipDist + cueLength + 6), -6.8);
-      ctx.lineTo(-(tipDist + cueLength + 6), 6.8);
+      ctx.lineTo(-(tipDist + cueLength + 6), -6.9);
+      ctx.lineTo(-(tipDist + cueLength + 6), 6.9);
       ctx.lineTo(-tipDist, 2.5);
       ctx.closePath();
-      ctx.fillStyle = 'rgba(3, 9, 12, 0.28)';
+      ctx.fillStyle = 'rgba(2, 8, 12, 0.34)';
       ctx.fill();
       ctx.restore();
 
-      // 2. Domed Chalked Blue Leather Tip
+      // 2. Domed Chalked Leather Tip
       ctx.beginPath();
       ctx.moveTo(-(tipDist + 5.5), -2.7);
       ctx.quadraticCurveTo(-(tipDist - 0.8), 0, -(tipDist + 5.5), 2.7);
       ctx.closePath();
       const tipGrad = ctx.createLinearGradient(-(tipDist + 5.5), 0, -tipDist, 0);
       tipGrad.addColorStop(0, '#1B2E4B');
-      tipGrad.addColorStop(0.55, '#2B6CB0');
-      tipGrad.addColorStop(1, '#5897D4');
+      tipGrad.addColorStop(0.55, cueDesign.tipColor);
+      tipGrad.addColorStop(1, cueDesign.tipHighlight);
       ctx.fillStyle = tipGrad;
       ctx.fill();
 
-      // 3. Warm Ivory Ferrule with subtle cylindrical shading
+      // 3. Ivory / Composite Ferrule with cylindrical shading
       const ferruleGrad = ctx.createLinearGradient(0, -3.2, 0, 3.2);
-      ferruleGrad.addColorStop(0, '#FFFDF8');
-      ferruleGrad.addColorStop(0.55, '#EFE9DC');
-      ferruleGrad.addColorStop(1, '#BFB6A4');
+      ferruleGrad.addColorStop(0, cueDesign.ferruleLight);
+      ferruleGrad.addColorStop(0.55, cueDesign.ferruleMid);
+      ferruleGrad.addColorStop(1, cueDesign.ferruleDark);
       ctx.fillStyle = ferruleGrad;
       ctx.fillRect(-(tipDist + 16), -2.85, 10.5, 5.7);
 
-      // 4. Tapered Hard-Rock Maple Shaft with Faint Wood Grain Hairlines
+      // 4. Tapered Shaft (Hard-Rock Maple or Matte Carbon Fiber)
       ctx.beginPath();
       ctx.moveTo(-(tipDist + 16), -2.9);
       ctx.lineTo(-(tipDist + 186), -4.9);
@@ -1024,34 +1067,45 @@ export function PoolCanvasTable({
       ctx.lineTo(-(tipDist + 16), 2.9);
       ctx.closePath();
       const shaftGrad = ctx.createLinearGradient(0, -5, 0, 5);
-      shaftGrad.addColorStop(0, '#FAF0DE');
-      shaftGrad.addColorStop(0.45, theme.cueShaft);
-      shaftGrad.addColorStop(0.85, '#C4A57B');
-      shaftGrad.addColorStop(1, '#8D714D');
+      shaftGrad.addColorStop(0, cueDesign.shaftLight);
+      shaftGrad.addColorStop(0.45, cueDesign.shaftMid);
+      shaftGrad.addColorStop(1, cueDesign.shaftDark);
       ctx.fillStyle = shaftGrad;
       ctx.fill();
 
-      // Subtle maple shaft wood grain hairlines
-      ctx.strokeStyle = 'rgba(130, 92, 48, 0.16)';
-      ctx.lineWidth = 0.55;
-      ctx.beginPath();
-      ctx.moveTo(-(tipDist + 22), -0.9);
-      ctx.lineTo(-(tipDist + 182), -1.8);
-      ctx.moveTo(-(tipDist + 34), 1.2);
-      ctx.lineTo(-(tipDist + 180), 2.1);
-      ctx.stroke();
+      if (cueDesign.isCarbonShaft) {
+        // Diagonal carbon-fiber weave ticks
+        ctx.strokeStyle = cueDesign.shaftGrain;
+        ctx.lineWidth = 0.7;
+        ctx.beginPath();
+        for (let cx = -(tipDist + 22); cx > -(tipDist + 182); cx -= 7) {
+          ctx.moveTo(cx, -3.1);
+          ctx.lineTo(cx - 4, 3.1);
+        }
+        ctx.stroke();
+      } else {
+        // Subtle maple wood grain hairlines
+        ctx.strokeStyle = cueDesign.shaftGrain;
+        ctx.lineWidth = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(-(tipDist + 22), -0.9);
+        ctx.lineTo(-(tipDist + 182), -1.8);
+        ctx.moveTo(-(tipDist + 34), 1.2);
+        ctx.lineTo(-(tipDist + 180), 2.1);
+        ctx.stroke();
+      }
 
       // 5. Polished Metallic Joint Collar with Dark Phenolic Rings
-      ctx.fillStyle = '#181A1F';
+      ctx.fillStyle = '#14171D';
       ctx.fillRect(-(tipDist + 195), -5.05, 9, 10.1);
       const jointGrad = ctx.createLinearGradient(0, -5, 0, 5);
-      jointGrad.addColorStop(0, '#FAF2DC');
-      jointGrad.addColorStop(0.45, theme.cueRing);
-      jointGrad.addColorStop(1, '#6C5320');
+      jointGrad.addColorStop(0, cueDesign.collarLight);
+      jointGrad.addColorStop(0.45, cueDesign.collarMid);
+      jointGrad.addColorStop(1, cueDesign.collarDark);
       ctx.fillStyle = jointGrad;
       ctx.fillRect(-(tipDist + 193), -5.05, 5, 10.1);
 
-      // 6. Dark Rosewood / Ebony Spliced Butt with Sharp Inlaid Veneer Points
+      // 6. Custom Spliced Butt with Sharp Inlaid Veneer Points
       ctx.beginPath();
       ctx.moveTo(-(tipDist + 195), -5.05);
       ctx.lineTo(-(tipDist + cueLength), -7.2);
@@ -1059,32 +1113,33 @@ export function PoolCanvasTable({
       ctx.lineTo(-(tipDist + 195), 5.05);
       ctx.closePath();
       const buttGrad = ctx.createLinearGradient(0, -7.5, 0, 7.5);
-      buttGrad.addColorStop(0, theme.cueButt);
-      buttGrad.addColorStop(0.55, theme.cueButtAccent);
-      buttGrad.addColorStop(1, '#0C0E12');
+      buttGrad.addColorStop(0, cueDesign.buttLight);
+      buttGrad.addColorStop(0.55, cueDesign.buttMid);
+      buttGrad.addColorStop(1, cueDesign.buttDark);
       ctx.fillStyle = buttGrad;
       ctx.fill();
 
-      // Sharp inlaid maple/ivory splice points on the forearm section
+      // Inlaid splice points on the forearm section
       ctx.save();
-      ctx.fillStyle = theme.cueVeneer;
-      ctx.globalAlpha = 0.82;
+      ctx.fillStyle = cueDesign.inlayColor;
+      ctx.globalAlpha = 0.88;
       ctx.beginPath();
       ctx.moveTo(-(tipDist + 202), 0);
-      ctx.lineTo(-(tipDist + 246), -3.6);
+      ctx.lineTo(-(tipDist + 246), -3.7);
       ctx.lineTo(-(tipDist + 246), -1.1);
       ctx.closePath();
       ctx.fill();
 
+      ctx.fillStyle = cueDesign.inlayAccent;
       ctx.beginPath();
       ctx.moveTo(-(tipDist + 202), 0);
-      ctx.lineTo(-(tipDist + 246), 3.6);
+      ctx.lineTo(-(tipDist + 246), 3.7);
       ctx.lineTo(-(tipDist + 246), 1.1);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
 
-      // 7. Textured Irish Linen Grip Wrap
+      // 7. Textured Grip Wrap
       const wrapStart = -(tipDist + 252);
       const wrapEnd = -(tipDist + 328);
       ctx.beginPath();
@@ -1094,14 +1149,14 @@ export function PoolCanvasTable({
       ctx.lineTo(wrapStart, 5.85);
       ctx.closePath();
       const wrapGrad = ctx.createLinearGradient(0, -7, 0, 7);
-      wrapGrad.addColorStop(0, '#36383E');
-      wrapGrad.addColorStop(0.5, theme.cueWrap);
-      wrapGrad.addColorStop(1, '#0B0C0E');
+      wrapGrad.addColorStop(0, cueDesign.wrapLight);
+      wrapGrad.addColorStop(0.5, cueDesign.wrapMid);
+      wrapGrad.addColorStop(1, cueDesign.wrapDark);
       ctx.fillStyle = wrapGrad;
       ctx.fill();
 
-      // Woven linen micro-texture ticks across grip
-      ctx.strokeStyle = 'rgba(215, 210, 200, 0.14)';
+      // Woven wrap micro-texture ticks across grip
+      ctx.strokeStyle = cueDesign.wrapStitch;
       ctx.lineWidth = 0.65;
       ctx.beginPath();
       for (let wx = wrapStart - 3; wx > wrapEnd + 2; wx -= 3.5) {
@@ -1111,10 +1166,10 @@ export function PoolCanvasTable({
       }
       ctx.stroke();
 
-      // Brass/ivory decorative butt ring + black rubber bumper
-      ctx.fillStyle = theme.cueRing;
-      ctx.fillRect(-(tipDist + 331), -6.9, 3.2, 13.8);
-      ctx.fillStyle = '#EFE9DC';
+      // Metallic butt ring + butt cap sleeve + rubber bumper
+      ctx.fillStyle = cueDesign.ringColor;
+      ctx.fillRect(-(tipDist + 331), -6.9, 3.4, 13.8);
+      ctx.fillStyle = cueDesign.buttCapColor;
       ctx.fillRect(-(tipDist + 349), -7.1, 4.5, 14.2);
 
       ctx.fillStyle = '#14161A';
@@ -1122,18 +1177,94 @@ export function PoolCanvasTable({
       ctx.roundRect(-(tipDist + cueLength + 6), -7.1, 6.5, 14.2, 2.5);
       ctx.fill();
 
-      // Continuous subtle cylindrical overhead highlight along shaft & butt
-      ctx.strokeStyle = 'rgba(255, 252, 244, 0.28)';
+      // Continuous cylindrical overhead highlight along shaft & butt
+      ctx.strokeStyle = 'rgba(255, 252, 244, 0.32)';
       ctx.lineWidth = 0.95;
       ctx.beginPath();
       ctx.moveTo(-(tipDist + 16), -1.7);
       ctx.lineTo(-(tipDist + cueLength - 4), -4.1);
       ctx.stroke();
 
+      // 8. Interactive Luxury Touch Affordances (strictly while active player can aim/pull)
+      if (showInteractiveRing) {
+        const pulse = 0.5 + 0.5 * Math.sin(nowMs * 0.0042);
+
+        // Glowing golden circular touch ring with twin curved rotation arrows (↻) around the cue handle
+        const handleCx = -(tipDist + 210);
+        const ringR = 17.5;
+        ctx.save();
+        ctx.translate(handleCx, 0);
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        const ringAlpha = visualPower > 0.03 ? 0.35 : 0.62 + pulse * 0.24;
+        const ux = Math.cos(-Math.PI * 0.22) * ringR;
+        const uy = Math.sin(-Math.PI * 0.22) * ringR;
+        const lx = Math.cos(Math.PI * 0.78) * ringR;
+        const ly = Math.sin(Math.PI * 0.78) * ringR;
+
+        const traceRingPaths = () => {
+          ctx.beginPath();
+          ctx.arc(0, 0, ringR, -Math.PI * 0.78, -Math.PI * 0.22);
+          ctx.moveTo(ux - 4.4, uy - 1.2);
+          ctx.lineTo(ux + 0.8, uy + 0.4);
+          ctx.lineTo(ux - 1.4, uy - 4.5);
+
+          ctx.moveTo(Math.cos(Math.PI * 0.22) * ringR, Math.sin(Math.PI * 0.22) * ringR);
+          ctx.arc(0, 0, ringR, Math.PI * 0.22, Math.PI * 0.78);
+          ctx.moveTo(lx + 4.4, ly + 1.2);
+          ctx.lineTo(lx - 0.8, ly - 0.4);
+          ctx.lineTo(lx + 1.4, ly + 4.5);
+        };
+
+        // Soft golden halo pass (zero GPU/CPU shadowBlur stall)
+        traceRingPaths();
+        ctx.strokeStyle = `rgba(245, 199, 107, ${ringAlpha * 0.28})`;
+        ctx.lineWidth = 4.6;
+        ctx.stroke();
+
+        // Crisp golden metallic core pass
+        traceRingPaths();
+        ctx.strokeStyle = `rgba(252, 224, 140, ${ringAlpha})`;
+        ctx.lineWidth = 1.65;
+        ctx.stroke();
+        ctx.restore();
+
+        // Glowing golden backward-pull chevron indicators (>>>) when charging power
+        if (visualPower > 0.03) {
+          ctx.save();
+          const chevBaseX = -(tipDist + 115);
+          const chevAlpha = Math.min(0.95, 0.4 + visualPower * 0.6);
+          ctx.lineCap = 'round';
+          ctx.lineJoin = 'round';
+          const phase = (nowMs * 0.008) % 1;
+          for (let c = 0; c < 3; c += 1) {
+            const offset = c * 13 + phase * 8;
+            const cx = chevBaseX - offset;
+            const cAlpha = Math.max(0.2, chevAlpha * (1 - c * 0.22));
+            ctx.beginPath();
+            ctx.moveTo(cx + 5, -13.5);
+            ctx.lineTo(cx, -17.5);
+            ctx.lineTo(cx + 5, -21.5);
+            ctx.moveTo(cx + 5, 13.5);
+            ctx.lineTo(cx, 17.5);
+            ctx.lineTo(cx + 5, 21.5);
+            ctx.strokeStyle = `rgba(250, 209, 107, ${cAlpha * 0.3})`;
+            ctx.lineWidth = 4.6;
+            ctx.stroke();
+            ctx.strokeStyle = `rgba(255, 224, 130, ${cAlpha})`;
+            ctx.lineWidth = 2.0;
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
       ctx.restore();
     };
 
     let lastFrameSig = '';
+    let lastIdleDrawMs = 0;
 
     const renderFrame = (nowMs: number) => {
       const state = renderStateRef.current;
@@ -1142,13 +1273,20 @@ export function PoolCanvasTable({
       const cssH = layoutRef.current.cssH;
       const alpha = Math.max(0, Math.min(1, state.renderAlpha));
 
-      const hasActiveEffects =
+      const hasFastEffects =
         state.contactChalkPuff.length > 0 ||
         state.cameraPunch.active ||
-        state.needsCallPocket ||
-        state.calledPocketId !== null ||
+        state.isSimulating ||
+        state.cueVisualPower > 0.03 ||
         alpha < 0.999 ||
         Math.abs(state.cueVisualPower - state.power) > 0.002;
+
+      const hasSlowPulseEffects =
+        state.needsCallPocket ||
+        state.calledPocketId !== null ||
+        state.forbiddenTargetBallId !== null ||
+        (state.showCue && state.canInteract && !state.isSimulating) ||
+        (state.ballInHand && state.canInteract && !state.isSimulating);
 
       let ballHash = 0;
       for (let i = 0; i < state.balls.length; i += 1) {
@@ -1164,19 +1302,33 @@ export function PoolCanvasTable({
           Math.round((b.pocketDropZ ?? b.sinkProgress ?? 0) * 60) * 23;
       }
       const isPlacingCue = pointerRef.current.active && pointerRef.current.mode === 'place';
-      const sig = `${cssW}x${cssH}@${dpr}|${state.tableSkin}|${state.isPortrait ? 1 : 0}|${state.isFullscreen ? 1 : 0}|${state.guideEnabled ? 1 : 0}|${state.showCue ? 1 : 0}|${state.ballInHand ? 1 : 0}|${state.ballInHandBehindHeadString ? 1 : 0}|${state.canInteract ? 1 : 0}|${isPlacingCue ? 1 : 0}|${state.aimAngle.toFixed(4)}|${state.cueVisualPower.toFixed(3)}|${state.cueEnglishOffsetY.toFixed(1)}|${state.cueStrikeOffset.toFixed(1)}|${state.cueOpacity.toFixed(2)}|${ballHash}`;
+      const sig = `${cssW}x${cssH}@${dpr}|${state.tableSkin}|${state.cueId}|${state.isPortrait ? 1 : 0}|${state.isFullscreen ? 1 : 0}|${state.showCue ? 1 : 0}|${state.ballInHand ? 1 : 0}|${state.ballInHandBehindHeadString ? 1 : 0}|${state.ballInHandPlacementValid ? 1 : 0}|${state.canInteract ? 1 : 0}|${state.isSimulating ? 1 : 0}|${state.isBreakShot ? 1 : 0}|${state.shooterGroup ?? 'open'}|${state.shootingForEight ? 1 : 0}|${isPlacingCue ? 1 : 0}|${state.aimAngle.toFixed(4)}|${state.cueVisualPower.toFixed(3)}|${state.cueEnglishOffsetY.toFixed(1)}|${state.cueStrikeOffset.toFixed(1)}|${state.cueOpacity.toFixed(2)}|${ballHash}`;
 
-      if (!isPlacingCue && !hasActiveEffects && sig === lastFrameSig) {
-        rafId = requestAnimationFrame(renderFrame);
-        return;
+      if (!isPlacingCue && !hasFastEffects && sig === lastFrameSig) {
+        if (!hasSlowPulseEffects || nowMs - lastIdleDrawMs < 110) {
+          rafId = requestAnimationFrame(renderFrame);
+          return;
+        }
       }
       lastFrameSig = sig;
+      lastIdleDrawMs = nowMs;
 
       ctx.save();
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // Outer TitritGames Cream & Soft Pastel Backdrop (kept intact)
-      ctx.fillStyle = '#FAF7F2';
+      // Luxury Midnight Navy-Slate Tournament Surround (#172A42 center -> #0F1D2F edges)
+      const bgGrad = ctx.createRadialGradient(
+        cssW * 0.5,
+        cssH * 0.48,
+        Math.min(cssW, cssH) * 0.14,
+        cssW * 0.5,
+        cssH * 0.5,
+        Math.max(cssW, cssH) * 0.72,
+      );
+      bgGrad.addColorStop(0, '#172A42');
+      bgGrad.addColorStop(0.62, '#122236');
+      bgGrad.addColorStop(1, '#0B1624');
+      ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, cssW, cssH);
 
       const pad = state.isFullscreen
@@ -1305,111 +1457,154 @@ export function PoolCanvasTable({
         ctx.restore();
       }
 
-      // 4. Clean Precision Aiming Guide (restrained translucent ivory — zero neon glow halos)
+      // 4. Swept-Circle Raycast for Illegal-Target Detection & Mutual-Agreement Precision Aiming Arrow
       const cueBall = state.balls.find((b) => b.id === 0);
-      if (
+      const isPostFoulPlacement = Boolean(state.ballInHand && !state.ballInHandBehindHeadString);
+      const canCheckTarget =
         state.showCue &&
         state.cueAnchorX === null &&
         state.cueOpacity > 0.5 &&
+        !state.isSimulating &&
+        !isPostFoulPlacement &&
         cueBall &&
         !cueBall.pocketed &&
-        !cueBall.pocketing
-      ) {
-        const dx = Math.cos(state.aimAngle);
-        const dy = Math.sin(state.aimAngle);
+        !cueBall.pocketing;
 
-        if (state.guideEnabled) {
-          const ray = computeAimRaycast(state.balls, state.aimAngle);
-          if (ray) {
-            ctx.save();
-            ctx.beginPath();
-            ctx.moveTo(cueBall.x + dx * POOL_BALL_RADIUS, cueBall.y + dy * POOL_BALL_RADIUS);
-            ctx.lineTo(ray.ghostX, ray.ghostY);
-            ctx.strokeStyle = 'rgba(248, 245, 236, 0.72)';
-            ctx.lineWidth = 1.65;
-            ctx.setLineDash([7, 6]);
-            ctx.lineCap = 'round';
-            ctx.stroke();
-            ctx.setLineDash([]);
+      const aimRay = canCheckTarget ? computeAimRaycast(state.balls, state.aimAngle) : null;
+      const isAimingIllegal = Boolean(
+        canCheckTarget &&
+          state.canInteract &&
+          !isPostFoulPlacement &&
+          aimRay &&
+          aimRay.hitBallId !== null &&
+          !isLegalPoolTargetByGroup(
+            state.isBreakShot,
+            state.shooterGroup,
+            state.shootingForEight,
+            aimRay.hitBallId,
+          ),
+      );
+      state.forbiddenTargetBallId = isAimingIllegal && aimRay ? aimRay.hitBallId : null;
 
-            ctx.beginPath();
-            ctx.arc(ray.ghostX, ray.ghostY, POOL_BALL_RADIUS, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(248, 245, 236, 0.08)';
-            ctx.fill();
-            ctx.strokeStyle = 'rgba(248, 245, 236, 0.68)';
-            ctx.lineWidth = 1.4;
-            ctx.stroke();
+      // 4.5 Precision Aiming Arrow (rendered ONLY when guideEnabled / enableAimGuide is mutually agreed ON)
+      if (state.guideEnabled && canCheckTarget && state.canInteract && aimRay && cueBall) {
+        const dxRay = aimRay.ghostX - cueBall.x;
+        const dyRay = aimRay.ghostY - cueBall.y;
+        const rayDist = Math.hypot(dxRay, dyRay);
+        const dirX = Math.cos(state.aimAngle);
+        const dirY = Math.sin(state.aimAngle);
+        const lineStartOffset = POOL_BALL_RADIUS + 2;
 
-            if (
-              ray.hitBallId !== null &&
-              ray.targetBallX !== undefined &&
-              ray.targetBallY !== undefined &&
-              ray.targetDirX !== undefined &&
-              ray.targetDirY !== undefined
-            ) {
-              const targetVecLen = 116;
-              ctx.beginPath();
-              ctx.moveTo(ray.targetBallX, ray.targetBallY);
-              ctx.lineTo(
-                ray.targetBallX + ray.targetDirX * targetVecLen,
-                ray.targetBallY + ray.targetDirY * targetVecLen,
-              );
-              ctx.strokeStyle = 'rgba(248, 245, 236, 0.76)';
-              ctx.lineWidth = 1.85;
-              ctx.lineCap = 'round';
-              ctx.stroke();
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
 
-              if (ray.cueDeflectX !== undefined && ray.cueDeflectY !== undefined) {
-                const defLen = 48;
-                ctx.beginPath();
-                ctx.moveTo(ray.ghostX, ray.ghostY);
-                ctx.lineTo(
-                  ray.ghostX + ray.cueDeflectX * defLen,
-                  ray.ghostY + ray.cueDeflectY * defLen,
-                );
-                ctx.strokeStyle = 'rgba(248, 245, 236, 0.42)';
-                ctx.lineWidth = 1.35;
-                ctx.setLineDash([4, 4]);
-                ctx.stroke();
-                ctx.setLineDash([]);
-              }
-            } else if (ray.cushionReboundX !== undefined && ray.cushionReboundY !== undefined) {
-              ctx.beginPath();
-              ctx.moveTo(ray.ghostX, ray.ghostY);
-              ctx.lineTo(
-                ray.ghostX + ray.cushionReboundX * 62,
-                ray.ghostY + ray.cushionReboundY * 62,
-              );
-              ctx.strokeStyle = 'rgba(248, 245, 236, 0.48)';
-              ctx.lineWidth = 1.35;
-              ctx.setLineDash([5, 5]);
-              ctx.stroke();
-              ctx.setLineDash([]);
-            }
-            ctx.restore();
-          }
-        } else {
-          // Pro Mode (Guide: OFF): subtle ~45px alignment stub directly in front of cue ball
-          ctx.save();
-          const stubStart = POOL_BALL_RADIUS + 4;
-          const stubEnd = stubStart + 45;
-          const stubGrad = ctx.createLinearGradient(
-            cueBall.x + dx * stubStart,
-            cueBall.y + dy * stubStart,
-            cueBall.x + dx * stubEnd,
-            cueBall.y + dy * stubEnd,
-          );
-          stubGrad.addColorStop(0, 'rgba(248, 245, 236, 0.56)');
-          stubGrad.addColorStop(1, 'rgba(248, 245, 236, 0)');
+        // Primary dashed aiming line from cue ball to ghost-ball contact point
+        if (rayDist > lineStartOffset + 2) {
+          const sx = cueBall.x + dirX * lineStartOffset;
+          const sy = cueBall.y + dirY * lineStartOffset;
+
+          // Subtle contrast shadow beneath dashed line for legibility on all felt colors
           ctx.beginPath();
-          ctx.moveTo(cueBall.x + dx * stubStart, cueBall.y + dy * stubStart);
-          ctx.lineTo(cueBall.x + dx * stubEnd, cueBall.y + dy * stubEnd);
-          ctx.strokeStyle = stubGrad;
-          ctx.lineWidth = 1.6;
-          ctx.lineCap = 'round';
+          ctx.setLineDash([7, 6]);
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(aimRay.ghostX, aimRay.ghostY);
+          ctx.strokeStyle = 'rgba(6, 14, 24, 0.36)';
+          ctx.lineWidth = 3.2;
           ctx.stroke();
-          ctx.restore();
+
+          ctx.beginPath();
+          ctx.setLineDash([7, 6]);
+          ctx.moveTo(sx, sy);
+          ctx.lineTo(aimRay.ghostX, aimRay.ghostY);
+          ctx.strokeStyle = isAimingIllegal
+            ? 'rgba(248, 113, 113, 0.72)'
+            : 'rgba(255, 252, 240, 0.88)';
+          ctx.lineWidth = 1.75;
+          ctx.stroke();
+          ctx.setLineDash([]);
         }
+
+        // Translucent ghost-ball impact outline at contact point
+        ctx.beginPath();
+        ctx.arc(aimRay.ghostX, aimRay.ghostY, POOL_BALL_RADIUS, 0, Math.PI * 2);
+        ctx.fillStyle = isAimingIllegal
+          ? 'rgba(248, 113, 113, 0.13)'
+          : 'rgba(255, 252, 240, 0.13)';
+        ctx.fill();
+        ctx.strokeStyle = isAimingIllegal
+          ? 'rgba(248, 113, 113, 0.8)'
+          : 'rgba(255, 252, 240, 0.85)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Crisp center contact dot inside ghost ball
+        ctx.beginPath();
+        ctx.arc(aimRay.ghostX, aimRay.ghostY, 2.1, 0, Math.PI * 2);
+        ctx.fillStyle = isAimingIllegal
+          ? 'rgba(248, 113, 113, 0.9)'
+          : 'rgba(252, 229, 136, 0.95)';
+        ctx.fill();
+
+        const drawArrowhead = (tipX: number, tipY: number, ux: number, uy: number, color: string, len = 8.5) => {
+          const perpX = -uy;
+          const perpY = ux;
+          ctx.beginPath();
+          ctx.moveTo(tipX, tipY);
+          ctx.lineTo(tipX - ux * len + perpX * (len * 0.52), tipY - uy * len + perpY * (len * 0.52));
+          ctx.lineTo(tipX - ux * len - perpX * (len * 0.52), tipY - uy * len - perpY * (len * 0.52));
+          ctx.closePath();
+          ctx.fillStyle = color;
+          ctx.fill();
+        };
+
+        // Subtle cue-ball tangent vector or cushion rebound guide on the felt surface
+        if (
+          !isAimingIllegal &&
+          aimRay.hitBallId !== null &&
+          typeof aimRay.cueDeflectX === 'number' &&
+          typeof aimRay.cueDeflectY === 'number'
+        ) {
+          const cueDefLen = 34;
+          ctx.beginPath();
+          ctx.setLineDash([4, 4]);
+          ctx.moveTo(aimRay.ghostX, aimRay.ghostY);
+          ctx.lineTo(
+            aimRay.ghostX + aimRay.cueDeflectX * cueDefLen,
+            aimRay.ghostY + aimRay.cueDeflectY * cueDefLen,
+          );
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
+          ctx.lineWidth = 1.35;
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (
+          aimRay.hitBallId === null &&
+          typeof aimRay.cushionReboundX === 'number' &&
+          typeof aimRay.cushionReboundY === 'number'
+        ) {
+          // Short cushion rebound guide arrow when aiming directly at a rail
+          const rebLen = 54;
+          const rEndX = aimRay.ghostX + aimRay.cushionReboundX * rebLen;
+          const rEndY = aimRay.ghostY + aimRay.cushionReboundY * rebLen;
+          ctx.beginPath();
+          ctx.setLineDash([5, 5]);
+          ctx.moveTo(aimRay.ghostX, aimRay.ghostY);
+          ctx.lineTo(rEndX, rEndY);
+          ctx.strokeStyle = 'rgba(255, 252, 240, 0.65)';
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+          ctx.setLineDash([]);
+          drawArrowhead(
+            rEndX + aimRay.cushionReboundX * 2,
+            rEndY + aimRay.cushionReboundY * 2,
+            aimRay.cushionReboundX,
+            aimRay.cushionReboundY,
+            'rgba(255, 252, 240, 0.72)',
+            7.5,
+          );
+        }
+
+        ctx.restore();
       }
 
       // 5. Active felt balls rendered cleanly on top of the playing surface
@@ -1419,8 +1614,132 @@ export function PoolCanvasTable({
         }
       }
 
-      // Two-Piece Tournament Cue Stick
-      if (state.showCue && cueBall && !cueBall.pocketed && !cueBall.pocketing) {
+      // 5.2 Target-ball deflection arrow rendered crisp & unobstructed above felt balls when guideEnabled is ON
+      if (
+        state.guideEnabled &&
+        canCheckTarget &&
+        state.canInteract &&
+        !isAimingIllegal &&
+        aimRay &&
+        aimRay.hitBallId !== null &&
+        typeof aimRay.targetBallX === 'number' &&
+        typeof aimRay.targetBallY === 'number' &&
+        typeof aimRay.targetDirX === 'number' &&
+        typeof aimRay.targetDirY === 'number'
+      ) {
+        const arrowLen = 78;
+        const tStartX = aimRay.targetBallX + aimRay.targetDirX * (POOL_BALL_RADIUS + 1.5);
+        const tStartY = aimRay.targetBallY + aimRay.targetDirY * (POOL_BALL_RADIUS + 1.5);
+        const tEndX = tStartX + aimRay.targetDirX * arrowLen;
+        const tEndY = tStartY + aimRay.targetDirY * arrowLen;
+        const tipX = tEndX + aimRay.targetDirX * 2;
+        const tipY = tEndY + aimRay.targetDirY * 2;
+        const ux = aimRay.targetDirX;
+        const uy = aimRay.targetDirY;
+        const perpX = -uy;
+        const perpY = ux;
+        const headLen = 9.5;
+
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+
+        ctx.beginPath();
+        ctx.moveTo(tStartX, tStartY);
+        ctx.lineTo(tEndX, tEndY);
+        ctx.strokeStyle = 'rgba(6, 14, 24, 0.45)';
+        ctx.lineWidth = 4;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(tStartX, tStartY);
+        ctx.lineTo(tEndX, tEndY);
+        ctx.strokeStyle = 'rgba(252, 229, 136, 0.96)';
+        ctx.lineWidth = 2.15;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(tipX - ux * headLen + perpX * (headLen * 0.52), tipY - uy * headLen + perpY * (headLen * 0.52));
+        ctx.lineTo(tipX - ux * headLen - perpX * (headLen * 0.52), tipY - uy * headLen - perpY * (headLen * 0.52));
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(252, 229, 136, 0.98)';
+        ctx.fill();
+        ctx.restore();
+      }
+
+      // 5.5 Refined, Compact, Semi-Transparent Forbidden Target Sign (`⊘`) inside illegally aimed ball
+      if (isAimingIllegal && aimRay && aimRay.hitBallId !== null) {
+        const aimedBall = state.balls.find(
+          (b) => b.id === aimRay.hitBallId && !b.pocketed && !b.pocketing,
+        );
+        if (aimedBall) {
+          const signR = POOL_BALL_RADIUS * 0.72;
+          const strokeW = Math.max(1.8, POOL_BALL_RADIUS * 0.16);
+          const breathingAlpha = 0.68 + 0.06 * Math.sin(nowMs * 0.0045);
+
+          ctx.save();
+          ctx.translate(aimedBall.x, aimedBall.y);
+          ctx.globalAlpha = breathingAlpha;
+
+          // Subtle dark-glass backing so the ball's color & number remain softly visible beneath
+          ctx.beginPath();
+          ctx.arc(0, 0, signR, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.28)';
+          ctx.fill();
+
+          // Soft ambient drop shadow
+          ctx.shadowColor = 'rgba(0, 0, 0, 0.35)';
+          ctx.shadowBlur = 4;
+
+          // Crimson-coral vector gradient
+          const signGrad = ctx.createLinearGradient(-signR, -signR, signR, signR);
+          signGrad.addColorStop(0, '#F87171');
+          signGrad.addColorStop(1, '#DC2626');
+
+          // Crisp outer forbidden circle
+          ctx.beginPath();
+          ctx.arc(0, 0, signR, 0, Math.PI * 2);
+          ctx.strokeStyle = signGrad;
+          ctx.lineWidth = strokeW;
+          ctx.stroke();
+
+          // Clipped 45-degree diagonal slash terminating cleanly inside the ring
+          ctx.save();
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.max(1, signR - strokeW * 0.35), 0, Math.PI * 2);
+          ctx.clip();
+          ctx.beginPath();
+          ctx.moveTo(-signR * 0.82, -signR * 0.82);
+          ctx.lineTo(signR * 0.82, signR * 0.82);
+          ctx.strokeStyle = signGrad;
+          ctx.lineWidth = strokeW;
+          ctx.lineCap = 'butt';
+          ctx.stroke();
+          ctx.restore();
+
+          // Delicate translucent white inner edge sheen
+          ctx.shadowBlur = 0;
+          ctx.beginPath();
+          ctx.arc(0, 0, Math.max(1, signR - strokeW * 0.55), 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+          ctx.lineWidth = 0.7;
+          ctx.stroke();
+
+          ctx.restore();
+        }
+      }
+
+      // Two-Piece Luxury Tournament Cue Stick (hidden during post-foul Ball-in-Hand placement)
+      const isPostFoulBallInHand =
+        state.ballInHand && !state.ballInHandBehindHeadString && state.canInteract && !state.isSimulating;
+      if (
+        state.showCue &&
+        !isPostFoulBallInHand &&
+        cueBall &&
+        !cueBall.pocketed &&
+        !cueBall.pocketing
+      ) {
         const stickX = state.cueAnchorX ?? cueBall.x;
         const stickY = state.cueAnchorY ?? cueBall.y;
         drawCueStick(
@@ -1431,7 +1750,9 @@ export function PoolCanvasTable({
           state.cueStrikeOffset,
           state.cueEnglishOffsetY,
           state.cueOpacity,
-          state.tableSkin,
+          state.cueId,
+          Boolean(state.canInteract && !state.isSimulating && state.cueAnchorX === null),
+          nowMs,
         );
       }
 
@@ -1496,8 +1817,14 @@ export function PoolCanvasTable({
 
     e.currentTarget.setPointerCapture(e.pointerId);
 
-    // Ball-in-Hand placement (with ~28px portrait thumb lift so thumb never hides the cue ball)
-    if (state.ballInHand && distToCue <= POOL_BALL_RADIUS * 4.2) {
+    // Ball-in-Hand placement:
+    // - Post-foul Ball-in-Hand: tap or drag ANYWHERE on the felt to position cleanly without firing!
+    // - Pre-break kitchen placement: drag near the cue ball so tapping elsewhere aims the break directly.
+    const isPostFoulBallInHand = state.ballInHand && !state.ballInHandBehindHeadString;
+    if (
+      state.ballInHand &&
+      (isPostFoulBallInHand || distToCue <= POOL_BALL_RADIUS * 4.2)
+    ) {
       const liftedPt = clientToTableCoords(e.clientX, e.clientY, true);
       pointerRef.current = {
         active: true,
@@ -1507,34 +1834,65 @@ export function PoolCanvasTable({
         lastX: e.clientX,
         lastY: e.clientY,
         lastTime: performance.now(),
+        startTableX: rawPt.x,
+        startTableY: rawPt.y,
+        startBackProj: 0,
+        pullPower: 0,
         fingerTableX: rawPt.x,
         fingerTableY: rawPt.y,
       };
-      const safe = findSafeCueBallPlacement(
+      const rawValid = isCueBallPlacementValid(
         state.balls,
         liftedPt.x,
         liftedPt.y,
         state.ballInHandBehindHeadString,
       );
+      state.ballInHandPlacementValid = rawValid;
+      const safe = rawValid
+        ? { x: Math.round(liftedPt.x * 100) / 100, y: Math.round(liftedPt.y * 100) / 100 }
+        : findSafeCueBallPlacement(
+            state.balls,
+            liftedPt.x,
+            liftedPt.y,
+            state.ballInHandBehindHeadString,
+          );
       onCueBallMove(safe.x, safe.y);
       return;
     }
+
+    // Check if the player grabbed directly on the 3D cue stick shaft/butt (supports both direct pull-back and smooth rotation!)
+    const dxToPt = rawPt.x - cueBall.x;
+    const dyToPt = rawPt.y - cueBall.y;
+    const aimCos = Math.cos(state.aimAngle);
+    const aimSin = Math.sin(state.aimAngle);
+    // Positive backProj = behind the cue ball along the stick
+    const backProj = -(dxToPt * aimCos + dyToPt * aimSin);
+    const perpDist = Math.abs(-dxToPt * aimSin + dyToPt * aimCos);
+    const grabbedCueShaft =
+      Boolean(onDirectPowerChange && onDirectPowerRelease) &&
+      backProj >= POOL_BALL_RADIUS + 8 &&
+      backProj <= 390 &&
+      perpDist <= 34;
 
     const angleToCue = Math.atan2(rawPt.y - cueBall.y, rawPt.x - cueBall.x);
     pointerRef.current = {
       active: true,
       pointerId: e.pointerId,
-      mode: 'aim',
+      mode: grabbedCueShaft ? 'cue-pending' : 'aim',
       lastAngleToCue: angleToCue,
       lastX: e.clientX,
       lastY: e.clientY,
       lastTime: performance.now(),
+      startTableX: rawPt.x,
+      startTableY: rawPt.y,
+      startBackProj: backProj,
+      pullPower: 0,
       fingerTableX: rawPt.x,
       fingerTableY: rawPt.y,
     };
 
-    // Quick tap far from cue ball points cleanly toward tapped target ball / pocket
-    if (distToCue > POOL_BALL_RADIUS * 2.2) {
+    // Quick tap in front of cue ball (not on stick) points cleanly toward tapped target ball / pocket
+    if (!grabbedCueShaft && distToCue > POOL_BALL_RADIUS * 2.2) {
       onAimChange(angleToCue);
     }
   };
@@ -1553,13 +1911,54 @@ export function PoolCanvasTable({
 
     if (ptr.mode === 'place') {
       const liftedPt = clientToTableCoords(e.clientX, e.clientY, true);
-      const safe = findSafeCueBallPlacement(
+      const rawValid = isCueBallPlacementValid(
         state.balls,
         liftedPt.x,
         liftedPt.y,
         state.ballInHandBehindHeadString,
       );
+      state.ballInHandPlacementValid = rawValid;
+      const safe = rawValid
+        ? { x: Math.round(liftedPt.x * 100) / 100, y: Math.round(liftedPt.y * 100) / 100 }
+        : findSafeCueBallPlacement(
+            state.balls,
+            liftedPt.x,
+            liftedPt.y,
+            state.ballInHandBehindHeadString,
+          );
       onCueBallMove(safe.x, safe.y);
+      return;
+    }
+
+    // Disambiguate direct cue drag: pulling backward along cue axis => charge power; dragging sideways => rotate cue
+    if (ptr.mode === 'cue-pending') {
+      const moveDx = rawPt.x - ptr.startTableX;
+      const moveDy = rawPt.y - ptr.startTableY;
+      const movedDist = Math.hypot(moveDx, moveDy);
+      if (movedDist < 7) return;
+      const aimCos = Math.cos(state.aimAngle);
+      const aimSin = Math.sin(state.aimAngle);
+      const backMove = -(moveDx * aimCos + moveDy * aimSin);
+      const perpMove = Math.abs(-moveDx * aimSin + moveDy * aimCos);
+      if (backMove > 6 && backMove >= perpMove * 1.15) {
+        ptr.mode = 'pull';
+      } else {
+        ptr.mode = 'aim';
+        ptr.lastAngleToCue = Math.atan2(rawPt.y - cueBall.y, rawPt.x - cueBall.x);
+        ptr.lastX = e.clientX;
+        ptr.lastY = e.clientY;
+        ptr.lastTime = performance.now();
+      }
+    }
+
+    if (ptr.mode === 'pull') {
+      const aimCos = Math.cos(state.aimAngle);
+      const aimSin = Math.sin(state.aimAngle);
+      const backProj = -((rawPt.x - cueBall.x) * aimCos + (rawPt.y - cueBall.y) * aimSin);
+      const pullDelta = Math.max(0, backProj - ptr.startBackProj);
+      const nextPower = Math.max(0, Math.min(1, pullDelta / 155));
+      ptr.pullPower = nextPower;
+      onDirectPowerChange?.(nextPower);
       return;
     }
 
@@ -1587,9 +1986,25 @@ export function PoolCanvasTable({
     const ptr = pointerRef.current;
     if (!ptr.active || ptr.pointerId !== e.pointerId) return;
     if (ptr.mode === 'place') {
-      const cueBall = renderStateRef.current.balls.find((b) => b.id === 0);
+      const state = renderStateRef.current;
+      state.ballInHandPlacementValid = true;
+      const cueBall = state.balls.find((b) => b.id === 0);
       if (cueBall) {
-        onCueBallCommit(cueBall.x, cueBall.y);
+        const safe = findSafeCueBallPlacement(
+          state.balls,
+          cueBall.x,
+          cueBall.y,
+          state.ballInHandBehindHeadString,
+        );
+        onCueBallCommit(safe.x, safe.y);
+      }
+    } else if (ptr.mode === 'pull') {
+      const finalPower = ptr.pullPower;
+      ptr.pullPower = 0;
+      if (finalPower > POOL_POWER_CANCEL_THRESHOLD) {
+        onDirectPowerRelease?.(finalPower);
+      } else {
+        onDirectPowerChange?.(0);
       }
     }
     ptr.active = false;

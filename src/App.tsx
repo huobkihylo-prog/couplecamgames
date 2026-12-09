@@ -12,6 +12,7 @@ import { ParchisiDuoGameView } from './components/ParchisiDuoGameView';
 import { MonopolyGameView } from './components/monopoly/MonopolyGameView';
 import { MirageGame } from './components/mirage/MirageGame';
 import { PoolGameView } from './components/pool/PoolGameView';
+import { LandscapeGameContainer } from './components/LandscapeGameContainer';
 import { Hez2Game } from './components/hez2/Hez2Game';
 import { ImpostorGame } from './components/impostor/ImpostorGame';
 import { OneBodyGame } from './games/onebody/OneBodyGame';
@@ -58,7 +59,17 @@ function TitritGamesApp() {
     roomCode,
     role,
     localSeat,
+    localPlayerId,
+    originalHostId,
+    activeHostId,
+    activeHostSeat,
     roomPlayers,
+    roomPresence,
+    readyMap,
+    selectedLobbyGame,
+    poolAimVotes,
+    sessionScores,
+    hostFailoverToast,
     aiOpponentCount,
     setAiOpponentCount,
     diceSkin,
@@ -148,6 +159,10 @@ function TitritGamesApp() {
     startOneBody,
     startKitchen,
     returnToRoomMenu,
+    toggleLocalReady,
+    setSelectedLobbyGame,
+    togglePoolAimVote,
+    resetRoomSessionScores,
     setDiceCount,
     setGameMode,
     commitRoomGameState,
@@ -199,7 +214,7 @@ function TitritGamesApp() {
     setToasts([{ id, message, tone }]);
     window.setTimeout(() => {
       setToasts((prev) => prev.filter((item) => item.id !== id));
-    }, 2200);
+    }, 2500);
   }, []);
 
   const screen: ScreenView = !inRoom
@@ -262,6 +277,15 @@ function TitritGamesApp() {
       pushToast(t.toastPlayerJoined, 'success');
     }
   }, [roomPlayers.length, isAIMode, inRoom, pushToast, t.toastPlayerJoined]);
+
+  useEffect(() => {
+    if (!hostFailoverToast) return;
+    const msg =
+      hostFailoverToast.kind === 'restored'
+        ? t.hostFailoverRestoredToast.replace('{name}', hostFailoverToast.hostName)
+        : t.hostFailoverPromotedToast.replace('{name}', hostFailoverToast.hostName);
+    pushToast(msg, 'accent');
+  }, [hostFailoverToast, pushToast, t.hostFailoverPromotedToast, t.hostFailoverRestoredToast]);
 
   useEffect(() => {
     return onData((msg) => {
@@ -330,6 +354,7 @@ function TitritGamesApp() {
       startSoloMode(playerName);
       void startPool({
         guideEnabled: guideParam !== 'off',
+        enableAimGuide: guideParam !== 'off',
         tableSkin,
         shotClockEnabled: clockParam === 'on',
         callPocketEnabled: callParam !== 'off',
@@ -582,7 +607,15 @@ function TitritGamesApp() {
                 isAIMode={isAIMode}
                 localRole={role}
                 localSeat={localSeat}
+                localPlayerId={localPlayerId}
+                originalHostId={originalHostId}
+                activeHostId={activeHostId}
                 roomPlayers={roomPlayers}
+                roomPresence={roomPresence}
+                readyMap={readyMap}
+                selectedLobbyGame={selectedLobbyGame}
+                poolAimVotes={poolAimVotes}
+                sessionScores={sessionScores}
                 aiOpponentCount={aiOpponentCount}
                 diceSkin={diceSkin}
                 hostName={hostName}
@@ -640,6 +673,18 @@ function TitritGamesApp() {
                 selectedStake={selectedStake}
                 onSelectStake={setSelectedStake}
                 onClaimFreeRefill={handleClaimFreeRefill}
+                onToggleLocalReady={() => {
+                  void toggleLocalReady();
+                }}
+                onSelectLobbyGame={(game) => {
+                  void setSelectedLobbyGame(game);
+                }}
+                onTogglePoolAimVote={() => {
+                  void togglePoolAimVote();
+                }}
+                onResetSessionScores={() => {
+                  void resetRoomSessionScores();
+                }}
                 onNotify={pushToast}
               />
             </motion.div>
@@ -932,33 +977,40 @@ function TitritGamesApp() {
                 transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
                 className="relative flex-1 min-h-0 flex flex-col overflow-hidden"
               >
-                <PoolGameView
-                  connectionMode={connectionMode}
-                  isHost={isHost}
-                  localSeat={localSeat}
-                  roomPlayers={roomPlayers}
-                  roomPoolState={roomPoolState}
-                  sfxMuted={sfxMuted}
-                  micMuted={micMuted}
-                  hasLocalMic={hasLocalMic}
-                  localAudioLevel={localAudioLevel}
-                  voiceStatus={voiceStatus}
-                  localSpeaking={localSpeaking}
-                  remoteSpeakingBySeat={remoteSpeakingBySeat}
-                  onToggleMic={toggleMic}
-                  onRetryVoiceCall={retryVoiceCall}
-                  onCommitPoolState={commitPoolState}
-                  onStartPool={startPool}
-                  onSendPeerMessage={sendData}
-                  registerPeerHandler={registerPeerHandler}
-                  onThrowReaction={(item, targetSeat) => {
-                    void sendRoomReaction('throw', item, targetSeat);
-                  }}
-                  reactionCooldownActive={reactionCooldownActive}
-                  onRecordVictory={recordPoolVictory}
-                  onReturnToRoomMenu={handleReturnToRoomMenu}
-                  activeStake={activeStake}
-                />
+                <LandscapeGameContainer
+                  gameId="pool"
+                  showFloatingToggle={false}
+                  backdropColor="#0D1929"
+                >
+                  <PoolGameView
+                    connectionMode={connectionMode}
+                    isHost={isHost}
+                    localSeat={localSeat}
+                    roomPlayers={roomPlayers}
+                    roomPresence={roomPresence}
+                    roomPoolState={roomPoolState}
+                    sfxMuted={sfxMuted}
+                    micMuted={micMuted}
+                    hasLocalMic={hasLocalMic}
+                    localAudioLevel={localAudioLevel}
+                    voiceStatus={voiceStatus}
+                    localSpeaking={localSpeaking}
+                    remoteSpeakingBySeat={remoteSpeakingBySeat}
+                    onToggleMic={toggleMic}
+                    onRetryVoiceCall={retryVoiceCall}
+                    onCommitPoolState={commitPoolState}
+                    onStartPool={startPool}
+                    onSendPeerMessage={sendData}
+                    registerPeerHandler={registerPeerHandler}
+                    onThrowReaction={(item, targetSeat) => {
+                      void sendRoomReaction('throw', item, targetSeat);
+                    }}
+                    reactionCooldownActive={reactionCooldownActive}
+                    onRecordVictory={recordPoolVictory}
+                    onReturnToRoomMenu={handleReturnToRoomMenu}
+                    activeStake={activeStake}
+                  />
+                </LandscapeGameContainer>
               </motion.div>
             </GameErrorBoundary>
           )}
@@ -1022,29 +1074,35 @@ function TitritGamesApp() {
               returnLabel={t.backToRoomMenu}
             >
               <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-                <OneBodyGame
-                  isSoloMode={isAIMode}
-                  isHost={isHost || isAIMode}
-                  roomCode={roomCode}
-                  localPlayerId={getOneBodySeatKey(localSeat)}
-                  roomPlayers={roomPlayers}
-                  syncedState={roomOneBodyState}
-                  speakingPeerIds={[
-                    ...(localSpeaking ? [getOneBodySeatKey(localSeat)] : []),
-                    ...Object.entries(remoteSpeakingBySeat)
-                      .filter(([, speaking]) => Boolean(speaking))
-                      .map(([seatKey]) => getOneBodySeatKey(Number(seatKey))),
-                  ]}
-                  onPatchOneBodyState={patchOneBodyState}
-                  onRematchOneBody={rematchOneBody}
-                  onReportSoloOutcome={reportSoloOneBodyOutcome}
-                  activeSoloMapId={soloOneBodyMapId}
-                  selectedMapChoice={oneBodyMapChoice}
-                  onSelectMapChoice={setOneBodyMapChoice}
-                  activeStake={activeStake}
-                  onReturnToRoomMenu={handleReturnToRoomMenu}
-                  onLeaveRoom={() => setLeaveModalOpen(true)}
-                />
+                <LandscapeGameContainer
+                  gameId="onebody"
+                  showFloatingToggle={true}
+                  backdropColor="#02030A"
+                >
+                  <OneBodyGame
+                    isSoloMode={isAIMode}
+                    isHost={isHost || isAIMode}
+                    roomCode={roomCode}
+                    localPlayerId={getOneBodySeatKey(localSeat)}
+                    roomPlayers={roomPlayers}
+                    syncedState={roomOneBodyState}
+                    speakingPeerIds={[
+                      ...(localSpeaking ? [getOneBodySeatKey(localSeat)] : []),
+                      ...Object.entries(remoteSpeakingBySeat)
+                        .filter(([, speaking]) => Boolean(speaking))
+                        .map(([seatKey]) => getOneBodySeatKey(Number(seatKey))),
+                    ]}
+                    onPatchOneBodyState={patchOneBodyState}
+                    onRematchOneBody={rematchOneBody}
+                    onReportSoloOutcome={reportSoloOneBodyOutcome}
+                    activeSoloMapId={soloOneBodyMapId}
+                    selectedMapChoice={oneBodyMapChoice}
+                    onSelectMapChoice={setOneBodyMapChoice}
+                    activeStake={activeStake}
+                    onReturnToRoomMenu={handleReturnToRoomMenu}
+                    onLeaveRoom={() => setLeaveModalOpen(true)}
+                  />
+                </LandscapeGameContainer>
               </div>
             </GameErrorBoundary>
           )}
@@ -1059,24 +1117,31 @@ function TitritGamesApp() {
               returnLabel={t.backToRoomMenu}
             >
               <div className="relative flex-1 min-h-0 flex flex-col overflow-hidden">
-                <KitchenGame
-                  isSoloMode={isAIMode}
-                  isHost={isHost || isAIMode}
-                  roomCode={roomCode}
-                  localPlayerId={getKitchenSeatKey(localSeat)}
-                  localSeat={localSeat}
-                  roomPlayers={roomPlayers}
-                  roomMatchId={roomMatchId}
-                  roomStartedAt={roomStartedAt}
-                  activeMapId={activeKitchenMapId}
-                  selectedMapChoice={kitchenMapChoice}
-                  onSelectMapChoice={setKitchenMapChoice}
-                  activeStake={activeStake}
-                  onRematchKitchen={rematchKitchen}
-                  onReportKitchenOutcome={reportKitchenShiftOutcome}
-                  onReturnToRoomMenu={handleReturnToRoomMenu}
-                  sfxMuted={sfxMuted}
-                />
+                <LandscapeGameContainer
+                  gameId="kitchen"
+                  showFloatingToggle={true}
+                  backdropColor="#140D08"
+                >
+                  <KitchenGame
+                    isSoloMode={isAIMode}
+                    isHost={isHost || isAIMode}
+                    roomCode={roomCode}
+                    localPlayerId={getKitchenSeatKey(localSeat)}
+                    localSeat={localSeat}
+                    activeHostSeat={activeHostSeat}
+                    roomPlayers={roomPlayers}
+                    roomMatchId={roomMatchId}
+                    roomStartedAt={roomStartedAt}
+                    activeMapId={activeKitchenMapId}
+                    selectedMapChoice={kitchenMapChoice}
+                    onSelectMapChoice={setKitchenMapChoice}
+                    activeStake={activeStake}
+                    onRematchKitchen={rematchKitchen}
+                    onReportKitchenOutcome={reportKitchenShiftOutcome}
+                    onReturnToRoomMenu={handleReturnToRoomMenu}
+                    sfxMuted={sfxMuted}
+                  />
+                </LandscapeGameContainer>
               </div>
             </GameErrorBoundary>
           )}

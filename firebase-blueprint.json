@@ -47,6 +47,35 @@
           "type": "object",
           "description": "Isolated per-player heartbeat timestamp map keyed by stable playerId so heartbeats never collide with players or gameState."
         },
+        "originalHostId": {
+          "type": ["string", "null"],
+          "description": "Immutable stable playerId of the room creator for automatic Admin restoration after temporary disconnects."
+        },
+        "hostId": {
+          "type": ["string", "null"],
+          "description": "Current acting Host playerId supporting disconnect-safe dynamic failover to the lowest-seat online human."
+        },
+        "readyMap": {
+          "type": "object",
+          "description": "Per-player Salon readiness map (playerId -> boolean) enforcing the All-Players-Ready launch gate in multiplayer rooms."
+        },
+        "selectedLobbyGame": {
+          "type": ["string", "null"],
+          "enum": [null, "parcheesi", "monopoly", "mirage", "pool", "hez2", "impostor", "onebody", "kitchen"],
+          "description": "Currently highlighted game in the Salon; changing it atomically resets readyMap."
+        },
+        "poolAimVotes": {
+          "type": "object",
+          "description": "Per-player vote map for the 8-Ball Pool mutual-agreement Precision Aiming Arrow (both seated players must vote true online)."
+        },
+        "sessionScores": {
+          "type": "object",
+          "description": "Canonical single-writer cumulative room points map keyed by stable playerId, synchronized identically across all clients."
+        },
+        "scoredMatchIds": {
+          "type": "array",
+          "description": "Bounded list of already-scored matchIds guaranteeing idempotent score awarding across retries and host failovers."
+        },
         "scores": {
           "type": "object",
           "description": "Map of victory counters for the current room session."

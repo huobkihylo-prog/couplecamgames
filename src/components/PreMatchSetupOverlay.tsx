@@ -56,6 +56,12 @@ type PreMatchSetupOverlayProps =
       mode: 'cue';
       selectedCueSkin: PoolTableSkin;
       onSelectCueSkin: (skin: PoolTableSkin) => void;
+      poolAimAgreed?: boolean;
+      localPoolAimVote?: boolean;
+      poolAimYesCount?: number;
+      poolAimRequiredCount?: number;
+      isTwoPlayerOnline?: boolean;
+      onTogglePoolAimVote?: () => void;
       isHostOrAi: boolean;
       onConfirm: () => void;
     }
@@ -670,6 +676,37 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
                     </button>
                   );
                 })}
+                {props.onTogglePoolAimVote && (
+                  <button
+                    type="button"
+                    data-testid="prematch-pool-aim-mutual-toggle"
+                    aria-pressed={Boolean(props.localPoolAimVote)}
+                    onClick={() => {
+                      soundFx.click();
+                      props.onTogglePoolAimVote?.();
+                    }}
+                    className={`w-full rounded-2xl border-2 px-3 py-2.5 flex items-center justify-between gap-2 text-start transition-all cursor-pointer ${
+                      props.poolAimAgreed
+                        ? 'bg-[#143D3B] border-[#E5B53B] text-[#FFFDF9]'
+                        : props.localPoolAimVote
+                          ? 'bg-[#FEF3C7] border-[#F59E0B] text-[#78350F]'
+                          : 'bg-[#FAF6EE] border-[#E6DAC6] text-[#143D3B]'
+                    }`}
+                  >
+                    <span className="text-xs font-extrabold leading-snug">
+                      {t.poolAimMutualLabel}
+                    </span>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-black shrink-0 bg-black/15 tabular-nums">
+                      {props.isTwoPlayerOnline
+                        ? `${props.poolAimYesCount ?? 0}/${props.poolAimRequiredCount ?? 2} · ${
+                            props.poolAimAgreed ? t.poolAimMutualOnHint : t.poolAimMutualOffHint
+                          }`
+                        : props.poolAimAgreed
+                          ? t.poolAimMutualOnHint
+                          : t.poolAimMutualOffHint}
+                    </span>
+                  </button>
+                )}
               </div>
             )}
 

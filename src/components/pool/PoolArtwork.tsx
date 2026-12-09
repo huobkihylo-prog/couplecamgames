@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { BookOpen, RotateCcw, Sparkles, X } from 'lucide-react';
 import type { PoolTableSkin } from '../../game/poolTypes';
+import { getLocalPointerCoords, useLandscapeModeContext } from '../../hooks/useLandscapeMode';
 import { useI18n } from '../../i18n/LanguageContext';
 
 export interface PoolBallVisualStyle {
@@ -60,30 +61,30 @@ export interface PoolSkinTheme {
 export const POOL_SKIN_THEMES: Record<PoolTableSkin, PoolSkinTheme> = {
   classic: {
     id: 'classic',
-    feltCenter: '#247D94',
-    feltMid: '#1F6E82',
-    feltEdge: '#144B5A',
-    feltBounce: 'rgba(42, 136, 158, 0.24)',
-    cushionFace: '#195B6C',
-    cushionDark: '#0F3C48',
-    cushionTop: '#2E8EA6',
-    railOuterLight: '#9C653A',
-    railOuterDark: '#522F15',
-    railInnerBevel: '#7C4C27',
-    railStroke: '#381E0C',
-    plateLight: '#E6CC8E',
-    plateMid: '#B99449',
-    plateDark: '#73561E',
-    diamondFill: '#EAE2CE',
-    diamondStroke: '#4D331B',
-    cueButt: '#4C2617',
-    cueButtAccent: '#25120B',
+    feltCenter: '#1C7C4E',
+    feltMid: '#166B43',
+    feltEdge: '#115737',
+    feltBounce: 'rgba(28, 124, 78, 0.26)',
+    cushionFace: '#145D3B',
+    cushionDark: '#0B3A24',
+    cushionTop: '#26945E',
+    railOuterLight: '#8A3720',
+    railOuterDark: '#47180D',
+    railInnerBevel: '#5C2214',
+    railStroke: '#2E0F08',
+    plateLight: '#E8C56E',
+    plateMid: '#C89B3C',
+    plateDark: '#8F641E',
+    diamondFill: '#F2ECE0',
+    diamondStroke: '#462112',
+    cueButt: '#5C2214',
+    cueButtAccent: '#2B0E07',
     cueShaft: '#E8D2AE',
-    cueRing: '#C9A452',
-    cueWrap: '#1D1E22',
-    cueVeneer: '#E6CFA8',
-    channelBg: 'from-[#E8D2A0] via-[#C9A353] to-[#98752B]',
-    channelBorder: '#82611F',
+    cueRing: '#D8B45A',
+    cueWrap: '#1A1B20',
+    cueVeneer: '#F4E8CF',
+    channelBg: 'from-[#DCE5F0] via-[#9AA8BA] to-[#5D6B7E]',
+    channelBorder: '#475569',
   },
   girly: {
     id: 'girly',
@@ -114,21 +115,21 @@ export const POOL_SKIN_THEMES: Record<PoolTableSkin, PoolSkinTheme> = {
   },
   golden: {
     id: 'golden',
-    feltCenter: '#237B52',
-    feltMid: '#1E6B47',
-    feltEdge: '#12462E',
-    feltBounce: 'rgba(42, 134, 88, 0.24)',
-    cushionFace: '#175739',
-    cushionDark: '#0D3623',
-    cushionTop: '#2E9162',
-    railOuterLight: '#663B26',
-    railOuterDark: '#2A150B',
-    railInnerBevel: '#4B2918',
-    railStroke: '#1B0D06',
-    plateLight: '#EBD18E',
-    plateMid: '#BD9642',
-    plateDark: '#735416',
-    diamondFill: '#EFE6CE',
+    feltCenter: '#1E8253',
+    feltMid: '#176E45',
+    feltEdge: '#0E4B2E',
+    feltBounce: 'rgba(34, 134, 86, 0.26)',
+    cushionFace: '#145C3A',
+    cushionDark: '#0A3520',
+    cushionTop: '#299863',
+    railOuterLight: '#7A331C',
+    railOuterDark: '#3A150B',
+    railInnerBevel: '#582213',
+    railStroke: '#240C05',
+    plateLight: '#F2D684',
+    plateMid: '#C89B3C',
+    plateDark: '#875D18',
+    diamondFill: '#F4ECDA',
     diamondStroke: '#382210',
     cueButt: '#251D1A',
     cueButtAccent: '#110D0C',
@@ -446,6 +447,7 @@ export function PoolSpinControlPopup({
   onClose: () => void;
 }) {
   const { t } = useI18n();
+  const { isCssRotated90 } = useLandscapeModeContext();
   const ballRef = useRef<HTMLDivElement | null>(null);
   const draggingRef = useRef(false);
 
@@ -453,12 +455,14 @@ export function PoolSpinControlPopup({
     (clientX: number, clientY: number) => {
       const el = ballRef.current;
       if (!el) return;
-      const rect = el.getBoundingClientRect();
-      const cx = rect.left + rect.width / 2;
-      const cy = rect.top + rect.height / 2;
-      const r = rect.width / 2;
-      let nx = (clientX - cx) / r;
-      let ny = -(clientY - cy) / r; // up = topspin (+1), down = backspin (-1)
+      const local = getLocalPointerCoords(clientX, clientY, el, isCssRotated90);
+      const w = el.clientWidth || 128;
+      const h = el.clientHeight || 128;
+      const cx = w / 2;
+      const cy = h / 2;
+      const r = Math.min(w, h) / 2;
+      let nx = (local.x - cx) / r;
+      let ny = -(local.y - cy) / r; // up = topspin (+1), down = backspin (-1)
       const mag = Math.hypot(nx, ny);
       const maxR = 0.82;
       if (mag > maxR) {
@@ -467,7 +471,7 @@ export function PoolSpinControlPopup({
       }
       onChangeSpin(Math.round(nx * 100) / 100, Math.round(ny * 100) / 100);
     },
-    [onChangeSpin],
+    [isCssRotated90, onChangeSpin],
   );
 
   if (!open) return null;
@@ -478,23 +482,24 @@ export function PoolSpinControlPopup({
   return (
     <div
       data-testid="pool-spin-popup"
-      className="fixed top-14 sm:top-16 right-3 sm:right-5 z-50 w-52 rounded-3xl bg-[#FFFDF9] border-2 border-[#EAE4DC] shadow-[0_18px_42px_rgba(31,36,45,0.20)] p-3.5 select-none"
+      dir="ltr"
+      className="fixed top-14 sm:top-16 right-3 sm:right-5 z-50 w-52 rounded-2xl bg-[#102035]/95 backdrop-blur-md border border-[#D4A43C]/65 shadow-[0_18px_42px_rgba(3,9,18,0.65)] p-3.5 select-none"
     >
       <div className="flex items-center justify-between gap-2 mb-2.5">
-        <span className="text-xs font-extrabold text-[#1F242D] tracking-tight">
+        <span className="text-xs font-extrabold text-[#F8E7B9] tracking-tight">
           {t.poolSpinTitle}
         </span>
         <button
           type="button"
           onClick={onClose}
           aria-label={t.closeBtn}
-          className="w-7 h-7 rounded-full bg-[#FAF7F2] hover:bg-[#EAE4DC] border border-[#EAE4DC] inline-flex items-center justify-center text-[#1F242D] cursor-pointer"
+          className="w-7 h-7 rounded-full bg-[#182E49] hover:bg-[#234063] border border-[#D4A43C]/45 inline-flex items-center justify-center text-[#F4E6C3] cursor-pointer"
         >
           <X className="w-3.5 h-3.5" />
         </button>
       </div>
 
-      {/* Magnified Interactive 3D Cue Ball */}
+      {/* Magnified Interactive 3D White Cue Ball with Crimson Red Strike-Point Dot */}
       <div className="flex justify-center py-1">
         <div
           ref={ballRef}
@@ -514,23 +519,23 @@ export function PoolSpinControlPopup({
           onPointerCancel={() => {
             draggingRef.current = false;
           }}
-          className="relative w-32 h-32 rounded-full cursor-crosshair touch-none border-2 border-[#E4DDD2]"
+          className="relative w-32 h-32 rounded-full cursor-crosshair touch-none border-2 border-[#D4A43C]/55"
           style={{
             background:
-              'radial-gradient(circle at 34% 26%, #FFFFFF 0%, #FAF5EC 58%, #E2D9C9 100%)',
+              'radial-gradient(circle at 34% 26%, #FFFFFF 0%, #FAF5EC 58%, #DDD4C4 100%)',
             boxShadow:
-              '0 10px 24px rgba(31,36,45,0.16), inset 0 -6px 12px rgba(120,104,84,0.18)',
+              '0 10px 24px rgba(3,9,18,0.48), inset 0 -6px 12px rgba(96,84,68,0.24)',
           }}
         >
           {/* Subtle Precision Crosshair */}
-          <span className="pointer-events-none absolute inset-x-4 top-1/2 h-px bg-[#1F242D]/10" />
-          <span className="pointer-events-none absolute inset-y-4 left-1/2 w-px bg-[#1F242D]/10" />
-          <span className="pointer-events-none absolute inset-5 rounded-full border border-dashed border-[#1F242D]/12" />
+          <span className="pointer-events-none absolute inset-x-4 top-1/2 h-px bg-[#0F1D2F]/14" />
+          <span className="pointer-events-none absolute inset-y-4 left-1/2 w-px bg-[#0F1D2F]/14" />
+          <span className="pointer-events-none absolute inset-5 rounded-full border border-dashed border-[#0F1D2F]/16" />
 
-          {/* Coral Hit-Point Dot */}
+          {/* Single Crisp Crimson-Red Hit-Point Dot */}
           <span
             data-testid="pool-spin-dot"
-            className="pointer-events-none absolute w-4 h-4 -ml-2 -mt-2 rounded-full bg-[#FF6B57] border-2 border-white shadow-[0_2px_8px_rgba(255,107,87,0.55)]"
+            className="pointer-events-none absolute w-4 h-4 -ml-2 -mt-2 rounded-full bg-[#DC2626] border-2 border-white shadow-[0_2px_8px_rgba(220,38,38,0.65)]"
             style={{
               left: `${dotLeftPct}%`,
               top: `${dotTopPct}%`,
@@ -540,7 +545,7 @@ export function PoolSpinControlPopup({
       </div>
 
       <div className="mt-2.5 flex items-center justify-between gap-2">
-        <span className="text-[10px] font-bold text-[#6B7280] tabular-nums">
+        <span className="text-[10px] font-bold text-[#B9C8DC] tabular-nums">
           X {spinX >= 0 ? '+' : ''}
           {Math.round(spinX * 100)}% · Y {spinY >= 0 ? '+' : ''}
           {Math.round(spinY * 100)}%
@@ -549,9 +554,9 @@ export function PoolSpinControlPopup({
           type="button"
           data-testid="pool-spin-reset-btn"
           onClick={onResetSpin}
-          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#FAF7F2] hover:bg-[#FFE8E2] border border-[#EAE4DC] text-[11px] font-extrabold text-[#1F242D] cursor-pointer transition-colors"
+          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#182E49] hover:bg-[#234063] border border-[#D4A43C]/45 text-[11px] font-extrabold text-[#F8E7B9] cursor-pointer transition-colors"
         >
-          <RotateCcw className="w-3 h-3 text-[#FF6B57]" />
+          <RotateCcw className="w-3 h-3 text-[#F5C76B]" />
           <span>{t.poolSpinReset}</span>
         </button>
       </div>

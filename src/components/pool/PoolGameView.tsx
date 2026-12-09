@@ -2,15 +2,19 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
+  Check,
+  Clock,
   Eye,
   Mic,
   MicOff,
   Minus,
   Plus,
   RotateCcw,
+  RotateCw,
   Sparkles,
   Trophy,
   Users,
+  Wand2,
 } from 'lucide-react';
 import {
   type ConnectionMode,
@@ -32,6 +36,7 @@ import {
   capturePoolBallPreviousState,
   createBreakDispersionState,
   createEmptyShotTelemetry,
+  findSafeCueBallPlacement,
   hydratePoolBalls,
   settleBallOrientationAtRest,
   snapshotPoolBalls,
@@ -94,19 +99,30 @@ import {
   PoolRulesModal,
   PoolSpinControlPopup,
 } from './PoolArtwork';
+import { PoolBallReturnTube } from './PoolBallReturnTube';
 import { PoolCanvasTable, type PoolCanvasRenderState } from './PoolCanvasTable';
+import { PoolCueSelectorModal } from './PoolCueSelectorModal';
 import { PoolPowerGauge } from './PoolPowerGauge';
 import { usePoolFullscreen } from './usePoolFullscreen';
+import {
+  getPoolCueById,
+  loadSelectedPoolCueId,
+  saveSelectedPoolCueId,
+  type PoolCueId,
+} from '../../game/poolCues';
+import { getLocalPointerCoords, useLandscapeModeContext } from '../../hooks/useLandscapeMode';
 import type { ActiveMatchStake } from '../../game/coinsEngine';
 import { LivePotBadge } from '../CasinoBettingUI';
 import { PreMatchSetupOverlay } from '../PreMatchSetupOverlay';
 import { loadGearPrefs } from '../../utils/gearPrefs';
+import { isTurnPlayerOffline } from '../../services/roomPlatformLogic';
 
 interface PoolGameViewProps {
   connectionMode: ConnectionMode;
   isHost: boolean;
   localSeat: RoomSeatIndex;
   roomPlayers: RoomPlayerSlot[];
+  roomPresence?: Record<string, number>;
   roomPoolState: PoolState | null;
   sfxMuted: boolean;
   micMuted: boolean;
@@ -218,6 +234,7 @@ export function PoolGameView({
   isHost,
   localSeat,
   roomPlayers,
+  roomPresence,
   roomPoolState,
   sfxMuted,
   micMuted,
@@ -238,14 +255,25 @@ export function PoolGameView({
   onReturnToRoomMenu,
   activeStake = null,
 }: PoolGameViewProps) {
-  const { t } = useI18n();
-  const isPortrait = useIsPortraitViewport();
+  const { t, lang } = useI18n();
+  const {
+    isCssRotated90,
+    isMobilePortraitViewport,
+    isLandscapeBigScreen,
+    toggleLandscapeMode,
+  } = useLandscapeModeContext();
+  const rawPortrait = useIsPortraitViewport();
+  // When Landscape Big-Screen Mode rotates a mobile portrait viewport by 90°, Pool uses its full widescreen luxury layout!
+  const isPortrait = !isCssRotated90 && rawPortrait;
   const { isPoolFullscreen, togglePoolFullscreen } = usePoolFullscreen();
   const isSolo = connectionMode === 'solo';
   const canAuthoritate = isSolo || isHost;
 
   const [rulesOpen, setRulesOpen] = useState(false);
   const [spinOpen, setSpinOpen] = useState(false);
+  const [cueModalOpen, setCueModalOpen] = useState(false);
+  const [selectedCueId, setSelectedCueId] = useState<PoolCueId>(() => loadSelectedPoolCueId());
+  const selectedCue = useMemo(() => getPoolCueById(selectedCueId), [selectedCueId]);
   const [selectedCueSkin, setSelectedCueSkin] = useState<PoolTableSkin>(
     () => roomPoolState?.tableSkin ?? loadGearPrefs().poolCueSkin,
   );
@@ -281,8 +309,27 @@ export function PoolGameView({
   const frameEventsScratchRef = useRef<PoolPhysicsEvent[]>([]);
   const powerHapticZoneRef = useRef<'cancel' | 'normal' | 'high'>('cancel');
 
+  const [isSimulating, setIsSimulatingState] = useState(false);
+
   const poolStateRef = useRef<PoolState | null>(roomPoolState);
-  poolStateRef.current = roomPoolState;
+  if (
+    roomPoolState &&
+    (!poolStateRef.current ||
+      poolStateRef.current.matchId !== roomPoolState.matchId ||
+      roomPoolState.stateVersion > poolStateRef.current.stateVersion ||
+      (roomPoolState.stateVersion === poolStateRef.current.stateVersion &&
+        roomPoolState.shotCount >= poolStateRef.current.shotCount))
+  ) {
+    poolStateRef.current = roomPoolState;
+  } else if (!roomPoolState) {
+    poolStateRef.current = null;
+  }
+
+  const localSeatRef = useRef<RoomSeatIndex>(localSeat);
+  localSeatRef.current = localSeat;
+
+  const canAuthoritateRef = useRef<boolean>(canAuthoritate);
+  canAuthoritateRef.current = canAuthoritate;
 
   const sfxMutedRef = useRef(sfxMuted);
   sfxMutedRef.current = sfxMuted;
@@ -292,10 +339,14 @@ export function PoolGameView({
 
   const isSimulatingRef = useRef(false);
   const activeShotRef = useRef<PoolShotEvent | null>(null);
+  const shotElapsedSecRef = useRef<number>(0);
   const shotTelemetryRef = useRef<PoolShotTelemetry>(createEmptyShotTelemetry());
   const handledShotIdRef = useRef<number>(-1);
   const lastMatchIdRef = useRef<string>('');
   const lastVersionRef = useRef<number>(0);
+  const lastCommittedVersionRef = useRef<number>(0);
+  const lastShotCountRef = useRef<number>(0);
+  const lastAiTurnKeyRef = useRef<string>('');
   const lastEventSeqRef = useRef<number>(0);
   const recordedVictoryMatchIdRef = useRef<string>('');
   const lastAimBroadcastAtRef = useRef<number>(0);
@@ -325,13 +376,14 @@ export function PoolGameView({
     cueEnglishOffsetY: 0,
     cueStrikeOffset: 0,
     cueOpacity: 1,
+    cueId: selectedCueId,
     showCue: true,
     ballInHand: Boolean(roomPoolState?.ballInHand),
     ballInHandBehindHeadString: Boolean(roomPoolState?.ballInHandBehindHeadString),
     needsCallPocket: false,
     calledPocketId: roomPoolState?.calledPocketId ?? null,
     canInteract: false,
-    guideEnabled: roomPoolState?.guideEnabled ?? true,
+    guideEnabled: Boolean(roomPoolState?.enableAimGuide ?? roomPoolState?.guideEnabled ?? true),
     tableSkin: roomPoolState?.tableSkin ?? 'classic',
     isPortrait,
     isFullscreen: false,
@@ -346,7 +398,19 @@ export function PoolGameView({
     },
     cueAnchorX: null,
     cueAnchorY: null,
+    isSimulating: false,
+    isBreakShot: Boolean(roomPoolState?.isBreakShot),
+    shooterGroup: null,
+    shootingForEight: false,
+    ballInHandPlacementValid: true,
+    forbiddenTargetBallId: null,
   });
+
+  const setSimulating = useCallback((next: boolean) => {
+    isSimulatingRef.current = next;
+    renderStateRef.current.isSimulating = next;
+    setIsSimulatingState(next);
+  }, []);
 
   const showToast = useCallback((text: string, tone: 'gold' | 'coral' | 'sage' = 'gold') => {
     const id = Date.now() + Math.floor(Math.random() * 1000);
@@ -402,9 +466,17 @@ export function PoolGameView({
     roomPoolState !== null &&
     roomPoolState.phase !== 'GAME_OVER' &&
     roomPoolState.phase !== 'SHOOTING' &&
-    !isSimulatingRef.current &&
+    !isSimulating &&
     !isAiTurn &&
     roomPoolState.turnSeat === localSeat;
+
+  const isPostFoulBallInHand = Boolean(
+    roomPoolState &&
+      roomPoolState.ballInHand &&
+      !roomPoolState.isBreakShot &&
+      isMyTurn &&
+      !isSimulating,
+  );
 
   const activeShooterNeedsCallPocket = Boolean(
     roomPoolState &&
@@ -424,40 +496,55 @@ export function PoolGameView({
       confirmedMatchId !== roomPoolState.matchId,
   );
 
-  // Keep non-physics visual flags synced to `renderStateRef`
+  // Keep non-physics visual flags & Forbidden Target context synced to `renderStateRef`
   useEffect(() => {
     const rs = renderStateRef.current;
     rs.isPortrait = isPortrait;
     rs.isFullscreen = isPoolFullscreen;
+    rs.isSimulating = isSimulating;
     if (!roomPoolState) return;
     const canPreBreakPlace = roomPoolState.isBreakShot && roomPoolState.shotCount === 0;
-    rs.guideEnabled = roomPoolState.guideEnabled;
+    const activeShooterGroup = roomPoolState.groups[String(roomPoolState.turnSeat)] ?? null;
+    const activeShootingForEight = isPlayerShootingForEight(roomPoolState, roomPoolState.turnSeat);
+
+    rs.guideEnabled = Boolean(roomPoolState.enableAimGuide ?? roomPoolState.guideEnabled);
+    rs.cueId = selectedCueId;
     rs.tableSkin = showPreMatchSetup ? selectedCueSkin : roomPoolState.tableSkin;
-    rs.ballInHand = (roomPoolState.ballInHand || canPreBreakPlace) && !isSimulatingRef.current;
+    rs.isBreakShot = Boolean(roomPoolState.isBreakShot);
+    rs.shooterGroup = activeShooterGroup;
+    rs.shootingForEight = activeShootingForEight;
+    rs.ballInHand = (roomPoolState.ballInHand || canPreBreakPlace) && !isSimulating;
     rs.ballInHandBehindHeadString =
       roomPoolState.ballInHandBehindHeadString || canPreBreakPlace;
-    rs.needsCallPocket = activeShooterNeedsCallPocket && !isSimulatingRef.current;
+    rs.needsCallPocket = activeShooterNeedsCallPocket && !isSimulating;
     if (roomPoolState.calledPocketId !== undefined) {
       rs.calledPocketId = roomPoolState.calledPocketId;
     }
     rs.canInteract = isMyTurn && !showPreMatchSetup;
+    // Strictly show cue ONLY for the active local player (or Solo AI during its animation)
     rs.showCue =
       roomPoolState.phase !== 'GAME_OVER' &&
-      (!isSimulatingRef.current || strikeAnimRef.current.active);
-    if (!isSimulatingRef.current && !strikeAnimRef.current.active) {
+      ((isMyTurn && !showPreMatchSetup) ||
+        (isAiTurn && !showPreMatchSetup) ||
+        strikeAnimRef.current.active);
+    if (!isSimulating && !strikeAnimRef.current.active) {
       rs.cueOpacity = 1;
       rs.cueStrikeOffset = 0;
       rs.cueAnchorX = null;
       rs.cueAnchorY = null;
+      rs.ballInHandPlacementValid = true;
     }
   }, [
     isPortrait,
     isPoolFullscreen,
     roomPoolState,
     isMyTurn,
+    isAiTurn,
+    isSimulating,
     activeShooterNeedsCallPocket,
     showPreMatchSetup,
     selectedCueSkin,
+    selectedCueId,
   ]);
 
   // Execute a deterministic shot locally (called by Shooter, Host, Guest, Spectator, or Solo AI)
@@ -507,15 +594,16 @@ export function PoolGameView({
     breakDispersionRef.current = createBreakDispersionState(isBreak, resolvedBreakSeed);
 
     activeShotRef.current = shot;
+    shotElapsedSecRef.current = 0;
     shotTelemetryRef.current = createEmptyShotTelemetry();
-    isSimulatingRef.current = true;
+    setSimulating(true);
     resetPoolAudioThrottles();
     setPowerDisplay(0);
     setIsChargingPower(false);
     setSpinOpen(false);
     setSpinX(0);
     setSpinY(0);
-  }, []);
+  }, [setSimulating]);
 
   // Reconcile incoming authoritative `roomPoolState` snapshots (match start, turn change, remote shot)
   useEffect(() => {
@@ -525,9 +613,13 @@ export function PoolGameView({
     if (roomPoolState.matchId !== lastMatchIdRef.current) {
       lastMatchIdRef.current = roomPoolState.matchId;
       lastVersionRef.current = 0;
+      lastCommittedVersionRef.current = roomPoolState.stateVersion;
+      lastShotCountRef.current = roomPoolState.shotCount;
+      lastAiTurnKeyRef.current = '';
       handledShotIdRef.current = -1;
-      isSimulatingRef.current = false;
+      setSimulating(false);
       activeShotRef.current = null;
+      shotElapsedSecRef.current = 0;
       lastEventSeqRef.current = 0;
       lastBadgeSeqRef.current = 0;
       physicsAccumulatorRef.current = 0;
@@ -544,6 +636,7 @@ export function PoolGameView({
       renderStateRef.current.cameraPunch.active = false;
       renderStateRef.current.cueAnchorX = null;
       renderStateRef.current.cueAnchorY = null;
+      renderStateRef.current.forbiddenTargetBallId = null;
       strikeAnimRef.current.active = false;
       strikeAnimRef.current.impactApplied = true;
       strikeAnimRef.current.pendingShot = null;
@@ -556,7 +649,12 @@ export function PoolGameView({
       setPowerDisplay(0);
     }
 
-    // If a new shot event arrived from Host/Remote, start deterministic local simulation!
+    lastCommittedVersionRef.current = Math.max(
+      lastCommittedVersionRef.current,
+      roomPoolState.stateVersion,
+    );
+
+    // If a new shot event arrived from Remote/Shooter, start deterministic local visual simulation!
     if (
       roomPoolState.phase === 'SHOOTING' &&
       roomPoolState.lastShot &&
@@ -565,10 +663,13 @@ export function PoolGameView({
       triggerLocalShot(roomPoolState.lastShot);
     } else if (
       roomPoolState.phase !== 'SHOOTING' &&
-      roomPoolState.stateVersion > lastVersionRef.current
+      (roomPoolState.stateVersion > lastVersionRef.current ||
+        roomPoolState.shotCount > lastShotCountRef.current ||
+        isSimulatingRef.current)
     ) {
-      isSimulatingRef.current = false;
+      setSimulating(false);
       activeShotRef.current = null;
+      shotElapsedSecRef.current = 0;
       physicsAccumulatorRef.current = 0;
       strikeAnimRef.current.active = false;
       strikeAnimRef.current.impactApplied = true;
@@ -592,13 +693,16 @@ export function PoolGameView({
       renderStateRef.current.cueOpacity = 1;
       renderStateRef.current.cueAnchorX = null;
       renderStateRef.current.cueAnchorY = null;
-      renderStateRef.current.showCue = roomPoolState.phase !== 'GAME_OVER';
+      renderStateRef.current.showCue =
+        roomPoolState.phase !== 'GAME_OVER' &&
+        (roomPoolState.turnSeat === localSeat || isAiTurn);
       setLivePocketedIds(roomPoolState.pocketedOrder);
     }
 
-    lastVersionRef.current = roomPoolState.stateVersion;
+    lastVersionRef.current = Math.max(lastVersionRef.current, roomPoolState.stateVersion);
+    lastShotCountRef.current = Math.max(lastShotCountRef.current, roomPoolState.shotCount);
 
-    // Show whisper-thin micro-toast for notable match events
+    // Show whisper-thin micro-toast for notable match events (2.2s, exact localized foul/turn reasons)
     const evt = roomPoolState.lastEvent;
     if (evt && evt.seq > lastEventSeqRef.current) {
       lastEventSeqRef.current = evt.seq;
@@ -607,6 +711,8 @@ export function PoolGameView({
 
       if (evt.kind === 'match_start') {
         showToast(t.poolBreakShot, 'gold');
+      } else if (evt.kind === 'eight_respot') {
+        showToast(t.poolEightRespot, 'gold');
       } else if (evt.kind === 'assigned' && evt.group) {
         const gLabel = evt.group === 'solids' ? t.poolSolids : t.poolStripes;
         showToast(`${actorName} · ${gLabel}`, 'sage');
@@ -614,7 +720,18 @@ export function PoolGameView({
         showToast(`${t.poolScratch} · ${t.poolBallInHand}`, 'coral');
         playPoolFoulCue(sfxMutedRef.current);
       } else if (evt.kind === 'foul') {
-        const foulLabel = evt.foulReason === 'timeout' ? t.poolTimeFoul : t.poolFoul;
+        const foulLabel =
+          evt.foulReason === 'timeout'
+            ? t.poolTimeFoul
+            : evt.foulReason === 'no_hit'
+              ? t.poolFoulNoHit
+              : evt.foulReason === 'wrong_ball'
+                ? t.poolFoulWrongBall
+                : evt.foulReason === 'no_rail'
+                  ? t.poolFoulNoRail
+                  : evt.foulReason === 'illegal_break'
+                    ? t.poolFoulIllegalBreak
+                    : t.poolFoul;
         showToast(`${foulLabel} · ${t.poolBallInHand}`, 'coral');
         playPoolFoulCue(sfxMutedRef.current);
       } else if (evt.kind === 'eight_win') {
@@ -629,7 +746,9 @@ export function PoolGameView({
         if (roomPoolState.turnSeat === localSeat && !isAiTurn) {
           showToast(t.poolYourTurn, 'gold');
         } else {
-          showToast(`${t.poolWaitingTurn} ${actorName}`, 'gold');
+          const turnText =
+            lang === 'en' ? `${actorName}'s turn` : `${t.poolWaitingTurn} ${actorName}`;
+          showToast(turnText, 'gold');
         }
       }
     }
@@ -667,6 +786,8 @@ export function PoolGameView({
     name0,
     name1,
     t,
+    lang,
+    setSimulating,
     triggerLocalShot,
     showToast,
     showSkillBadge,
@@ -764,7 +885,8 @@ export function PoolGameView({
           roomPlayers.map((p) => p.seat),
         );
         void onStartPool({
-          guideEnabled: state.guideEnabled,
+          guideEnabled: Boolean(state.enableAimGuide ?? state.guideEnabled),
+          enableAimGuide: Boolean(state.enableAimGuide ?? state.guideEnabled),
           tableSkin: state.tableSkin,
           shotClockEnabled: state.shotClockEnabled,
           callPocketEnabled: state.callPocketEnabled,
@@ -773,7 +895,8 @@ export function PoolGameView({
         });
       } else if (action.type === 'REMATCH' && canAuthoritate) {
         void onStartPool({
-          guideEnabled: state.guideEnabled,
+          guideEnabled: Boolean(state.enableAimGuide ?? state.guideEnabled),
+          enableAimGuide: Boolean(state.enableAimGuide ?? state.guideEnabled),
           tableSkin: state.tableSkin,
           shotClockEnabled: state.shotClockEnabled,
           callPocketEnabled: state.callPocketEnabled,
@@ -841,6 +964,47 @@ export function PoolGameView({
     const intervalId = window.setInterval(updateClock, 100);
     return () => window.clearInterval(intervalId);
   }, [showPreMatchSetup, roomPoolState, canAuthoritate, localSeat, onCommitPoolState, onSendPeerMessage]);
+
+  // Anti-Freeze Offline Turn Safeguard:
+  // If the active shooter is confirmed offline (> 12s without heartbeat) in an online match,
+  // the acting Host cleanly passes the turn via `applyPoolTimeFoul` so online players never freeze.
+  useEffect(() => {
+    if (isSolo || !canAuthoritate || !roomPoolState || showPreMatchSetup) return;
+    if (roomPoolState.phase === 'SHOOTING' || roomPoolState.phase === 'GAME_OVER') return;
+    if (roomPoolState.turnSeat === localSeat) return;
+
+    const turnKey = `offline:${roomPoolState.matchId}:${roomPoolState.stateVersion}:${roomPoolState.turnSeat}`;
+    const checkOfflineTurn = () => {
+      if (isSimulatingRef.current) return;
+      if (timeoutSentTurnRef.current === turnKey) return;
+      const latest = poolStateRef.current;
+      if (!latest || latest.phase === 'SHOOTING' || latest.phase === 'GAME_OVER') return;
+      const offline = isTurnPlayerOffline({
+        turnSeat: latest.turnSeat,
+        players: roomPlayers,
+        presence: roomPresence,
+        nowMs: Date.now(),
+        isSoloOrAi: isSolo,
+      });
+      if (offline) {
+        timeoutSentTurnRef.current = turnKey;
+        const nextState = applyPoolTimeFoul(latest, Date.now());
+        void onCommitPoolState(nextState);
+      }
+    };
+
+    const timer = window.setInterval(checkOfflineTurn, 3_000);
+    return () => window.clearInterval(timer);
+  }, [
+    isSolo,
+    canAuthoritate,
+    roomPoolState,
+    showPreMatchSetup,
+    localSeat,
+    roomPlayers,
+    roomPresence,
+    onCommitPoolState,
+  ]);
 
   // Dedicated Fixed-Timestep 120Hz Physics Loop + Sub-Frame Interpolation (zero-GC hot path)
   useEffect(() => {
@@ -939,7 +1103,8 @@ export function PoolGameView({
       }
 
       if (isSimulatingRef.current && strikeAnimRef.current.impactApplied) {
-        // Fixed-timestep 120Hz physics accumulator (identical deterministic trajectories across 60/90/120Hz)
+        // Fixed-timestep 120Hz physics accumulator + 12s safety cap so micro-creeping balls can NEVER stall a turn
+        shotElapsedSecRef.current += dt;
         physicsAccumulatorRef.current += dt;
         const frameEvents = frameEventsScratchRef.current;
         frameEvents.length = 0;
@@ -967,6 +1132,28 @@ export function PoolGameView({
         // Prevent accumulator runaway on throttled background tabs
         if (physicsAccumulatorRef.current > POOL_FIXED_DT * 4) {
           physicsAccumulatorRef.current = 0;
+        }
+
+        // 12-second safety settlement timeout: force-zero any lingering micro-creep
+        if (isMoving && shotElapsedSecRef.current >= 12.0) {
+          for (let i = 0; i < rs.balls.length; i += 1) {
+            const b = rs.balls[i];
+            b.vx = 0;
+            b.vy = 0;
+            b.wx = 0;
+            b.wy = 0;
+            b.wz = 0;
+            if (b.pocketing) {
+              b.pocketing = false;
+              b.pocketed = true;
+              b.sinkProgress = 1;
+              if (!shotTelemetryRef.current.pocketedBallIds.includes(b.id)) {
+                shotTelemetryRef.current.pocketedBallIds.push(b.id);
+              }
+            }
+          }
+          physicsAccumulatorRef.current = 0;
+          isMoving = false;
         }
 
         rs.renderAlpha = isMoving
@@ -1007,20 +1194,49 @@ export function PoolGameView({
         }
 
         if (!isMoving) {
-          isSimulatingRef.current = false;
+          const finishedShot = activeShotRef.current;
+          activeShotRef.current = null;
+          shotElapsedSecRef.current = 0;
           physicsAccumulatorRef.current = 0;
           rs.renderAlpha = 1;
           strikeAnimRef.current.active = false;
           strikeAnimRef.current.pendingShot = null;
+
           const prevState = poolStateRef.current;
-          if (prevState && canAuthoritate) {
+          const shooterSeat = finishedShot?.shooterSeat ?? prevState?.turnSeat;
+          const shooterIsAi = Boolean(
+            prevState &&
+              ((shooterSeat === prevState.playerSeats[0] && prevState.playerIsAi[0]) ||
+                (shooterSeat === prevState.playerSeats[1] && prevState.playerIsAi[1])),
+          );
+          // Single-authority settlement: ONLY the player who took this shot (or Host if AI) resolves & writes!
+          const isLocalShotAuthority =
+            shooterSeat === localSeatRef.current ||
+            (canAuthoritateRef.current && shooterIsAi);
+
+          setSimulating(false);
+
+          if (prevState && isLocalShotAuthority) {
             const restingSnapshots = snapshotPoolBalls(rs.balls);
-            const nextState = evaluatePoolShotOutcome(
+            const evaluated = evaluatePoolShotOutcome(
               prevState,
               shotTelemetryRef.current,
               restingSnapshots,
               Date.now(),
             );
+            const nextVersion = Math.max(
+              evaluated.stateVersion,
+              lastCommittedVersionRef.current + 1,
+            );
+            const nextState: PoolState = {
+              ...evaluated,
+              stateVersion: nextVersion,
+            };
+            poolStateRef.current = nextState;
+            lastCommittedVersionRef.current = nextVersion;
+            lastVersionRef.current = nextVersion;
+            lastShotCountRef.current = nextState.shotCount;
+
             rs.balls = hydratePoolBalls(nextState.balls, rs.balls);
             rs.ballInHand = nextState.ballInHand;
             rs.calledPocketId = nextState.calledPocketId ?? null;
@@ -1028,7 +1244,9 @@ export function PoolGameView({
             rs.cueOpacity = 1;
             rs.cueAnchorX = null;
             rs.cueAnchorY = null;
-            rs.showCue = nextState.phase !== 'GAME_OVER';
+            rs.showCue =
+              nextState.phase !== 'GAME_OVER' &&
+              (nextState.turnSeat === localSeatRef.current || shooterIsAi);
             setLivePocketedIds(nextState.pocketedOrder);
             void onCommitPoolState(nextState);
           }
@@ -1046,26 +1264,31 @@ export function PoolGameView({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [canAuthoritate, onCommitPoolState]);
+  }, [onCommitPoolState, setSimulating]);
 
-  // Smooth Solo AI Bot Turn: ~1.0s smooth cue rotation + ~0.38s power pullback + shot release
+  // Smooth Solo AI Bot Turn: guarded strictly once per (matchId, shotCount, turnSeat) so AI NEVER stalls or double-fires
   useEffect(() => {
     if (showPreMatchSetup) return;
     if (!isSolo || !roomPoolState) return;
     if (!isAiTurn) return;
     if (roomPoolState.phase === 'GAME_OVER' || roomPoolState.phase === 'SHOOTING') return;
-    if (isSimulatingRef.current) return;
+    if (isSimulating || isSimulatingRef.current) return;
+
+    const aiTurnKey = `${roomPoolState.matchId}:${roomPoolState.shotCount}:${roomPoolState.turnSeat}`;
+    if (lastAiTurnKeyRef.current === aiTurnKey) return;
 
     const plannedShot = computeAiPoolShot(roomPoolState, Date.now());
     let cancelled = false;
     let rafId = 0;
 
-    // If AI has Ball-in-Hand, smoothly position cue ball first
+    // If AI has Ball-in-Hand, smoothly position cue ball first on a legal clear spot
     if (roomPoolState.ballInHand) {
       const cue = renderStateRef.current.balls.find((b) => b.id === 0);
       if (cue) {
         cue.x = plannedShot.cueX;
         cue.y = plannedShot.cueY;
+        cue.prevX = plannedShot.cueX;
+        cue.prevY = plannedShot.cueY;
         cue.pocketed = false;
       }
     }
@@ -1082,8 +1305,8 @@ export function PoolGameView({
     const startAngle = renderStateRef.current.aimAngle;
     const angleDelta = normalizeAngleDelta(plannedShot.angle - startAngle);
     const startTime = performance.now();
-    const aimDurationMs = 950;
-    const pullDurationMs = 380;
+    const aimDurationMs = 820;
+    const pullDurationMs = 340;
 
     renderStateRef.current.showCue = true;
 
@@ -1110,17 +1333,28 @@ export function PoolGameView({
         return;
       }
 
-      // Fire the AI shot cleanly
+      // Guard strictly once per AI turn, then fire cleanly!
+      if (lastAiTurnKeyRef.current === aiTurnKey) return;
+      lastAiTurnKeyRef.current = aiTurnKey;
+
       renderStateRef.current.aimAngle = plannedShot.angle;
+      const baseState = poolStateRef.current ?? roomPoolState;
+      const nextVersion = Math.max(baseState.stateVersion, lastCommittedVersionRef.current) + 1;
+      const updatedBalls = baseState.balls.map((b) =>
+        b.id === 0 ? { ...b, x: plannedShot.cueX, y: plannedShot.cueY, pocketed: false } : b,
+      );
       const shootingState: PoolState = {
-        ...roomPoolState,
-        stateVersion: roomPoolState.stateVersion + 1,
+        ...baseState,
+        stateVersion: nextVersion,
         phase: 'SHOOTING',
         ballInHand: false,
-        calledPocketId: plannedShot.calledPocketId ?? roomPoolState.calledPocketId ?? null,
+        calledPocketId: plannedShot.calledPocketId ?? baseState.calledPocketId ?? null,
+        balls: updatedBalls,
         lastShot: plannedShot,
         updatedAt: Date.now(),
       };
+      poolStateRef.current = shootingState;
+      lastCommittedVersionRef.current = nextVersion;
       void onCommitPoolState(shootingState);
       triggerLocalShot(plannedShot);
     };
@@ -1129,14 +1363,22 @@ export function PoolGameView({
       if (!cancelled) {
         rafId = requestAnimationFrame(animateAi);
       }
-    }, 320);
+    }, 280);
 
     return () => {
       cancelled = true;
       window.clearTimeout(startDelay);
       cancelAnimationFrame(rafId);
     };
-  }, [showPreMatchSetup, isSolo, roomPoolState, isAiTurn, onCommitPoolState, triggerLocalShot]);
+  }, [
+    showPreMatchSetup,
+    isSolo,
+    roomPoolState,
+    isAiTurn,
+    isSimulating,
+    onCommitPoolState,
+    triggerLocalShot,
+  ]);
 
   // Throttled aim broadcast (~150ms) so opponent & spectators see cue rotation smoothly
   const broadcastAimThrottled = useCallback(
@@ -1214,34 +1456,83 @@ export function PoolGameView({
   const handleCueBallCommit = useCallback(
     (x: number, y: number) => {
       const state = poolStateRef.current;
-      if (!state || (!state.ballInHand && !(state.isBreakShot && state.shotCount === 0))) return;
-      if (canAuthoritate) {
-        const updatedBalls = state.balls.map((b) =>
-          b.id === 0 ? { ...b, x, y, pocketed: false } : b,
-        );
-        void onCommitPoolState({
-          ...state,
-          stateVersion: state.stateVersion + 1,
-          balls: updatedBalls,
-          aim: {
-            seat: state.turnSeat,
-            angle: renderStateRef.current.aimAngle,
-            power: 0,
-            cueX: x,
-            cueY: y,
-            updatedAt: Date.now(),
-          },
-          updatedAt: Date.now(),
-        });
-      } else {
-        onSendPeerMessage({
-          type: 'POOL_ACTION',
-          action: { type: 'CUE_PLACE', x, y },
-        });
+      if (
+        !state ||
+        state.turnSeat !== localSeat ||
+        (!state.ballInHand && !(state.isBreakShot && state.shotCount === 0))
+      ) {
+        return;
       }
+      const nextVersion = Math.max(state.stateVersion, lastCommittedVersionRef.current) + 1;
+      const updatedBalls = state.balls.map((b) =>
+        b.id === 0 ? { ...b, x, y, pocketed: false } : b,
+      );
+      const nextState: PoolState = {
+        ...state,
+        stateVersion: nextVersion,
+        balls: updatedBalls,
+        aim: {
+          seat: state.turnSeat,
+          angle: renderStateRef.current.aimAngle,
+          power: 0,
+          cueX: x,
+          cueY: y,
+          updatedAt: Date.now(),
+        },
+        updatedAt: Date.now(),
+      };
+      poolStateRef.current = nextState;
+      lastCommittedVersionRef.current = nextVersion;
+      void onCommitPoolState(nextState);
     },
-    [canAuthoritate, onCommitPoolState, onSendPeerMessage],
+    [localSeat, onCommitPoolState],
   );
+
+  // Confirm post-foul Ball-in-Hand placement cleanly -> unlocks cue stick & aiming without firing!
+  const handleConfirmBallInHand = useCallback(() => {
+    const state = poolStateRef.current;
+    if (!state || !state.ballInHand || state.isBreakShot || state.turnSeat !== localSeat) return;
+    const cue = renderStateRef.current.balls.find((b) => b.id === 0);
+    const safe = findSafeCueBallPlacement(
+      renderStateRef.current.balls,
+      cue ? cue.x : 220,
+      cue ? cue.y : 230,
+      false,
+    );
+    if (cue) {
+      cue.x = safe.x;
+      cue.y = safe.y;
+      cue.prevX = safe.x;
+      cue.prevY = safe.y;
+      cue.pocketed = false;
+    }
+    const nextVersion = Math.max(state.stateVersion, lastCommittedVersionRef.current) + 1;
+    const updatedBalls = state.balls.map((b) =>
+      b.id === 0 ? { ...b, x: safe.x, y: safe.y, pocketed: false } : b,
+    );
+    const nextState: PoolState = {
+      ...state,
+      stateVersion: nextVersion,
+      phase: 'AIMING',
+      ballInHand: false,
+      ballInHandBehindHeadString: false,
+      balls: updatedBalls,
+      aim: {
+        seat: state.turnSeat,
+        angle: renderStateRef.current.aimAngle,
+        power: 0,
+        cueX: safe.x,
+        cueY: safe.y,
+        updatedAt: Date.now(),
+      },
+      updatedAt: Date.now(),
+    };
+    poolStateRef.current = nextState;
+    lastCommittedVersionRef.current = nextVersion;
+    renderStateRef.current.ballInHand = false;
+    renderStateRef.current.ballInHandPlacementValid = true;
+    void onCommitPoolState(nextState);
+  }, [localSeat, onCommitPoolState]);
 
   const handleCallPocket = useCallback(
     (pocketIndex: number) => {
@@ -1251,27 +1542,31 @@ export function PoolGameView({
       if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
         navigator.vibrate(6);
       }
-      if (canAuthoritate) {
-        void onCommitPoolState({
-          ...state,
-          stateVersion: state.stateVersion + 1,
-          calledPocketId: pocketIndex,
-          updatedAt: Date.now(),
-        });
-      } else {
-        onSendPeerMessage({
-          type: 'POOL_ACTION',
-          action: { type: 'CALL_POCKET', pocketIndex },
-        });
-      }
+      const nextVersion = Math.max(state.stateVersion, lastCommittedVersionRef.current) + 1;
+      const nextState: PoolState = {
+        ...state,
+        stateVersion: nextVersion,
+        calledPocketId: pocketIndex,
+        updatedAt: Date.now(),
+      };
+      poolStateRef.current = nextState;
+      lastCommittedVersionRef.current = nextVersion;
+      void onCommitPoolState(nextState);
     },
-    [isMyTurn, canAuthoritate, onCommitPoolState, onSendPeerMessage],
+    [isMyTurn, onCommitPoolState],
   );
 
   const fireLocalPlayerShot = useCallback(
     (power: number) => {
       const state = poolStateRef.current;
       if (!state || !isMyTurn || isSimulatingRef.current) return;
+      if (state.ballInHand && !state.isBreakShot) {
+        // Confirm placement first before firing!
+        renderStateRef.current.power = 0;
+        setPowerDisplay(0);
+        setIsChargingPower(false);
+        return;
+      }
       if (power <= POOL_POWER_CANCEL_THRESHOLD) {
         // Slid back into 0–5% cancel zone -> clean disarm without shooting!
         renderStateRef.current.power = 0;
@@ -1312,37 +1607,31 @@ export function PoolGameView({
           : null,
       };
 
-      if (canAuthoritate) {
-        const updatedBalls = state.balls.map((b) =>
-          b.id === 0 ? { ...b, x: cue.x, y: cue.y, pocketed: false } : b,
-        );
-        const shootingState: PoolState = {
-          ...state,
-          stateVersion: state.stateVersion + 1,
-          phase: 'SHOOTING',
-          ballInHand: false,
-          calledPocketId: shot.calledPocketId ?? state.calledPocketId ?? null,
-          balls: updatedBalls,
-          lastShot: shot,
-          updatedAt: Date.now(),
-        };
-        void onCommitPoolState(shootingState);
-        triggerLocalShot(shot);
-      } else {
-        onSendPeerMessage({
-          type: 'POOL_ACTION',
-          action: { type: 'FIRE_SHOT', shot },
-        });
-        triggerLocalShot(shot);
-      }
+      // Active shooter (Host OR Guest) commits `shootingState` directly & atomically resolves on settle!
+      const nextVersion = Math.max(state.stateVersion, lastCommittedVersionRef.current) + 1;
+      const updatedBalls = state.balls.map((b) =>
+        b.id === 0 ? { ...b, x: cue.x, y: cue.y, pocketed: false } : b,
+      );
+      const shootingState: PoolState = {
+        ...state,
+        stateVersion: nextVersion,
+        phase: 'SHOOTING',
+        ballInHand: false,
+        calledPocketId: shot.calledPocketId ?? state.calledPocketId ?? null,
+        balls: updatedBalls,
+        lastShot: shot,
+        updatedAt: nowMs,
+      };
+      poolStateRef.current = shootingState;
+      lastCommittedVersionRef.current = nextVersion;
+      void onCommitPoolState(shootingState);
+      triggerLocalShot(shot);
     },
     [
       isMyTurn,
       localSeat,
       localMustCallPocket,
-      canAuthoritate,
       onCommitPoolState,
-      onSendPeerMessage,
       triggerLocalShot,
       showToast,
       t.poolCallPocketPrompt,
@@ -1357,13 +1646,15 @@ export function PoolGameView({
   const computePowerFromPointer = (clientX: number, clientY: number): number => {
     const track = powerTrackRef.current;
     if (!track) return 0;
-    const rect = track.getBoundingClientRect();
+    const local = getLocalPointerCoords(clientX, clientY, track, isCssRotated90);
+    const logicalW = track.clientWidth || track.getBoundingClientRect().width || 1;
+    const logicalH = track.clientHeight || track.getBoundingClientRect().height || 1;
     if (isPortrait) {
-      const rawRatio = Math.max(0, Math.min(1, (clientX - rect.left) / Math.max(1, rect.width)));
+      const rawRatio = Math.max(0, Math.min(1, local.x / Math.max(1, logicalW)));
       return applyPoolPowerCurve(rawRatio, true);
     }
-    const deltaY = clientY - powerStartCoordRef.current;
-    const dragSpan = Math.max(110, rect.height * 0.8);
+    const deltaY = local.y - powerStartCoordRef.current;
+    const dragSpan = Math.max(110, logicalH * 0.8);
     if (deltaY >= 0) {
       return applyPoolPowerCurve(Math.max(0, Math.min(1, deltaY / dragSpan)), false);
     }
@@ -1391,14 +1682,18 @@ export function PoolGameView({
   };
 
   const handlePowerPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isMyTurn || isSimulatingRef.current) return;
+    if (!isMyTurn || isSimulatingRef.current || isPostFoulBallInHand) return;
     if (localMustCallPocket && (renderStateRef.current.calledPocketId ?? roomPoolState?.calledPocketId ?? null) === null) {
       showToast(t.poolCallPocketPrompt, 'gold');
       return;
     }
     e.currentTarget.setPointerCapture(e.pointerId);
     powerDraggingRef.current = true;
-    powerStartCoordRef.current = isPortrait ? e.clientX : e.clientY;
+    const track = powerTrackRef.current;
+    const local = track
+      ? getLocalPointerCoords(e.clientX, e.clientY, track, isCssRotated90)
+      : { x: e.clientX, y: e.clientY };
+    powerStartCoordRef.current = isPortrait ? local.x : local.y;
     powerHapticZoneRef.current = 'cancel';
     setIsChargingPower(true);
     const initialP = isPortrait ? computePowerFromPointer(e.clientX, e.clientY) : 0.04;
@@ -1423,6 +1718,32 @@ export function PoolGameView({
     setIsChargingPower(false);
     fireLocalPlayerShot(finalPower);
   };
+
+  // Direct on-canvas 3D cue pull-back handlers (works alongside Left Vertical Power Slider)
+  const handleDirectCuePowerChange = useCallback(
+    (nextPower: number) => {
+      if (!isMyTurn || isSimulatingRef.current || isPostFoulBallInHand) return;
+      renderStateRef.current.power = nextPower;
+      setPowerDisplay(nextPower);
+      setIsChargingPower(nextPower > 0.005);
+      broadcastAimThrottled(renderStateRef.current.aimAngle, nextPower);
+    },
+    [isMyTurn, isPostFoulBallInHand, broadcastAimThrottled],
+  );
+
+  const handleDirectCuePowerRelease = useCallback(
+    (finalPower: number) => {
+      setIsChargingPower(false);
+      fireLocalPlayerShot(finalPower);
+    },
+    [fireLocalPlayerShot],
+  );
+
+  const handleSelectCueDesign = useCallback((cueId: PoolCueId) => {
+    setSelectedCueId(cueId);
+    renderStateRef.current.cueId = cueId;
+    saveSelectedPoolCueId(cueId);
+  }, []);
 
   // Compute remaining 7 ball slots for Player 1 & Player 2 HUD pills
   const p1Group: PoolBallGroup | null = roomPoolState?.groups[String(seat0)] ?? null;
@@ -1452,7 +1773,8 @@ export function PoolGameView({
     if (!roomPoolState) return;
     if (canAuthoritate) {
       void onStartPool({
-        guideEnabled: roomPoolState.guideEnabled,
+        guideEnabled: Boolean(roomPoolState.enableAimGuide ?? roomPoolState.guideEnabled),
+        enableAimGuide: Boolean(roomPoolState.enableAimGuide ?? roomPoolState.guideEnabled),
         tableSkin: roomPoolState.tableSkin,
         shotClockEnabled: roomPoolState.shotClockEnabled,
         callPocketEnabled: roomPoolState.callPocketEnabled,
@@ -1475,7 +1797,8 @@ export function PoolGameView({
         roomPlayers.map((p) => p.seat),
       );
       void onStartPool({
-        guideEnabled: roomPoolState.guideEnabled,
+        guideEnabled: Boolean(roomPoolState.enableAimGuide ?? roomPoolState.guideEnabled),
+        enableAimGuide: Boolean(roomPoolState.enableAimGuide ?? roomPoolState.guideEnabled),
         tableSkin: roomPoolState.tableSkin,
         shotClockEnabled: roomPoolState.shotClockEnabled,
         callPocketEnabled: roomPoolState.callPocketEnabled,
@@ -1492,7 +1815,7 @@ export function PoolGameView({
 
   if (!roomPoolState) {
     return (
-      <div className="h-[100dvh] w-full flex items-center justify-center bg-[#FAF7F2] text-[#1F242D]">
+      <div className="h-full w-full flex items-center justify-center bg-[#0F1D2F] text-[#F8E7B9]">
         <span className="text-sm font-extrabold">{t.splashLoading}</span>
       </div>
     );
@@ -1546,7 +1869,7 @@ export function PoolGameView({
           {[0, 1, 2, 3, 4, 5, 6].map((idx) => (
             <span
               key={idx}
-              className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-[#EFE9E0] border border-[#DFD7CA] shadow-[inset_0_1px_2px_rgba(31,36,45,0.14)]"
+              className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-[#091321] border border-[#D4A43C]/35 shadow-[inset_0_1px_3px_rgba(0,0,0,0.75)]"
             />
           ))}
         </div>
@@ -1555,8 +1878,8 @@ export function PoolGameView({
     if (slots.onEight) {
       return (
         <div className="flex items-center gap-1.5">
-          <PoolBallMini ballId={8} size={18} />
-          <span className="text-[10px] font-extrabold text-[#FF6B57] uppercase tracking-wide whitespace-nowrap">
+          <PoolBallMini ballId={8} size={17} />
+          <span className="text-[10px] font-extrabold text-[#F8D06B] uppercase tracking-wide whitespace-nowrap">
             {t.poolEightBallShot}
           </span>
         </div>
@@ -1572,11 +1895,11 @@ export function PoolGameView({
               key={id}
               className={`inline-flex items-center justify-center rounded-full p-[1px] transition-transform duration-300 ${
                 isFreshPop
-                  ? 'scale-125 bg-[#FEF3C7] ring-2 ring-[#E8B931] shadow-[0_0_10px_rgba(232,185,49,0.55)]'
-                  : 'bg-[#EFE9E0] shadow-[inset_0_1px_2px_rgba(31,36,45,0.14)]'
+                  ? 'scale-125 bg-[#F5D37E]/30 ring-2 ring-[#F5C76B] shadow-[0_0_10px_rgba(245,199,107,0.65)]'
+                  : 'bg-[#091321] shadow-[inset_0_1px_3px_rgba(0,0,0,0.75)]'
               }`}
             >
-              <PoolBallMini ballId={id} size={isPortrait ? 13 : 17} faded={isPocketed} />
+              <PoolBallMini ballId={id} size={isPortrait || isCssRotated90 ? 13 : 16} faded={isPocketed} />
             </span>
           );
         })}
@@ -1598,7 +1921,7 @@ export function PoolGameView({
           {[0, 1, 2, 3, 4, 5, 6].map((idx) => (
             <span
               key={idx}
-              className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#EFE9E0] border border-[#DFD7CA]"
+              className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#091321] border border-[#D4A43C]/35"
             />
           ))}
         </div>
@@ -1617,27 +1940,50 @@ export function PoolGameView({
     );
   };
 
-  const fullscreenTooltip = isPoolFullscreen ? t.poolFullscreenExit : t.poolFullscreenEnter;
+  const handleToggleBigScreen = () => {
+    if (isMobilePortraitViewport) {
+      void toggleLandscapeMode();
+    } else {
+      void togglePoolFullscreen();
+    }
+  };
+  const bigScreenTooltip = isMobilePortraitViewport
+    ? isLandscapeBigScreen
+      ? t.landscapeExitRotate
+      : t.landscapeEnterRotate
+    : isPoolFullscreen
+      ? t.poolFullscreenExit
+      : t.poolFullscreenEnter;
+
+  const activeTurnName = roomPoolState.turnSeat === seat0 ? name0 : name1;
+  const compactLandscapeHud = isPoolFullscreen || isCssRotated90;
 
   return (
     <div
       data-testid="pool-game-view"
       data-orientation={isPortrait ? 'portrait' : 'landscape'}
       data-fullscreen={isPoolFullscreen ? 'true' : 'false'}
+      data-cue-id={selectedCueId}
+      data-turn-seat={String(roomPoolState.turnSeat)}
+      data-shot-count={String(roomPoolState.shotCount)}
+      data-phase={roomPoolState.phase}
+      data-is-my-turn={isMyTurn ? 'true' : 'false'}
+      data-ball-in-hand={roomPoolState.ballInHand ? 'true' : 'false'}
+      data-is-simulating={isSimulating ? 'true' : 'false'}
       onPointerDownCapture={unlockPoolAudio}
       className={`${
-        isPoolFullscreen
+        isPoolFullscreen && !isCssRotated90
           ? 'fixed inset-0 z-40 h-[100dvh] w-[100dvw]'
-          : 'relative h-[100dvh] w-full'
-      } overflow-hidden select-none overscroll-none bg-[#FAF7F2] text-[#1F242D] flex flex-col`}
+          : 'relative h-full w-full'
+      } overflow-hidden select-none overscroll-none bg-gradient-to-b from-[#0F1D2F] via-[#152840] to-[#0B1624] text-[#F8F3E6] flex flex-col`}
     >
-      {/* ==================== BOUTIQUE TOP HUD / FULLSCREEN FLOATING MINI-HUD ==================== */}
-      {isPoolFullscreen ? (
+      {/* ==================== LUXURY MIDNIGHT NAVY & GOLD TOP HUD ==================== */}
+      {isPoolFullscreen && !isCssRotated90 ? (
         <header
           data-testid="pool-fullscreen-hud"
-          className="absolute top-0 inset-x-0 z-30 min-h-[40px] sm:min-h-[44px] backdrop-blur-md bg-[#FAF7F2]/85 border-b border-[#EAE4DC]/80 shadow-[0_4px_14px_rgba(31,36,45,0.08)] flex items-center justify-between gap-1.5 px-2 sm:px-3 pt-[env(safe-area-inset-top)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] py-1"
+          className="absolute top-0 inset-x-0 z-30 min-h-[42px] sm:min-h-[46px] backdrop-blur-md bg-[#0E1C2E]/90 border-b border-[#D4A43C]/45 shadow-[0_6px_18px_rgba(2,8,16,0.55)] flex items-center justify-between gap-1.5 px-2 sm:px-3 pt-[env(safe-area-inset-top)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] py-1"
         >
-          {/* Left: Compact Lobby Back + Slim Player 1 Pill */}
+          {/* Left: Compact Lobby Back + Gold-Framed Player 1 Card */}
           <div className="flex items-center gap-1.5 min-w-0">
             {(isHost || isSolo) && (
               <button
@@ -1645,7 +1991,7 @@ export function PoolGameView({
                 data-testid="pool-back-lobby-btn"
                 onClick={onReturnToRoomMenu}
                 aria-label={t.backToRoomMenu}
-                className="w-8 h-8 rounded-full bg-white/95 hover:bg-[#FFE8E2] border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-colors"
+                className="w-8 h-8 rounded-full bg-[#152840] hover:bg-[#1E3756] border border-[#D4A43C]/50 shadow-xs inline-flex items-center justify-center text-[#F8E7B9] shrink-0 cursor-pointer transition-colors"
               >
                 <ArrowLeft className="w-3.5 h-3.5 rtl:rotate-180" />
               </button>
@@ -1656,12 +2002,12 @@ export function PoolGameView({
               data-testid="pool-player1-pill"
               data-reaction-target={`seat-${seat0}`}
               onClick={(e) => handlePlayerPillClick(seat0, name0, e)}
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/95 border transition-all min-w-0 ${
+              className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#13253C]/95 border transition-all min-w-0 ${
                 seat0 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
               } ${
                 p1Active
-                  ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/25 shadow-[0_3px_10px_rgba(255,107,87,0.18)]'
-                  : 'border-[#EAE4DC] opacity-90'
+                  ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/40 shadow-[0_0_16px_rgba(245,199,107,0.32)]'
+                  : 'border-[#D4A43C]/35 opacity-85'
               }`}
             >
               <div className="relative shrink-0 scale-[0.82] -mx-0.5">
@@ -1677,7 +2023,7 @@ export function PoolGameView({
                 )}
               </div>
               <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[11px] font-extrabold text-[#1F242D] truncate max-w-[82px] sm:max-w-[104px] leading-tight">
+                <span className="text-[11px] font-extrabold text-[#FDF6E3] truncate max-w-[82px] sm:max-w-[104px] leading-tight">
                   {name0}
                 </span>
                 <div className="hidden sm:flex items-center">{renderCompactBallStrip(p1Slots)}</div>
@@ -1685,39 +2031,38 @@ export function PoolGameView({
             </button>
           </div>
 
-          {/* Center: Tiny Guide: ON/OFF Badge + Live Pot Indicator */}
+          {/* Center: Gold-Emblem Turn & Shot Timer Badge + Live Pot Indicator */}
           <div className="flex items-center gap-1.5 shrink-0">
-            <span
-              data-testid="pool-guide-status-pill"
-              className={`px-2 py-0.5 rounded-full text-[9.5px] font-extrabold tracking-wide border whitespace-nowrap shrink-0 ${
-                roomPoolState.guideEnabled
-                  ? 'bg-[#FEF6DC]/95 border-[#E8B931]/60 text-[#9A6A09]'
-                  : 'bg-[#F3EFE9]/95 border-[#DFD7CA] text-[#596070]'
-              }`}
+            <div
+              data-testid="pool-center-timer-badge"
+              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-b from-[#1D3554] to-[#0F2036] border border-[#D4A43C]/70 text-[#FCE7A8] shadow-[0_3px_12px_rgba(0,0,0,0.4)]"
             >
-              {roomPoolState.guideEnabled ? t.poolGuideBadgeOn : t.poolGuideBadgeOff}
-            </span>
+              <Clock className="w-3 h-3 text-[#F5C76B]" />
+              <span className="text-[10.5px] font-black tabular-nums whitespace-nowrap">
+                {shotClockEnabled ? `${Math.ceil(clockRemainingSec)}s` : activeTurnName}
+              </span>
+            </div>
             <LivePotBadge activeStake={activeStake} compact />
           </div>
 
-          {/* Right: Slim Player 2 Pill + Compact Mic + Glossy Cue Ball Spin + Exit Fullscreen */}
+          {/* Right: Gold-Framed Player 2 Card + Mic + Audio + Cue Rack + Spin + Exit Fullscreen */}
           <div className="flex items-center gap-1.5 min-w-0">
             <button
               type="button"
               data-testid="pool-player2-pill"
               data-reaction-target={`seat-${seat1}`}
               onClick={(e) => handlePlayerPillClick(seat1, name1, e)}
-              className={`flex items-center gap-1.5 px-2 py-0.5 rounded-full bg-white/95 border transition-all min-w-0 ${
+              className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#13253C]/95 border transition-all min-w-0 ${
                 seat1 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
               } ${
                 p2Active
-                  ? 'border-[#5BA4E5] ring-2 ring-[#5BA4E5]/25 shadow-[0_3px_10px_rgba(91,164,229,0.20)]'
-                  : 'border-[#EAE4DC] opacity-90'
+                  ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/40 shadow-[0_0_16px_rgba(245,199,107,0.32)]'
+                  : 'border-[#D4A43C]/35 opacity-85'
               }`}
             >
               <div className="flex items-center gap-1.5 min-w-0">
                 <div className="hidden sm:flex items-center">{renderCompactBallStrip(p2Slots)}</div>
-                <span className="text-[11px] font-extrabold text-[#1F242D] truncate max-w-[82px] sm:max-w-[104px] leading-tight">
+                <span className="text-[11px] font-extrabold text-[#FDF6E3] truncate max-w-[82px] sm:max-w-[104px] leading-tight">
                   {name1}
                 </span>
               </div>
@@ -1743,10 +2088,10 @@ export function PoolGameView({
                 aria-label={micMuted ? t.micMuted : t.micActive}
                 className={`h-8 px-2 rounded-full border shadow-xs inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all touch-manipulation ${
                   micMuted || !hasLocalMic
-                    ? 'bg-[#FFF0EE] border-[#FFC7BF] text-[#DC2626]'
+                    ? 'bg-[#3B1722] border-[#F87171]/60 text-[#FCA5A5]'
                     : localAudioLevel > 0.12
-                      ? 'bg-[#ECFDF5] border-[#22C55E] text-[#15803D] ring-2 ring-[#22C55E]/40'
-                      : 'bg-white/95 border-[#EAE4DC] text-[#15803D]'
+                      ? 'bg-[#10382B] border-[#34D399] text-[#6EE7B7] ring-2 ring-[#34D399]/35'
+                      : 'bg-[#152840] border-[#D4A43C]/45 text-[#6EE7B7]'
                 }`}
               >
                 {micMuted || !hasLocalMic ? (
@@ -1759,6 +2104,18 @@ export function PoolGameView({
 
             <AudioSettingsPopover triggerTestId="pool-audio-btn-fs" size="sm" />
 
+            <button
+              type="button"
+              data-testid="pool-cue-selector-btn"
+              onClick={() => setCueModalOpen(true)}
+              aria-label={t.poolCueSelectorBtn}
+              title={t.poolCueSelectorBtn}
+              className="h-8 px-2.5 rounded-full bg-[#152840] hover:bg-[#1E3756] border border-[#D4A43C]/60 text-[#F8E7B9] inline-flex items-center gap-1 text-[10.5px] font-extrabold shrink-0 cursor-pointer transition-colors"
+            >
+              <Wand2 className="w-3.5 h-3.5 text-[#F5C76B]" />
+              <span className="hidden md:inline">{t.poolCueSelectorBtn}</span>
+            </button>
+
             {!isPortrait && (
               <button
                 type="button"
@@ -1766,17 +2123,17 @@ export function PoolGameView({
                 onClick={() => setSpinOpen((prev) => !prev)}
                 aria-label={t.poolSpinAria}
                 className={`relative w-8 h-8 rounded-full border-2 shrink-0 cursor-pointer transition-transform hover:scale-105 ${
-                  spinOpen ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/30' : 'border-[#EAE4DC]'
+                  spinOpen ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/45' : 'border-[#D4A43C]/60'
                 }`}
                 style={{
                   background:
                     'radial-gradient(circle at 34% 28%, #FFFFFF 0%, #FAF4E8 64%, #DDD4C3 100%)',
                   boxShadow:
-                    '0 3px 8px rgba(31,36,45,0.16), inset 0 -2px 4px rgba(120,104,84,0.2)',
+                    '0 3px 10px rgba(0,0,0,0.45), inset 0 -2px 4px rgba(120,104,84,0.2)',
                 }}
               >
                 <span
-                  className="pointer-events-none absolute w-2 h-2 -ml-1 -mt-1 rounded-full bg-[#FF6B57] border border-white shadow-xs"
+                  className="pointer-events-none absolute w-2 h-2 -ml-1 -mt-1 rounded-full bg-[#DC2626] border border-white shadow-xs"
                   style={{
                     left: `${50 + spinX * 36}%`,
                     top: `${50 - spinY * 36}%`,
@@ -1788,12 +2145,12 @@ export function PoolGameView({
             <button
               type="button"
               data-testid="pool-fullscreen-btn"
-              onClick={() => void togglePoolFullscreen()}
-              aria-label={fullscreenTooltip}
-              title={fullscreenTooltip}
-              className="w-8 h-8 rounded-full bg-white/95 hover:bg-[#FEF6DC] border border-[#E8B931]/65 shadow-[0_3px_10px_rgba(31,36,45,0.12),inset_0_-2px_4px_rgba(232,185,49,0.16)] inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-transform active:scale-95"
+              onClick={handleToggleBigScreen}
+              aria-label={bigScreenTooltip}
+              title={bigScreenTooltip}
+              className="w-8 h-8 rounded-full bg-[#152840] hover:bg-[#1E3756] border border-[#D4A43C]/65 shadow-[0_3px_10px_rgba(0,0,0,0.4)] inline-flex items-center justify-center text-[#F8E7B9] shrink-0 cursor-pointer transition-transform active:scale-95"
             >
-              <PoolFullscreenIcon isFullscreen={true} className="w-4 h-4 text-[#1F242D]" />
+              <PoolFullscreenIcon isFullscreen={true} className="w-4 h-4 text-[#F8E7B9]" />
             </button>
           </div>
         </header>
@@ -1803,41 +2160,47 @@ export function PoolGameView({
         className={`shrink-0 w-full z-20 ${
           isPortrait
             ? 'px-2 pt-[max(0.35rem,env(safe-area-inset-top))] pb-1'
-            : 'px-2 sm:px-4 pt-2 pb-1'
+            : isCssRotated90
+              ? 'px-2 pt-1.5 pb-0.5'
+              : 'px-2.5 sm:px-4 pt-2 pb-1'
         }`}
       >
-        {/* DESKTOP & LANDSCAPE SINGLE-ROW BOUTIQUE BAR (Strictly Preserved) */}
+        {/* DESKTOP & LANDSCAPE BIG-SCREEN SINGLE-ROW LUXURY BAR */}
         {!isPortrait && (
-          <div className="flex items-center justify-between gap-2.5">
-          {/* Left: Back to Lobby + Player 1 Pill */}
-          <div className="flex items-center gap-2 min-w-0">
+          <div className="flex items-center justify-between gap-2">
+          {/* Left: Back to Lobby + Gold-Framed Player 1 Card */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             {(isHost || isSolo) && (
               <button
                 type="button"
                 data-testid="pool-back-lobby-btn"
                 onClick={onReturnToRoomMenu}
                 aria-label={t.backToRoomMenu}
-                className="w-10 h-10 rounded-full bg-white hover:bg-[#FFE8E2] border border-[#EAE4DC] shadow-[0_4px_12px_rgba(31,36,45,0.08)] inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-colors"
+                className={`${
+                  isCssRotated90 ? 'w-8 h-8' : 'w-9 h-9 sm:w-10 sm:h-10'
+                } rounded-full bg-[#14263D] hover:bg-[#1D3554] border border-[#D4A43C]/50 shadow-[0_4px_14px_rgba(2,8,16,0.45)] inline-flex items-center justify-center text-[#F8E7B9] shrink-0 cursor-pointer transition-colors`}
               >
                 <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
               </button>
             )}
 
-            {/* Player 1 Pill (Coral 3D Glow when active) */}
+            {/* Player 1 Gold-Framed Avatar Card */}
             <button
               type="button"
               data-testid="pool-player1-pill"
               data-reaction-target={`seat-${seat0}`}
               onClick={(e) => handlePlayerPillClick(seat0, name0, e)}
-              className={`group flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border transition-all min-w-0 ${
+              className={`group flex items-center gap-2 ${
+                isCssRotated90 ? 'px-2 py-1' : 'px-3 py-1.5'
+              } rounded-2xl bg-gradient-to-b from-[#172C47] to-[#0E1E32] border transition-all min-w-0 ${
                 seat0 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
               } ${
                 p1Active
-                  ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/30 shadow-[0_6px_18px_rgba(255,107,87,0.22)]'
-                  : 'border-[#EAE4DC] shadow-[0_3px_10px_rgba(31,36,45,0.06)] opacity-90'
+                  ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/35 shadow-[0_0_20px_rgba(245,199,107,0.32)]'
+                  : 'border-[#D4A43C]/35 shadow-[0_4px_12px_rgba(2,8,16,0.4)] opacity-85'
               }`}
             >
-              <div className="relative shrink-0">
+              <div className={`relative shrink-0 ${isCssRotated90 ? 'scale-[0.86]' : ''}`}>
                 <ShotClockAvatarRing
                   active={p1Active}
                   enabled={shotClockEnabled}
@@ -1846,28 +2209,22 @@ export function PoolGameView({
                 />
                 <PoolChibiAvatar variant="coral" initial={name0} active={p1Active} />
                 {p1Speaking && (
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-white" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-[#0E1E32]" />
                 )}
               </div>
               <div className="flex flex-col items-start min-w-0">
-                <div className="flex items-center gap-1 max-w-[140px]">
-                  <span className="text-xs font-extrabold text-[#1F242D] truncate leading-tight">
+                <div className="flex items-center gap-1.5 max-w-[140px]">
+                  {p1Active && (
+                    <span
+                      data-testid="pool-p1-turn-dot"
+                      className="w-2 h-2 rounded-full bg-[#F5C76B] ring-2 ring-[#F5C76B]/35 animate-pulse shrink-0"
+                    />
+                  )}
+                  <span className="text-xs font-extrabold text-[#FDF7E7] truncate leading-tight">
                     {name0}
                   </span>
-                  {p1Active && shotClockEnabled && clockRemainingSec <= 10 && (
-                    <span
-                      data-testid="pool-shot-clock-sec"
-                      className={`text-[10px] font-black tabular-nums px-1.5 py-0.2 rounded-full ${
-                        clockRemainingSec <= 5
-                          ? 'bg-[#FFF0EE] text-[#C93726]'
-                          : 'bg-[#FEF6DC] text-[#9A6A09]'
-                      }`}
-                    >
-                      {Math.ceil(clockRemainingSec)}s
-                    </span>
-                  )}
                   {p1Group && (
-                    <span className="hidden md:inline text-[9px] font-bold text-[#FF6B57] uppercase">
+                    <span className="hidden md:inline text-[9px] font-bold text-[#F5C76B] uppercase">
                       {p1Group === 'solids' ? t.poolSolids : t.poolStripes}
                     </span>
                   )}
@@ -1877,65 +2234,76 @@ export function PoolGameView({
             </button>
           </div>
 
-          {/* Center: Sculpted TitritGames Emblem + Guide: ON/OFF Badge + Live Pot Indicator */}
-          <div className="hidden lg:flex flex-col items-center justify-center shrink-0 px-1">
-            <TitritLogo3D size="sm" animated={false} />
-            <div className="-mt-0.5 flex items-center gap-1.5">
-              <span
-                data-testid="pool-guide-status-pill"
-                className={`px-2.5 py-0.5 rounded-full text-[10px] font-extrabold tracking-wide border ${
-                  roomPoolState.guideEnabled
-                    ? 'bg-[#FEF6DC] border-[#E8B931]/60 text-[#9A6A09]'
-                    : 'bg-[#F3EFE9] border-[#DFD7CA] text-[#596070]'
+          {/* Center: Gold-Emblem Turn / Shot Timer Badge + Live Pot Indicator */}
+          <div className="flex flex-col items-center justify-center shrink-0 px-1">
+            {!isCssRotated90 && (
+              <div className="hidden lg:block scale-[0.84] -my-1.5">
+                <TitritLogo3D size="sm" animated={false} />
+              </div>
+            )}
+            <div className="flex items-center gap-1.5">
+              <div
+                data-testid="pool-center-timer-badge"
+                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
+                  shotClockEnabled && clockRemainingSec <= 5
+                    ? 'bg-[#3D1520] border-[#F87171]/80 text-[#FECACA]'
+                    : 'bg-gradient-to-b from-[#1D3554] to-[#0E1D31] border-[#D4A43C]/75 text-[#FCE7A8]'
                 }`}
               >
-                {roomPoolState.guideEnabled ? t.poolGuideBadgeOn : t.poolGuideBadgeOff}
-              </span>
+                <Clock className="w-3.5 h-3.5 text-[#F5C76B] shrink-0" />
+                {shotClockEnabled && (
+                  <span
+                    data-testid="pool-shot-clock-sec"
+                    className="text-[11px] font-black tabular-nums"
+                  >
+                    {Math.ceil(clockRemainingSec)}s
+                  </span>
+                )}
+                <span className="hidden sm:inline text-[10.5px] font-extrabold text-[#F8E7B9] max-w-[96px] truncate">
+                  {activeTurnName}
+                </span>
+              </div>
               <LivePotBadge activeStake={activeStake} compact />
             </div>
           </div>
 
-          {/* Right: Player 2 Pill + Voice/Mute + Rules + Glossy Cue Ball Spin Button */}
-          <div className="flex items-center gap-2 min-w-0">
+          {/* Right: Gold-Framed Player 2 Card + Voice/Audio + Rules + Cue Selector + Spin Dial + Rotate/Fullscreen */}
+          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               data-testid="pool-player2-pill"
               data-reaction-target={`seat-${seat1}`}
               onClick={(e) => handlePlayerPillClick(seat1, name1, e)}
-              className={`group flex items-center gap-2 px-3 py-1.5 rounded-full bg-white border transition-all min-w-0 ${
+              className={`group flex items-center gap-2 ${
+                isCssRotated90 ? 'px-2 py-1' : 'px-3 py-1.5'
+              } rounded-2xl bg-gradient-to-b from-[#172C47] to-[#0E1E32] border transition-all min-w-0 ${
                 seat1 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
               } ${
                 p2Active
-                  ? 'border-[#5BA4E5] ring-2 ring-[#5BA4E5]/30 shadow-[0_6px_18px_rgba(91,164,229,0.24)]'
-                  : 'border-[#EAE4DC] shadow-[0_3px_10px_rgba(31,36,45,0.06)] opacity-90'
+                  ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/35 shadow-[0_0_20px_rgba(245,199,107,0.32)]'
+                  : 'border-[#D4A43C]/35 shadow-[0_4px_12px_rgba(2,8,16,0.4)] opacity-85'
               }`}
             >
               <div className="flex flex-col items-end min-w-0">
                 <div className="flex items-center gap-1 max-w-[140px]">
                   {p2Group && (
-                    <span className="hidden md:inline text-[9px] font-bold text-[#3B82C4] uppercase">
+                    <span className="hidden md:inline text-[9px] font-bold text-[#7CC4FA] uppercase">
                       {p2Group === 'solids' ? t.poolSolids : t.poolStripes}
                     </span>
                   )}
-                  {p2Active && shotClockEnabled && clockRemainingSec <= 10 && (
-                    <span
-                      data-testid="pool-shot-clock-sec"
-                      className={`text-[10px] font-black tabular-nums px-1.5 py-0.2 rounded-full ${
-                        clockRemainingSec <= 5
-                          ? 'bg-[#FFF0EE] text-[#C93726]'
-                          : 'bg-[#FEF6DC] text-[#9A6A09]'
-                      }`}
-                    >
-                      {Math.ceil(clockRemainingSec)}s
-                    </span>
-                  )}
-                  <span className="text-xs font-extrabold text-[#1F242D] truncate leading-tight">
+                  <span className="text-xs font-extrabold text-[#FDF7E7] truncate leading-tight">
                     {name1}
                   </span>
+                  {p2Active && (
+                    <span
+                      data-testid="pool-p2-turn-dot"
+                      className="w-2 h-2 rounded-full bg-[#F5C76B] ring-2 ring-[#F5C76B]/35 animate-pulse shrink-0"
+                    />
+                  )}
                 </div>
                 <div className="mt-0.5">{renderBallSlots(p2Slots)}</div>
               </div>
-              <div className="relative shrink-0">
+              <div className={`relative shrink-0 ${isCssRotated90 ? 'scale-[0.86]' : ''}`}>
                 <ShotClockAvatarRing
                   active={p2Active}
                   enabled={shotClockEnabled}
@@ -1944,7 +2312,7 @@ export function PoolGameView({
                 />
                 <PoolChibiAvatar variant="sky" initial={name1} active={p2Active} />
                 {p2Speaking && (
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-white" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-[#0E1E32]" />
                 )}
               </div>
             </button>
@@ -1955,12 +2323,14 @@ export function PoolGameView({
                 data-testid="pool-mic-btn"
                 onClick={voiceStatus === 'blocked-failed' ? onRetryVoiceCall : onToggleMic}
                 aria-label={micMuted ? t.micMuted : t.micActive}
-                className={`h-10 px-2.5 rounded-full border shadow-[0_4px_10px_rgba(31,36,45,0.08)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all touch-manipulation ${
+                className={`${
+                  isCssRotated90 ? 'h-8 px-2' : 'h-9 sm:h-10 px-2.5'
+                } rounded-full border shadow-[0_4px_12px_rgba(0,0,0,0.4)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all touch-manipulation ${
                   micMuted || !hasLocalMic
-                    ? 'bg-[#FFF0EE] border-[#FFC7BF] text-[#DC2626]'
+                    ? 'bg-[#3B1722] border-[#F87171]/60 text-[#FCA5A5]'
                     : localAudioLevel > 0.12
-                      ? 'bg-[#ECFDF5] border-[#22C55E] text-[#15803D] ring-2 ring-[#22C55E]/40'
-                      : 'bg-white border-[#EAE4DC] text-[#15803D]'
+                      ? 'bg-[#10382B] border-[#34D399] text-[#6EE7B7] ring-2 ring-[#34D399]/35'
+                      : 'bg-[#14263D] border-[#D4A43C]/45 text-[#6EE7B7]'
                 }`}
               >
                 {micMuted || !hasLocalMic ? (
@@ -1978,35 +2348,55 @@ export function PoolGameView({
               </button>
             )}
 
-            <AudioSettingsPopover triggerTestId="pool-audio-btn" size="md" />
+            <AudioSettingsPopover triggerTestId="pool-audio-btn" size={isCssRotated90 ? 'sm' : 'md'} />
 
             <button
               type="button"
               data-testid="pool-rules-btn"
               onClick={() => setRulesOpen(true)}
               aria-label={t.poolRulesTitle}
-              className="w-10 h-10 rounded-full bg-white hover:bg-[#FEF6DC] border border-[#EAE4DC] shadow-[0_4px_10px_rgba(31,36,45,0.08)] inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-colors"
+              className={`${
+                isCssRotated90 ? 'w-8 h-8' : 'w-9 h-9 sm:w-10 sm:h-10'
+              } rounded-full bg-[#14263D] hover:bg-[#1D3554] border border-[#D4A43C]/50 shadow-[0_4px_12px_rgba(0,0,0,0.4)] inline-flex items-center justify-center text-[#F8E7B9] shrink-0 cursor-pointer transition-colors`}
             >
-              <BookOpen className="w-4 h-4 text-[#FF6B57]" />
+              <BookOpen className="w-4 h-4 text-[#F5C76B]" />
             </button>
 
+            {/* Cue Rack Selector Button */}
+            <button
+              type="button"
+              data-testid="pool-cue-selector-btn"
+              onClick={() => setCueModalOpen(true)}
+              aria-label={t.poolCueSelectorBtn}
+              title={t.poolCueSelectorBtn}
+              className={`${
+                isCssRotated90 ? 'h-8 px-2' : 'h-9 sm:h-10 px-2.5 sm:px-3'
+              } rounded-full bg-gradient-to-b from-[#1E3756] to-[#13253C] hover:from-[#264469] hover:to-[#18304D] border border-[#D4A43C]/70 shadow-[0_4px_14px_rgba(0,0,0,0.42)] inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#FCE7A8] shrink-0 cursor-pointer transition-all active:scale-95`}
+            >
+              <Wand2 className="w-3.5 h-3.5 text-[#F5C76B] shrink-0" />
+              <span className="hidden xl:inline whitespace-nowrap">{t.poolCueSelectorBtn}</span>
+            </button>
+
+            {/* Top-Right Glossy White Cue-Ball Spin Dial (Single Red Dot) */}
             <button
               type="button"
               data-testid="pool-spin-btn"
               onClick={() => setSpinOpen((prev) => !prev)}
               aria-label={t.poolSpinAria}
-              className={`relative w-10 h-10 rounded-full border-2 shrink-0 cursor-pointer transition-transform hover:scale-105 ${
-                spinOpen ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/30' : 'border-[#EAE4DC]'
+              className={`relative ${
+                isCssRotated90 ? 'w-8 h-8' : 'w-9 h-9 sm:w-10 sm:h-10'
+              } rounded-full border-2 shrink-0 cursor-pointer transition-transform hover:scale-105 ${
+                spinOpen ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/45' : 'border-[#D4A43C]/65'
               }`}
               style={{
                 background:
                   'radial-gradient(circle at 34% 28%, #FFFFFF 0%, #FAF4E8 64%, #DDD4C3 100%)',
                 boxShadow:
-                  '0 4px 12px rgba(31,36,45,0.16), inset 0 -3px 5px rgba(120,104,84,0.2)',
+                  '0 4px 14px rgba(0,0,0,0.48), inset 0 -3px 5px rgba(120,104,84,0.22)',
               }}
             >
               <span
-                className="pointer-events-none absolute w-2.5 h-2.5 -ml-1.25 -mt-1.25 rounded-full bg-[#FF6B57] border border-white shadow-xs"
+                className="pointer-events-none absolute w-2.5 h-2.5 -ml-1.25 -mt-1.25 rounded-full bg-[#DC2626] border border-white shadow-xs"
                 style={{
                   left: `${50 + spinX * 36}%`,
                   top: `${50 - spinY * 36}%`,
@@ -2014,24 +2404,30 @@ export function PoolGameView({
               />
             </button>
 
+            {/* Landscape Rotate (mobile portrait) / Fullscreen Toggle (desktop) */}
             <button
               type="button"
               data-testid="pool-fullscreen-btn"
-              onClick={() => void togglePoolFullscreen()}
-              aria-label={fullscreenTooltip}
-              title={fullscreenTooltip}
-              className="w-10 h-10 rounded-full bg-white hover:bg-[#FEF6DC] border border-[#EAE4DC] shadow-[0_4px_12px_rgba(31,36,45,0.10),inset_0_-2px_4px_rgba(31,36,45,0.06)] inline-flex items-center justify-center text-[#1F242D] shrink-0 cursor-pointer transition-all hover:scale-105 active:scale-95"
+              onClick={handleToggleBigScreen}
+              aria-label={bigScreenTooltip}
+              title={bigScreenTooltip}
+              className={`${
+                isCssRotated90 ? 'w-8 h-8' : 'w-9 h-9 sm:w-10 sm:h-10'
+              } rounded-full bg-[#14263D] hover:bg-[#1D3554] border border-[#D4A43C]/60 shadow-[0_4px_12px_rgba(0,0,0,0.42)] inline-flex items-center justify-center text-[#F8E7B9] shrink-0 cursor-pointer transition-all hover:scale-105 active:scale-95`}
             >
-              <PoolFullscreenIcon isFullscreen={false} className="w-4 h-4 text-[#1F242D]" />
+              {isMobilePortraitViewport ? (
+                <RotateCw className="w-4 h-4 text-[#F5C76B]" />
+              ) : (
+                <PoolFullscreenIcon isFullscreen={false} className="w-4 h-4 text-[#F8E7B9]" />
+              )}
             </button>
           </div>
           </div>
         )}
 
-        {/* COMPACT PORTRAIT TOP HUD (Ultra-Slim 2-Row Safe-Area Bar -> Maximizes Vertical Table Area) */}
+        {/* COMPACT PORTRAIT TOP HUD (Shown only if mobile user explicitly exits Landscape Mode) */}
         {isPortrait && (
           <div className="flex flex-col gap-1">
-            {/* Row 1: Lobby Back | Compact TitritGames + Guide: ON/OFF | Mic + Rules */}
             <div className="flex items-center justify-between gap-1.5">
               <div className="flex items-center gap-1.5 shrink-0">
                 {(isHost || isSolo) && (
@@ -2040,32 +2436,21 @@ export function PoolGameView({
                     data-testid="pool-back-lobby-btn-mobile"
                     onClick={onReturnToRoomMenu}
                     aria-label={t.backToRoomMenu}
-                    className="w-8 h-8 rounded-full bg-white border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#1F242D] shrink-0"
+                    className="w-8 h-8 rounded-full bg-[#14263D] border border-[#D4A43C]/50 shadow-xs inline-flex items-center justify-center text-[#F8E7B9] shrink-0"
                   >
                     <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
                   </button>
                 )}
               </div>
 
-              {/* Center: Compact TitritGames Emblem + Guide: ON/OFF Pill + Live Pot Indicator */}
               <div className="flex items-center justify-center gap-1 min-w-0">
-                <div className="scale-[0.76] origin-center -mx-2.5 shrink-0">
-                  <TitritLogo3D size="sm" animated={false} />
+                <div className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#14263D] border border-[#D4A43C]/65 text-[#FCE7A8] text-[10px] font-black">
+                  <Clock className="w-3 h-3 text-[#F5C76B]" />
+                  <span>{shotClockEnabled ? `${Math.ceil(clockRemainingSec)}s` : activeTurnName}</span>
                 </div>
-                <span
-                  data-testid="pool-guide-status-pill-mobile"
-                  className={`px-1.5 py-0.5 rounded-full text-[9px] font-extrabold border whitespace-nowrap ${
-                    roomPoolState.guideEnabled
-                      ? 'bg-[#FEF6DC] border-[#E8B931]/60 text-[#9A6A09]'
-                      : 'bg-[#F3EFE9] border-[#DFD7CA] text-[#596070]'
-                  }`}
-                >
-                  {roomPoolState.guideEnabled ? t.poolGuideBadgeOn : t.poolGuideBadgeOff}
-                </span>
                 <LivePotBadge activeStake={activeStake} compact />
               </div>
 
-              {/* Right: Voice Mic + Compact Rules */}
               <div className="flex items-center gap-1 shrink-0">
                 {!isSolo && (
                   <button
@@ -2075,10 +2460,10 @@ export function PoolGameView({
                     aria-label={micMuted ? t.micMuted : t.micActive}
                     className={`h-8 px-2 rounded-full border shadow-xs inline-flex items-center gap-1 shrink-0 touch-manipulation ${
                       micMuted || !hasLocalMic
-                        ? 'bg-[#FFF0EE] border-[#FFC7BF] text-[#DC2626]'
+                        ? 'bg-[#3B1722] border-[#F87171]/60 text-[#FCA5A5]'
                         : localAudioLevel > 0.12
-                          ? 'bg-[#ECFDF5] border-[#22C55E] text-[#15803D] ring-2 ring-[#22C55E]/40'
-                          : 'bg-white border-[#EAE4DC] text-[#15803D]'
+                          ? 'bg-[#10382B] border-[#34D399] text-[#6EE7B7] ring-2 ring-[#34D399]/35'
+                          : 'bg-[#14263D] border-[#D4A43C]/45 text-[#6EE7B7]'
                     }`}
                   >
                     {micMuted || !hasLocalMic ? (
@@ -2093,38 +2478,47 @@ export function PoolGameView({
 
                 <button
                   type="button"
+                  data-testid="pool-cue-selector-btn-mobile"
+                  onClick={() => setCueModalOpen(true)}
+                  aria-label={t.poolCueSelectorBtn}
+                  className="w-8 h-8 rounded-full bg-[#14263D] border border-[#D4A43C]/60 shadow-xs inline-flex items-center justify-center text-[#F5C76B] shrink-0"
+                >
+                  <Wand2 className="w-3.5 h-3.5" />
+                </button>
+
+                <button
+                  type="button"
                   data-testid="pool-rules-btn-mobile"
                   onClick={() => setRulesOpen(true)}
                   aria-label={t.poolRulesTitle}
-                  className="w-8 h-8 rounded-full bg-white border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#1F242D] shrink-0"
+                  className="w-8 h-8 rounded-full bg-[#14263D] border border-[#D4A43C]/50 shadow-xs inline-flex items-center justify-center text-[#F5C76B] shrink-0"
                 >
-                  <BookOpen className="w-3.5 h-3.5 text-[#FF6B57]" />
+                  <BookOpen className="w-3.5 h-3.5" />
                 </button>
 
                 <button
                   type="button"
                   data-testid="pool-fullscreen-btn-mobile"
-                  onClick={() => void togglePoolFullscreen()}
-                  aria-label={fullscreenTooltip}
-                  title={fullscreenTooltip}
-                  className="w-8 h-8 rounded-full bg-white active:bg-[#FEF6DC] border border-[#EAE4DC] shadow-[0_2px_8px_rgba(31,36,45,0.10),inset_0_-1px_3px_rgba(31,36,45,0.06)] inline-flex items-center justify-center text-[#1F242D] shrink-0"
+                  onClick={handleToggleBigScreen}
+                  aria-label={bigScreenTooltip}
+                  title={bigScreenTooltip}
+                  className="w-8 h-8 rounded-full bg-[#14263D] border border-[#D4A43C]/65 shadow-xs inline-flex items-center justify-center text-[#F5C76B] shrink-0"
                 >
-                  <PoolFullscreenIcon isFullscreen={false} className="w-3.5 h-3.5 text-[#1F242D]" />
+                  <RotateCw className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>
 
-            {/* Row 2: Side-by-Side 50/50 Player 1 & Player 2 Pills with Chibi Avatars & 7 Mini Ball Slots */}
             <div className="grid grid-cols-2 gap-1.5">
               <button
                 type="button"
                 data-testid="pool-player1-pill-mobile"
                 data-reaction-target={`seat-${seat0}`}
                 onClick={(e) => handlePlayerPillClick(seat0, name0, e)}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-white border min-w-0 ${
+                className={`flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-[#13253C] border min-w-0 ${
                   p1Active
-                    ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/25 shadow-[0_4px_12px_rgba(255,107,87,0.18)]'
-                    : 'border-[#EAE4DC] opacity-90'
+                    ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/30 shadow-[0_0_12px_rgba(245,199,107,0.28)]'
+                    : 'border-[#D4A43C]/35 opacity-85'
                 }`}
               >
                 <div className="relative shrink-0">
@@ -2136,19 +2530,14 @@ export function PoolGameView({
                   />
                   <PoolChibiAvatar variant="coral" initial={name0} active={p1Active} />
                   {p1Speaking && (
-                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-white" />
+                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-[#13253C]" />
                   )}
                 </div>
                 <div className="flex flex-col items-start min-w-0 flex-1">
                   <div className="flex items-center gap-1 max-w-full">
-                    <span className="text-[11px] font-extrabold text-[#1F242D] truncate leading-tight">
+                    <span className="text-[11px] font-extrabold text-[#FDF7E7] truncate leading-tight">
                       {name0}
                     </span>
-                    {p1Active && shotClockEnabled && clockRemainingSec <= 10 && (
-                      <span className="text-[9.5px] font-black tabular-nums text-[#C93726] shrink-0">
-                        {Math.ceil(clockRemainingSec)}s
-                      </span>
-                    )}
                   </div>
                   <div className="mt-0.5">{renderBallSlots(p1Slots)}</div>
                 </div>
@@ -2159,20 +2548,15 @@ export function PoolGameView({
                 data-testid="pool-player2-pill-mobile"
                 data-reaction-target={`seat-${seat1}`}
                 onClick={(e) => handlePlayerPillClick(seat1, name1, e)}
-                className={`flex items-center justify-end gap-1.5 px-2 py-1 rounded-2xl bg-white border min-w-0 ${
+                className={`flex items-center justify-end gap-1.5 px-2 py-1 rounded-2xl bg-[#13253C] border min-w-0 ${
                   p2Active
-                    ? 'border-[#5BA4E5] ring-2 ring-[#5BA4E5]/25 shadow-[0_4px_12px_rgba(91,164,229,0.20)]'
-                    : 'border-[#EAE4DC] opacity-90'
+                    ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/30 shadow-[0_0_12px_rgba(245,199,107,0.28)]'
+                    : 'border-[#D4A43C]/35 opacity-85'
                 }`}
               >
                 <div className="flex flex-col items-end min-w-0 flex-1">
                   <div className="flex items-center gap-1 max-w-full">
-                    {p2Active && shotClockEnabled && clockRemainingSec <= 10 && (
-                      <span className="text-[9.5px] font-black tabular-nums text-[#C93726] shrink-0">
-                        {Math.ceil(clockRemainingSec)}s
-                      </span>
-                    )}
-                    <span className="text-[11px] font-extrabold text-[#1F242D] truncate leading-tight">
+                    <span className="text-[11px] font-extrabold text-[#FDF7E7] truncate leading-tight">
                       {name1}
                     </span>
                   </div>
@@ -2187,7 +2571,7 @@ export function PoolGameView({
                   />
                   <PoolChibiAvatar variant="sky" initial={name1} active={p2Active} />
                   {p2Speaking && (
-                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-white" />
+                    <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-[#13253C]" />
                   )}
                 </div>
               </button>
@@ -2197,8 +2581,10 @@ export function PoolGameView({
       </header>
       )}
 
-      {/* ==================== MAIN 3D TABLE STAGE ==================== */}
+      {/* ==================== MAIN 3D TABLE STAGE (strictly LTR so Arabic RTL never mirrors table/aim/power) ==================== */}
       <main
+        dir="ltr"
+        data-testid="pool-table-stage"
         className={`relative flex-1 min-h-0 w-full flex items-center justify-between overflow-hidden ${
           isPoolFullscreen
             ? isPortrait
@@ -2266,17 +2652,53 @@ export function PoolGameView({
             </div>
           )}
 
-        {/* Ball-in-hand subtle hint banner on desktop when active (post-foul only, not pre-break) */}
-        {roomPoolState.ballInHand &&
-          !roomPoolState.isBreakShot &&
-          isMyTurn &&
+        {/* Active Turn Lock Pill when waiting for opponent or AI */}
+        {!isMyTurn &&
+          roomPoolState.phase !== 'GAME_OVER' &&
           !microToast &&
-          !skillBadgeBanner &&
-          !localMustCallPocket && (
-          <div className="hidden lg:block pointer-events-none absolute top-1.5 left-1/2 -translate-x-1/2 z-20">
-            <div className="px-3.5 py-1 rounded-full bg-[#FFFDF9] border border-[#FF6B57]/50 text-[11px] font-extrabold text-[#D64331] shadow-xs">
-              {t.poolBallInHand} · {t.poolBallInHandHint}
+          !skillBadgeBanner && (
+            <div
+              role="status"
+              data-testid="pool-turn-status-pill"
+              className={`pointer-events-none absolute ${
+                isPoolFullscreen ? 'top-12' : 'top-1.5'
+              } left-1/2 -translate-x-1/2 z-20`}
+            >
+              <div className="inline-flex items-center gap-2 px-3.5 py-1 rounded-full bg-[#FFFDF9]/95 border border-[#E8B931]/65 text-[11px] font-extrabold text-[#1F242D] shadow-[0_6px_16px_rgba(31,36,45,0.12)] whitespace-nowrap">
+                <span className="w-2 h-2 rounded-full bg-[#E8B931] animate-pulse shrink-0" />
+                <span>
+                  {(() => {
+                    const activeTurnName = roomPoolState.turnSeat === seat0 ? name0 : name1;
+                    return lang === 'en'
+                      ? `${activeTurnName}'s turn`
+                      : `${t.poolWaitingTurn} ${activeTurnName}`;
+                  })()}
+                </span>
+              </div>
             </div>
+          )}
+
+        {/* Ball-in-Hand Interactive Banner + Explicit Confirm Button (post-foul only, visible on mobile & desktop) */}
+        {isPostFoulBallInHand && !localMustCallPocket && (
+          <div
+            data-testid="pool-ball-in-hand-banner"
+            className={`absolute ${
+              isPoolFullscreen ? 'top-12' : microToast ? 'top-11' : 'top-1.5'
+            } left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#FFFDF9]/95 border border-[#10B981]/65 shadow-[0_8px_22px_rgba(16,185,129,0.20)]`}
+          >
+            <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse shrink-0" />
+            <span className="text-[11px] font-extrabold text-[#065F46] whitespace-nowrap">
+              {t.poolBallInHand} · {t.poolBallInHandHint}
+            </span>
+            <button
+              type="button"
+              data-testid="pool-place-confirm-btn"
+              onClick={handleConfirmBallInHand}
+              className="px-2.5 py-0.5 rounded-full bg-[#10B981] hover:bg-[#059669] active:scale-95 text-white text-[11px] font-black inline-flex items-center gap-1 shadow-xs cursor-pointer transition-all whitespace-nowrap"
+            >
+              <Check className="w-3 h-3 stroke-[3]" />
+              <span>{t.poolPlaceConfirm}</span>
+            </button>
           </div>
         )}
 
@@ -2299,14 +2721,14 @@ export function PoolGameView({
           </div>
         )}
 
-        {/* LEFT RAIL (Desktop/Landscape): Luxury Boutique Vertical Power Gauge + Fine-Aim Nudge Buttons */}
+        {/* LEFT RAIL (Desktop/Landscape): Luxury Vertical Power Gauge + Fine-Aim Nudge Buttons */}
         {!isPortrait && (
           <aside
             data-testid="pool-power-rail-desktop"
             className={`shrink-0 ${
-              isPoolFullscreen
-                ? 'w-14 sm:w-[58px] max-h-[min(390px,100%)] py-1'
-                : 'w-14 sm:w-[60px] max-h-[430px]'
+              compactLandscapeHud
+                ? 'w-12 sm:w-[54px] max-h-[min(340px,100%)] py-1'
+                : 'w-14 sm:w-[58px] max-h-[430px]'
             } h-full flex flex-col items-center justify-center gap-2 z-20`}
           >
             <PoolPowerGauge
@@ -2314,11 +2736,12 @@ export function PoolGameView({
               trackRef={powerTrackRef}
               power={powerDisplay}
               isCharging={isChargingPower}
-              disabled={!isMyTurn}
-              compact={isPoolFullscreen}
+              disabled={!isMyTurn || isPostFoulBallInHand}
+              compact={compactLandscapeHud}
               ariaLabel={t.poolPowerPullHint}
               cancelLabel={t.poolPowerCancelHint}
               theme={theme}
+              cue={selectedCue}
               testId="pool-power-bar"
               onPointerDown={handlePowerPointerDown}
               onPointerMove={handlePowerPointerMove}
@@ -2330,20 +2753,20 @@ export function PoolGameView({
               <button
                 type="button"
                 data-testid="pool-fine-aim-left"
-                disabled={!isMyTurn}
+                disabled={!isMyTurn || isPostFoulBallInHand}
                 onClick={() => handleFineNudge(-1)}
                 aria-label={t.poolFineAimLeftAria}
-                className="w-7 h-7 rounded-full bg-white hover:bg-[#FFE8E2] disabled:opacity-40 border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#1F242D] cursor-pointer"
+                className="w-7 h-7 rounded-full bg-[#14263D] hover:bg-[#1E3756] disabled:opacity-35 border border-[#D4A43C]/50 shadow-xs inline-flex items-center justify-center text-[#F8E7B9] cursor-pointer"
               >
                 <Minus className="w-3.5 h-3.5" />
               </button>
               <button
                 type="button"
                 data-testid="pool-fine-aim-right"
-                disabled={!isMyTurn}
+                disabled={!isMyTurn || isPostFoulBallInHand}
                 onClick={() => handleFineNudge(1)}
                 aria-label={t.poolFineAimRightAria}
-                className="w-7 h-7 rounded-full bg-white hover:bg-[#FFE8E2] disabled:opacity-40 border border-[#EAE4DC] shadow-xs inline-flex items-center justify-center text-[#1F242D] cursor-pointer"
+                className="w-7 h-7 rounded-full bg-[#14263D] hover:bg-[#1E3756] disabled:opacity-35 border border-[#D4A43C]/50 shadow-xs inline-flex items-center justify-center text-[#F8E7B9] cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
               </button>
@@ -2359,107 +2782,83 @@ export function PoolGameView({
             onCueBallMove={handleCueBallMove}
             onCueBallCommit={handleCueBallCommit}
             onCallPocket={handleCallPocket}
+            onDirectPowerChange={handleDirectCuePowerChange}
+            onDirectPowerRelease={handleDirectCuePowerRelease}
           />
         </div>
 
-        {/* RIGHT RAIL (Desktop/Landscape): Polished Brushed-Gold Ball Return Channel
-            Aligned cleanly to top-center so bottom-right stays completely clear for Floating Chat Head! */}
+        {/* RIGHT RAIL (Desktop/Landscape): Detailed Animated Metallic Ball-Return Tube */}
         {!isPortrait && (
-          <aside
-            data-testid="pool-return-channel"
-            className={`shrink-0 ${
-              isPoolFullscreen ? 'w-9 sm:w-10 max-h-[340px] mt-1' : 'w-11 sm:w-12 max-h-[370px] mt-4'
-            } h-full self-start flex flex-col items-center z-10`}
-          >
-            <div
-              className={`w-full h-full rounded-full bg-gradient-to-b ${theme.channelBg} p-[3px] shadow-[0_10px_22px_rgba(31,36,45,0.14)]`}
-            >
-              <div className="w-full h-full rounded-full bg-[#242833] shadow-[inset_0_4px_10px_rgba(0,0,0,0.65)] py-2 px-1 flex flex-col items-center justify-start gap-1 overflow-hidden">
-                {displayedReturnBalls.length === 0 ? (
-                  <span className="w-2 h-2 mt-2 rounded-full bg-white/15" />
-                ) : (
-                  displayedReturnBalls.slice(0, 14).map((ballId) => (
-                    <span
-                      key={ballId}
-                      className={`inline-flex transition-transform duration-300 ${
-                        recentPocketBallId === ballId ? 'scale-115 drop-shadow-[0_0_6px_rgba(232,185,49,0.85)]' : ''
-                      }`}
-                    >
-                      <PoolBallMini ballId={ballId} size={22} />
-                    </span>
-                  ))
-                )}
-              </div>
-            </div>
-          </aside>
+          <PoolBallReturnTube
+            pocketedBallIds={displayedReturnBalls}
+            matchId={roomPoolState.matchId}
+            sfxMuted={sfxMuted}
+            compact={compactLandscapeHud}
+          />
         )}
 
-        {/* PORTRAIT ERGONOMIC BOTTOM DOCK: Horizontal 3D Power Cue Slider + 0.25° Fine-Aim + Glossy Spin Button
-            Leaves clean space on bottom-right (`pr-14`) for the draggable Floating Chat Head! */}
+        {/* PORTRAIT ERGONOMIC BOTTOM DOCK (Only if mobile user manually exits Landscape Mode) */}
         {isPortrait && (
           <div
             data-testid="pool-power-rail-mobile"
             className="shrink-0 w-full px-1.5 pt-0.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] z-10"
           >
             <div dir="ltr" className="flex items-center gap-1.5 pr-14">
-              {/* Fine-Aim Micro Nudge Left (-0.25°) */}
               <button
                 type="button"
                 data-testid="pool-fine-aim-left-mobile"
-                disabled={!isMyTurn}
+                disabled={!isMyTurn || isPostFoulBallInHand}
                 onClick={() => handleFineNudge(-1)}
                 aria-label={t.poolFineAimLeftAria}
-                className="w-9 h-9 rounded-full bg-white active:bg-[#FFE8E2] disabled:opacity-40 border border-[#EAE4DC] shadow-sm inline-flex items-center justify-center text-[#1F242D] shrink-0"
+                className="w-9 h-9 rounded-full bg-[#14263D] active:bg-[#1E3756] disabled:opacity-35 border border-[#D4A43C]/50 shadow-sm inline-flex items-center justify-center text-[#F8E7B9] shrink-0"
               >
                 <Minus className="w-4 h-4" />
               </button>
 
-              {/* Luxury Horizontal Sculpted Power Gauge (Non-linear low-end precision, 0–5% cancels cleanly) */}
               <PoolPowerGauge
                 orientation="horizontal"
                 trackRef={powerTrackRef}
                 power={powerDisplay}
                 isCharging={isChargingPower}
-                disabled={!isMyTurn}
+                disabled={!isMyTurn || isPostFoulBallInHand}
                 ariaLabel={t.poolPowerPullHint}
                 cancelLabel={t.poolPowerCancelHint}
                 theme={theme}
+                cue={selectedCue}
                 testId="pool-power-bar-mobile"
                 onPointerDown={handlePowerPointerDown}
                 onPointerMove={handlePowerPointerMove}
                 onPointerUp={handlePowerPointerUp}
               />
 
-              {/* Fine-Aim Micro Nudge Right (+0.25°) */}
               <button
                 type="button"
                 data-testid="pool-fine-aim-right-mobile"
-                disabled={!isMyTurn}
+                disabled={!isMyTurn || isPostFoulBallInHand}
                 onClick={() => handleFineNudge(1)}
                 aria-label={t.poolFineAimRightAria}
-                className="w-9 h-9 rounded-full bg-white active:bg-[#FFE8E2] disabled:opacity-40 border border-[#EAE4DC] shadow-sm inline-flex items-center justify-center text-[#1F242D] shrink-0"
+                className="w-9 h-9 rounded-full bg-[#14263D] active:bg-[#1E3756] disabled:opacity-35 border border-[#D4A43C]/50 shadow-sm inline-flex items-center justify-center text-[#F8E7B9] shrink-0"
               >
                 <Plus className="w-4 h-4" />
               </button>
 
-              {/* Glossy 3D White Cue Ball Spin Control Button */}
               <button
                 type="button"
                 data-testid="pool-spin-btn-mobile"
                 onClick={() => setSpinOpen((prev) => !prev)}
                 aria-label={t.poolSpinAria}
                 className={`relative w-10 h-10 rounded-full border-2 shrink-0 cursor-pointer transition-transform active:scale-95 ${
-                  spinOpen ? 'border-[#FF6B57] ring-2 ring-[#FF6B57]/30' : 'border-[#EAE4DC]'
+                  spinOpen ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/45' : 'border-[#D4A43C]/65'
                 }`}
                 style={{
                   background:
                     'radial-gradient(circle at 34% 28%, #FFFFFF 0%, #FAF4E8 64%, #DDD4C3 100%)',
                   boxShadow:
-                    '0 4px 10px rgba(31,36,45,0.16), inset 0 -2px 4px rgba(120,104,84,0.2)',
+                    '0 4px 12px rgba(0,0,0,0.45), inset 0 -2px 4px rgba(120,104,84,0.2)',
                 }}
               >
                 <span
-                  className="pointer-events-none absolute w-2.5 h-2.5 -ml-1.25 -mt-1.25 rounded-full bg-[#FF6B57] border border-white shadow-xs"
+                  className="pointer-events-none absolute w-2.5 h-2.5 -ml-1.25 -mt-1.25 rounded-full bg-[#DC2626] border border-white shadow-xs"
                   style={{
                     left: `${50 + spinX * 36}%`,
                     top: `${50 - spinY * 36}%`,
@@ -2618,6 +3017,14 @@ export function PoolGameView({
           }
         }}
         onClose={() => setThrowTarget(null)}
+      />
+
+      {/* ==================== 5-CUE LUXURY RACK SELECTOR MODAL ==================== */}
+      <PoolCueSelectorModal
+        open={cueModalOpen}
+        selectedCueId={selectedCueId}
+        onSelectCue={handleSelectCueDesign}
+        onClose={() => setCueModalOpen(false)}
       />
 
       {/* ==================== 3-STEP RULES MODAL ==================== */}

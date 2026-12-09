@@ -352,6 +352,16 @@ export interface TranslationDictionary {
   poolGuideOff: string;
   poolGuideBadgeOn: string;
   poolGuideBadgeOff: string;
+  readyActiveBtn: string;
+  readyWaitingBtn: string;
+  readyProgressBanner: string;
+  readyAllReadyBadge: string;
+  offlineBadge: string;
+  poolAimMutualLabel: string;
+  poolAimMutualOnHint: string;
+  poolAimMutualOffHint: string;
+  hostFailoverPromotedToast: string;
+  hostFailoverRestoredToast: string;
   poolSkinLabel: string;
   poolSkinClassic: string;
   poolSkinGirly: string;
@@ -362,8 +372,14 @@ export interface TranslationDictionary {
   poolEightBallShot: string;
   poolBallInHand: string;
   poolBallInHandHint: string;
+  poolPlaceConfirm: string;
   poolFoul: string;
   poolScratch: string;
+  poolFoulNoHit: string;
+  poolFoulWrongBall: string;
+  poolFoulNoRail: string;
+  poolFoulIllegalBreak: string;
+  poolEightRespot: string;
   poolYourTurn: string;
   poolBreakShot: string;
   poolWaitingTurn: string;
@@ -375,6 +391,11 @@ export interface TranslationDictionary {
   poolFineAimRightAria: string;
   poolFullscreenEnter: string;
   poolFullscreenExit: string;
+  poolCueSelectorBtn: string;
+  poolCueSelectorTitle: string;
+  poolCueSelectorSubtitle: string;
+  landscapeEnterRotate: string;
+  landscapeExitRotate: string;
   poolSpectatorBadge: string;
   poolSwapPlayersBtn: string;
   poolRematchBtn: string;
@@ -1127,6 +1148,16 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolGuideOff: 'Désactivé',
     poolGuideBadgeOn: 'Guide : ON',
     poolGuideBadgeOff: 'Guide : OFF',
+    readyActiveBtn: 'Prêt',
+    readyWaitingBtn: 'En attente…',
+    readyProgressBanner: 'Prêts : {ready}/{total} — Tous les joueurs doivent cliquer sur Prêt',
+    readyAllReadyBadge: 'Prêts : {ready}/{total} — Tous les joueurs sont prêts !',
+    offlineBadge: 'Hors ligne',
+    poolAimMutualLabel: 'Flèche de précision (accord des 2 joueurs)',
+    poolAimMutualOnHint: 'Activée',
+    poolAimMutualOffHint: 'Désactivée sans accord',
+    hostFailoverPromotedToast: '{name} est désormais l\'hôte par intérim',
+    hostFailoverRestoredToast: '{name} a repris le contrôle de la salle',
     poolSkinLabel: 'Table & Queue',
     poolSkinClassic: 'Classique',
     poolSkinGirly: 'Girly',
@@ -1136,12 +1167,18 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolOpenTable: 'Table ouverte',
     poolEightBallShot: 'Coup de la 8 !',
     poolBallInHand: 'Bille en main',
-    poolBallInHandHint: 'Glisse la bille blanche où tu veux sur le tapis',
+    poolBallInHandHint: 'Glisse la bille blanche puis confirme',
+    poolPlaceConfirm: 'Placer',
     poolFoul: 'Faute',
-    poolScratch: 'Bille blanche empochée !',
+    poolScratch: 'Faute — bille blanche empochée !',
+    poolFoulNoHit: 'Faute — aucune bille touchée !',
+    poolFoulWrongBall: 'Faute — mauvaise bille touchée !',
+    poolFoulNoRail: 'Faute — aucune bande touchée !',
+    poolFoulIllegalBreak: 'Faute — casse invalide !',
+    poolEightRespot: 'Bille 8 replacée — à toi de rejouer !',
     poolYourTurn: 'À toi de jouer',
     poolBreakShot: 'Casse d’ouverture !',
-    poolWaitingTurn: 'Au tour de',
+    poolWaitingTurn: 'Tour de',
     poolSpinTitle: 'Effet bille blanche',
     poolSpinReset: 'Centrer',
     poolSpinAria: 'Régler l’effet de la bille blanche',
@@ -1150,6 +1187,11 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolFineAimRightAria: 'Visée fine droite',
     poolFullscreenEnter: 'Plein écran',
     poolFullscreenExit: 'Quitter le plein écran',
+    poolCueSelectorBtn: 'Queues',
+    poolCueSelectorTitle: 'Choisir votre Queue',
+    poolCueSelectorSubtitle: 'Changez de queue à tout moment sans interrompre la partie',
+    landscapeEnterRotate: 'Mode Paysage Grand Écran',
+    landscapeExitRotate: 'Quitter le mode Paysage',
     poolSpectatorBadge: 'Mode spectateur en direct',
     poolSwapPlayersBtn: 'Changer les joueurs',
     poolRematchBtn: 'Revanche',
@@ -1895,6 +1937,16 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolGuideOff: 'OFF',
     poolGuideBadgeOn: 'Guide: ON',
     poolGuideBadgeOff: 'Guide: OFF',
+    readyActiveBtn: 'Ready',
+    readyWaitingBtn: 'Waiting…',
+    readyProgressBanner: 'Ready: {ready}/{total} — Waiting for all players',
+    readyAllReadyBadge: 'Ready: {ready}/{total} — All players are ready!',
+    offlineBadge: 'Offline',
+    poolAimMutualLabel: 'Precision Aim Guide (both players must agree)',
+    poolAimMutualOnHint: 'ON',
+    poolAimMutualOffHint: 'OFF until both agree',
+    hostFailoverPromotedToast: '{name} is now acting Host',
+    hostFailoverRestoredToast: '{name} has resumed Host control',
     poolSkinLabel: 'Table & Cue',
     poolSkinClassic: 'Classic',
     poolSkinGirly: 'Girly',
@@ -1904,9 +1956,15 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolOpenTable: 'Open Table',
     poolEightBallShot: '8-Ball Shot!',
     poolBallInHand: 'Ball in Hand',
-    poolBallInHandHint: 'Drag the cue ball anywhere on the table',
+    poolBallInHandHint: 'Drag the cue ball to a clear spot',
+    poolPlaceConfirm: 'Place',
     poolFoul: 'Foul',
-    poolScratch: 'Cue ball scratched!',
+    poolScratch: 'Foul — cue ball scratched!',
+    poolFoulNoHit: 'Foul — no ball hit!',
+    poolFoulWrongBall: 'Foul — wrong ball hit first!',
+    poolFoulNoRail: 'Foul — no cushion hit!',
+    poolFoulIllegalBreak: 'Foul — illegal break!',
+    poolEightRespot: '8-Ball re-spotted — shoot again!',
     poolYourTurn: 'Your Turn',
     poolBreakShot: 'Break Shot!',
     poolWaitingTurn: 'Turn:',
@@ -1918,6 +1976,11 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolFineAimRightAria: 'Fine aim right',
     poolFullscreenEnter: 'Fullscreen',
     poolFullscreenExit: 'Exit Fullscreen',
+    poolCueSelectorBtn: 'Change Cue',
+    poolCueSelectorTitle: 'Select Your Cue',
+    poolCueSelectorSubtitle: 'Switch cues anytime without interrupting your match',
+    landscapeEnterRotate: 'Landscape Big Screen',
+    landscapeExitRotate: 'Exit Landscape Mode',
     poolSpectatorBadge: 'Live Spectator Mode',
     poolSwapPlayersBtn: 'Swap Players',
     poolRematchBtn: 'Rematch',
@@ -2663,6 +2726,16 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolGuideOff: 'متوقف',
     poolGuideBadgeOn: 'الدليل: مفعّل',
     poolGuideBadgeOff: 'الدليل: متوقف',
+    readyActiveBtn: 'مستعد',
+    readyWaitingBtn: 'في الانتظار…',
+    readyProgressBanner: 'جاهزون: {ready}/{total} — في انتظار استعداد الجميع',
+    readyAllReadyBadge: 'جاهزون: {ready}/{total} — الجميع مستعد!',
+    offlineBadge: 'غير متصل',
+    poolAimMutualLabel: 'سهم التصويب الدقيق (بموافقة اللاعبين معاً)',
+    poolAimMutualOnHint: 'مفعّل',
+    poolAimMutualOffHint: 'متوقف بدون اتفاق',
+    hostFailoverPromotedToast: '{name} أصبح المضيف المؤقت للغرفة',
+    hostFailoverRestoredToast: 'استعاد {name} إدارة الغرفة',
     poolSkinLabel: 'الطاولة والعصا',
     poolSkinClassic: 'كلاسيكي',
     poolSkinGirly: 'وردي',
@@ -2672,9 +2745,15 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolOpenTable: 'طاولة مفتوحة',
     poolEightBallShot: 'ضربة الكرة 8!',
     poolBallInHand: 'الكرة في اليد',
-    poolBallInHandHint: 'اسحب الكرة البيضاء وضعها في أي مكان',
+    poolBallInHandHint: 'اسحب الكرة البيضاء وضعها في مكان فارغ',
+    poolPlaceConfirm: 'وضع',
     poolFoul: 'خطأ',
-    poolScratch: 'سقطت الكرة البيضاء!',
+    poolScratch: 'خطأ — سقطت الكرة البيضاء!',
+    poolFoulNoHit: 'خطأ — لم تلمس أي كرة!',
+    poolFoulWrongBall: 'خطأ — لمست الكرة الخطأ أولاً!',
+    poolFoulNoRail: 'خطأ — لم تلمس أي حافة!',
+    poolFoulIllegalBreak: 'خطأ — ضربة افتتاح غير قانونية!',
+    poolEightRespot: 'أُعيدت الكرة 8 — دورك مجدداً!',
     poolYourTurn: 'دورك الآن',
     poolBreakShot: 'ضربة الافتتاح!',
     poolWaitingTurn: 'دور',
@@ -2686,6 +2765,11 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolFineAimRightAria: 'تصويب دقيق يمين',
     poolFullscreenEnter: 'ملء الشاشة',
     poolFullscreenExit: 'إنهاء ملء الشاشة',
+    poolCueSelectorBtn: 'تغيير العصا',
+    poolCueSelectorTitle: 'اختر عصا البلياردو',
+    poolCueSelectorSubtitle: 'بدّل العصا في أي وقت دون مقاطعة المباراة',
+    landscapeEnterRotate: 'وضع الشاشة العريضة',
+    landscapeExitRotate: 'إنهاء الوضع العرضي',
     poolSpectatorBadge: 'مشاهدة مباشرة للمباراة',
     poolSwapPlayersBtn: 'تبديل اللاعبين',
     poolRematchBtn: 'مباراة جديدة',

@@ -754,3 +754,67 @@ export function playShotClockTick(secondsLeft: number, muted = false): boolean {
 
   return true;
 }
+
+/**
+ * 5d. Hollow Metallic Ball-Return Tube Bump Clack (`playBallReturnClack`):
+ *     Crisp phenolic ball-on-ball click + subtle hollow steel-track resonance when a rolling
+ *     pocketed ball bumps and settles onto the bottom stack of the right-side Ball-Return Tube.
+ */
+export function playBallReturnClack(muted = false, stackDepth = 0): boolean {
+  if (muted) return false;
+  const bus = getOrCreateAudioBus();
+  if (!bus) return false;
+
+  const { ctx, noiseBuffer } = bus;
+  const now = ctx.currentTime;
+  const v = organicVariance();
+  const dest = createPannedInput(bus, 0.52);
+
+  // Phenolic resin clack transient
+  const osc = ctx.createOscillator();
+  const bp = ctx.createBiquadFilter();
+  const gain = ctx.createGain();
+  const pitchShift = 1 + Math.min(8, stackDepth) * 0.014;
+
+  osc.type = 'triangle';
+  osc.frequency.setValueAtTime(1480 * pitchShift * v, now);
+  osc.frequency.exponentialRampToValueAtTime(520 * v, now + 0.026);
+
+  bp.type = 'bandpass';
+  bp.frequency.setValueAtTime(1250 * v, now);
+  bp.Q.setValueAtTime(3.2, now);
+
+  gain.gain.setValueAtTime(0.0001, now);
+  gain.gain.linearRampToValueAtTime(0.24, now + 0.0014);
+  gain.gain.exponentialRampToValueAtTime(0.0008, now + 0.032);
+
+  osc.connect(bp);
+  bp.connect(gain);
+  gain.connect(dest);
+  osc.start(now);
+  osc.stop(now + 0.036);
+
+  // Subtle hollow brushed-steel track resonance
+  if (noiseBuffer) {
+    const src = ctx.createBufferSource();
+    src.buffer = noiseBuffer;
+    const trackBp = ctx.createBiquadFilter();
+    trackBp.type = 'bandpass';
+    trackBp.frequency.setValueAtTime(640 * v, now);
+    trackBp.Q.setValueAtTime(6.5, now);
+
+    const nGain = ctx.createGain();
+    nGain.gain.setValueAtTime(0.0001, now);
+    nGain.gain.linearRampToValueAtTime(0.16, now + 0.0018);
+    nGain.gain.exponentialRampToValueAtTime(0.0008, now + 0.044);
+
+    src.connect(trackBp);
+    trackBp.connect(nGain);
+    nGain.connect(dest);
+    src.start(now, 0.08);
+    src.stop(now + 0.05);
+  }
+
+  return true;
+}
+
