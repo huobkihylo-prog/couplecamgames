@@ -3,6 +3,7 @@ import type {
   AiOpponentCount,
   DiceSkin,
   FloatingQuickReaction,
+  KitchenChefGender,
   MicAccessStatus,
   ParchisiDiceCount,
   ParchisiMode,
@@ -81,6 +82,8 @@ export interface RoomMenuViewProps {
   onSelectOneBodyMapChoice: (choice: OneBodyMapChoice) => void;
   kitchenMapChoice: KitchenMapChoice;
   onSelectKitchenMapChoice: (choice: KitchenMapChoice) => void;
+  kitchenChefGender: KitchenChefGender;
+  onSelectKitchenChefGender: (gender: KitchenChefGender) => void;
   onToggleMic: () => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
@@ -147,6 +150,8 @@ export function RoomMenuView(props: RoomMenuViewProps) {
       onSelectOneBodyMapChoice={props.onSelectOneBodyMapChoice}
       kitchenMapChoice={props.kitchenMapChoice}
       onSelectKitchenMapChoice={props.onSelectKitchenMapChoice}
+      kitchenChefGender={props.kitchenChefGender}
+      onSelectKitchenChefGender={props.onSelectKitchenChefGender}
       onRetryVoiceCall={props.onRetryVoiceCall}
       onRequestLeaveRoom={props.onRequestLeaveRoom}
       onSendRoomReaction={props.onSendRoomReaction}

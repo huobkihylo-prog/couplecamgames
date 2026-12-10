@@ -714,14 +714,23 @@ test('firestore.rules secures /rooms/{code}/voice/{sessionId} and /candidates/{c
   );
 });
 
-test('firestore.rules validates Monopoly activeGame, exact 27-key monopolyState, and monotonic stateVersion', () => {
-  assert.match(RULES_SRC, /function isValidActiveGame\(val\)[\s\S]*?val in \['parcheesi', 'monopoly'\]/);
-  assert.match(RULES_SRC, /function isValidMonopolyState\(ms\)[\s\S]*?ms\.size\(\) == 27/);
-  assert.match(RULES_SRC, /prev\.activeGame == 'monopoly'[\s\S]*?isMonotonicGameState\(prev\.monopolyState, next\.monopolyState\)/);
-  assert.match(RULES_SRC, /prev\.activeGame in \['parcheesi', 'monopoly'\][\s\S]*?next\.activeGame == null/);
+test('firestore.rules validates all 8 activeGame values, 27-28 key monopolyState, and monotonic stateVersion', () => {
+  assert.match(
+    RULES_SRC,
+    /function isValidActiveGame\(val\)[\s\S]*?val in \['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'\]/,
+  );
+  assert.match(RULES_SRC, /function isValidMonopolyState\(ms\)[\s\S]*?ms\.size\(\) >= 27 && ms\.size\(\) <= 28/);
+  assert.match(
+    RULES_SRC,
+    /isMonotonicGameState\(prev\.get\('monopolyState', null\), next\.get\('monopolyState', null\)\)/,
+  );
+  assert.match(
+    RULES_SRC,
+    /prev\.activeGame in \['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'\][\s\S]*?next\.activeGame == null/,
+  );
 });
 
-test('firestore.rules validates dedicated rooms/{code}.voice field with bounded candidate arrays, restartNonce, and Action 3V', () => {
+test('firestore.rules validates dedicated rooms/{code}.voice field with bounded candidate arrays, restartNonce, Action 3/4/3V, and single-pass isValidRoomCreate', () => {
   assert.match(
     RULES_SRC,
     /function isValidVoiceField\(v\)[\s\S]*?'sessionId'[\s\S]*?'restartNonce'[\s\S]*?'offer'[\s\S]*?'answer'[\s\S]*?'hostCandidates'[\s\S]*?'guestCandidates'/,
@@ -731,8 +740,6 @@ test('firestore.rules validates dedicated rooms/{code}.voice field with bounded 
     /v\.restartNonce is int && v\.restartNonce >= 0 && v\.restartNonce <= 1000/,
   );
   assert.match(RULES_SRC, /v\.hostCandidates\.size\(\) <= 80[\s\S]*?v\.guestCandidates\.size\(\) <= 80/);
-  assert.match(RULES_SRC, /Action 3V[\s\S]*?changed\.hasOnly\(\[\s*'voice'/);
+  assert.match(RULES_SRC, /Action 3\/4\/3V[\s\S]*?changed\.hasOnly\(\[\s*'offer', 'answer', 'webrtcGen', 'voice'/);
+  assert.match(RULES_SRC, /function isValidRoomCreate\(data\)[\s\S]*?allow create: if isValidRoomCode\(code\) &&\s*isValidRoomCreate\(incoming\(\)\);/);
 });
-
-
-

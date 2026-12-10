@@ -74,6 +74,8 @@ function TitritGamesApp() {
     setAiOpponentCount,
     diceSkin,
     setDiceSkin,
+    kitchenChefGender,
+    setKitchenChefGender,
     connectionMode,
     connectionStatus,
     statusMessage,
@@ -660,6 +662,8 @@ function TitritGamesApp() {
                 onSelectOneBodyMapChoice={setOneBodyMapChoice}
                 kitchenMapChoice={kitchenMapChoice}
                 onSelectKitchenMapChoice={setKitchenMapChoice}
+                kitchenChefGender={kitchenChefGender}
+                onSelectKitchenChefGender={setKitchenChefGender}
                 onToggleMic={toggleMic}
                 onRetryVoiceCall={retryVoiceCall}
                 onRequestLeaveRoom={() => setLeaveModalOpen(true)}
@@ -1135,7 +1139,8 @@ function TitritGamesApp() {
                     activeMapId={activeKitchenMapId}
                     selectedMapChoice={kitchenMapChoice}
                     onSelectMapChoice={setKitchenMapChoice}
-                    activeStake={activeStake}
+                    localChefGender={kitchenChefGender}
+                    activeStake={null}
                     onRematchKitchen={rematchKitchen}
                     onReportKitchenOutcome={reportKitchenShiftOutcome}
                     onReturnToRoomMenu={handleReturnToRoomMenu}
@@ -1162,7 +1167,10 @@ function TitritGamesApp() {
             reactionSfxMuted={reactionSfxMuted}
             onToggleReactionSfxMuted={toggleReactionSfxMuted}
             quickBluffChips={screen === 'mirage' ? getMirageQuickBluffChips(lang) : undefined}
-            mobileBottomSafeMargin={screen === 'room-menu' ? 164 : undefined}
+            mobileBottomSafeMargin={
+              screen === 'room-menu' ? 164 : screen === 'parcheesi' ? 112 : undefined
+            }
+            anchorBottomLeft={screen === 'pool'}
           />
 
           {/* Non-Blocking Playful Reactions Overlay (Throwables, Trails & Soundboard) */}

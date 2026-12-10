@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { ArrowLeft, BookOpen, Volume2, VolumeX } from 'lucide-react';
-import type { RoomPlayerSlot } from '../../types/duoplay';
+import type { KitchenChefGender, RoomPlayerSlot } from '../../types/duoplay';
+import { loadKitchenChefGender, sanitizeKitchenChefGender } from '../../utils/gearPrefs';
 import { remapJoystickDelta, useLandscapeModeContext } from '../../hooks/useLandscapeMode';
 import { useI18n } from '../../i18n/LanguageContext';
 import {
@@ -117,6 +118,7 @@ export interface KitchenGameProps {
   roomCode?: string;
   localPlayerId?: string;
   localSeat?: number;
+  localChefGender?: KitchenChefGender;
   activeHostSeat?: number;
   roomPlayers?: readonly RoomPlayerSlot[];
   roomMatchId?: string | null;
@@ -144,6 +146,7 @@ interface SeatedChefInfo {
   ringHex: string;
   pillBgCss: string;
   isLocal: boolean;
+  chefGender: KitchenChefGender;
 }
 
 interface ProjectedStationBadge {
@@ -345,6 +348,7 @@ export function KitchenGame({
   roomCode = '',
   localPlayerId: localPlayerIdProp,
   localSeat = 0,
+  localChefGender,
   activeHostSeat = 0,
   roomPlayers = [],
   roomMatchId = null,
@@ -352,7 +356,7 @@ export function KitchenGame({
   activeMapId = 'riad_kitchen',
   selectedMapChoice = 'riad_kitchen',
   onSelectMapChoice,
-  activeStake = null,
+  activeStake: _activeStake = null,
   onRematchKitchen,
   onReportKitchenOutcome,
   onReturnToRoomMenu,
@@ -369,6 +373,20 @@ export function KitchenGame({
   );
   const localPlayerId = localPlayerIdProp || getKitchenSeatKey(localSeat);
 
+  const effectiveLocalChefGender: KitchenChefGender = useMemo(() => {
+    if (typeof window !== 'undefined') {
+      try {
+        const param = new URLSearchParams(window.location.search).get('chef');
+        if (param === 'girl' || param === 'boy') {
+          return param;
+        }
+      } catch {
+        // ignore URL parse errors
+      }
+    }
+    return sanitizeKitchenChefGender(localChefGender ?? loadKitchenChefGender());
+  }, [localChefGender]);
+
   // Derive active 1-4 seated chefs (Solo strictly renders 1 local human chef — zero AI bots)
   const seatedChefs = useMemo<SeatedChefInfo[]>(() => {
     const fallbackPrefix = t.kitchenChefFallbackPrefix;
@@ -383,6 +401,7 @@ export function KitchenGame({
           ringHex: theme.ringHexCss,
           pillBgCss: theme.pillBgCss,
           isLocal: true,
+          chefGender: effectiveLocalChefGender,
         },
       ];
     }
@@ -402,6 +421,7 @@ export function KitchenGame({
           ringHex: theme.ringHexCss,
           pillBgCss: theme.pillBgCss,
           isLocal: true,
+          chefGender: effectiveLocalChefGender,
         },
       ];
     }
@@ -409,16 +429,20 @@ export function KitchenGame({
     return humans.map((slot) => {
       const pid = getKitchenSeatKey(slot.seat);
       const theme = getKitchenChefSlotTheme(slot.seat);
+      const isLocal = pid === localPlayerId;
       return {
         id: pid,
         seat: slot.seat,
         name: getShortChefLabel(slot.name, 10, `${fallbackPrefix} ${slot.seat + 1}`),
         ringHex: theme.ringHexCss,
         pillBgCss: theme.pillBgCss,
-        isLocal: pid === localPlayerId,
+        isLocal,
+        chefGender: isLocal
+          ? effectiveLocalChefGender
+          : sanitizeKitchenChefGender(slot.chefGender),
       };
     });
-  }, [isSoloMode, roomPlayers, localSeat, localPlayerId, t.kitchenChefFallbackPrefix]);
+  }, [effectiveLocalChefGender, isSoloMode, roomPlayers, localSeat, localPlayerId, t.kitchenChefFallbackPrefix]);
 
   const seatedChefIds = useMemo(() => seatedChefs.map((c) => c.id), [seatedChefs]);
   const playerCount = Math.max(1, Math.min(4, seatedChefs.length));
@@ -766,17 +790,24 @@ export function KitchenGame({
       }
     }
 
-    // Create rigs for newly seated chefs
+    // Create or rebuild rigs for seated chefs (rebuilds cleanly if chefGender toggled)
     const count = Math.max(1, seatedChefsRef.current.length);
     const sharedContactShadow = builtSceneRef.current?.contactShadowMap ?? null;
     const sharedTaginePattern = builtSceneRef.current?.taginePatternMap ?? null;
     for (const chef of seatedChefsRef.current) {
+      const existingRig = rigsMap.get(chef.id);
+      if (existingRig && existingRig.root.userData.chefGender !== chef.chefGender) {
+        scene.remove(existingRig.root);
+        existingRig.dispose();
+        rigsMap.delete(chef.id);
+      }
       if (!rigsMap.has(chef.id)) {
         const rig = buildKitchenChefRig(
           chef.seat,
           enableShadowsRef.current,
           sharedContactShadow,
           sharedTaginePattern,
+          chef.chefGender,
         );
         const sp = getKitchenSpawnForSlot(map, chef.seat, count);
         const w = tileToWorld(sp.col, sp.row, map.cols, map.rows, map.tileSize);
@@ -2356,6 +2387,7 @@ export function KitchenGame({
       data-fires-count={activeFireCount}
       data-time-left={Math.ceil(shiftTimeLeftSec)}
       data-chef-pos={`${chefDebugPos.x},${chefDebugPos.z}`}
+      data-local-chef-gender={effectiveLocalChefGender}
       className={`relative flex flex-col w-full h-full overflow-hidden select-none ${
         map.theme === 'jemaa_night' ? 'bg-[#16101E]' : 'bg-[#1A120E]'
       }`}
@@ -2997,8 +3029,8 @@ export function KitchenGame({
           playerCount={playerCount}
           canRematch={canRematch}
           squadChefs={endSquadChefs}
-          entryBet={activeStake?.gameKey === 'kitchen' ? activeStake.entryBet : 0}
-          payoutCoins={shiftPayoutCoins}
+          entryBet={0}
+          payoutCoins={0}
           matchId={activeMatchId}
           activeMapId={map.id}
           selectedMapChoice={selectedMapChoice}

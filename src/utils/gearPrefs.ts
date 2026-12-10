@@ -1,15 +1,17 @@
-import type { DiceSkin } from '../types/duoplay';
+import type { DiceSkin, KitchenChefGender } from '../types/duoplay';
 import type { PoolTableSkin } from '../game/poolTypes';
 import type { MirageMaskId } from '../game/mirageTypes';
 import type { ImpostorCharId } from '../game/impostorTypes';
 
 export const GEAR_PREFS_STORAGE_KEY = 'titrit_gear_prefs_v1';
+export const KITCHEN_CHEF_GENDER_STORAGE_KEY = 'titrit_kitchen_chef_gender';
 
 export interface GearPrefs {
   diceSkin: DiceSkin;
   poolCueSkin: PoolTableSkin;
   mirageMask: MirageMaskId;
   impostorChar: ImpostorCharId;
+  kitchenChefGender: KitchenChefGender;
 }
 
 export const DEFAULT_GEAR_PREFS: GearPrefs = {
@@ -17,6 +19,7 @@ export const DEFAULT_GEAR_PREFS: GearPrefs = {
   poolCueSkin: 'classic',
   mirageMask: 'falcon',
   impostorChar: 'moustache',
+  kitchenChefGender: 'boy',
 };
 
 export function sanitizeDiceSkinPref(value: unknown): DiceSkin {
@@ -42,6 +45,36 @@ export function sanitizeImpostorCharPref(value: unknown): ImpostorCharId {
   return 'moustache';
 }
 
+export function sanitizeKitchenChefGender(value: unknown): KitchenChefGender {
+  return value === 'girl' ? 'girl' : 'boy';
+}
+
+export function loadKitchenChefGender(): KitchenChefGender {
+  if (typeof window === 'undefined') return 'boy';
+  try {
+    const queryChef = new URLSearchParams(window.location.search).get('chef');
+    if (queryChef === 'girl' || queryChef === 'boy') return queryChef;
+    const direct = window.localStorage.getItem(KITCHEN_CHEF_GENDER_STORAGE_KEY);
+    if (direct === 'girl' || direct === 'boy') return direct;
+    return loadGearPrefs().kitchenChefGender;
+  } catch {
+    return 'boy';
+  }
+}
+
+export function saveKitchenChefGender(gender: KitchenChefGender): KitchenChefGender {
+  const safe = sanitizeKitchenChefGender(gender);
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.setItem(KITCHEN_CHEF_GENDER_STORAGE_KEY, safe);
+    } catch {
+      // Ignore private-mode / quota storage failures
+    }
+  }
+  saveGearPrefs({ kitchenChefGender: safe });
+  return safe;
+}
+
 export function parseGearPrefs(raw: string | null): GearPrefs {
   if (!raw) return { ...DEFAULT_GEAR_PREFS };
   try {
@@ -53,6 +86,7 @@ export function parseGearPrefs(raw: string | null): GearPrefs {
       poolCueSkin: sanitizePoolCueSkinPref(obj.poolCueSkin),
       mirageMask: sanitizeMirageMaskPref(obj.mirageMask),
       impostorChar: sanitizeImpostorCharPref(obj.impostorChar),
+      kitchenChefGender: sanitizeKitchenChefGender(obj.kitchenChefGender),
     };
   } catch {
     return { ...DEFAULT_GEAR_PREFS };
@@ -85,6 +119,10 @@ export function saveGearPrefs(partial: Partial<GearPrefs>): GearPrefs {
       partial.impostorChar !== undefined
         ? sanitizeImpostorCharPref(partial.impostorChar)
         : current.impostorChar,
+    kitchenChefGender:
+      partial.kitchenChefGender !== undefined
+        ? sanitizeKitchenChefGender(partial.kitchenChefGender)
+        : current.kitchenChefGender,
   };
   if (typeof window !== 'undefined') {
     try {

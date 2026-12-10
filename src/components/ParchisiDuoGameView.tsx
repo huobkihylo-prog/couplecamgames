@@ -825,6 +825,28 @@ export function ParchisiDuoGameView({
     return null;
   }, [canInteractBoard, hoveredOption, hoveredTokenId, legalMoves]);
 
+  // Global Spacebar shortcut to roll dice when it's the local player's turn to roll
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' && e.key !== ' ') return;
+      if (showPreMatchSetup || !canRollNow) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      handleRollDice();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showPreMatchSetup, canRollNow, handleRollDice]);
+
   const homeCount = useCallback(
     (color: ParchisiColor) =>
       gameState.tokens[color].filter((tok) => tok.progress >= PARCHISI_HOME_PROGRESS).length,
@@ -870,6 +892,127 @@ export function ParchisiDuoGameView({
       : activeCount === 3
         ? 'grid-cols-3'
         : 'grid-cols-2';
+
+  const renderCornerDiceSlot = (
+    color: ParchisiColor,
+    align: 'left' | 'right',
+  ) => {
+    const pal = COLOR_PALETTE[color];
+    const isActiveColor = gameState.activeColors.includes(color);
+    const isColorTurn =
+      isActiveColor && gameState.turn === color && gameState.phase !== 'GAME_OVER';
+    const canRollThisCorner = isColorTurn && canRollNow;
+    const cornerLabel = isActiveColor ? colorNames[color] : pal.label;
+
+    if (isColorTurn) {
+      return (
+        <div
+          data-testid={`parchisi-corner-dice-${color}`}
+          data-active-turn="true"
+          data-can-roll={canRollThisCorner ? 'true' : 'false'}
+          className={`relative inline-flex items-center gap-1.5 sm:gap-2 px-1.5 sm:px-2 py-1 rounded-2xl border-2 border-[#FACC15] bg-gradient-to-b from-[#FFFDF2] to-[#FEF0B8] ring-2 ring-[#FACC15]/55 shadow-[0_0_20px_rgba(250,204,21,0.52)] transition-all duration-200 scale-[1.04] z-20 ${
+            align === 'right' ? 'flex-row-reverse' : 'flex-row'
+          }`}
+        >
+          {canRollThisCorner && !isRollingAnim && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-1 rounded-[18px] border-2 border-[#F59E0B]/80 animate-pulse"
+            />
+          )}
+
+          <ParchisiDice3D
+            dice={
+              gameState.phase === 'READY'
+                ? gameState.diceCount === 1
+                  ? [5]
+                  : [5, 6]
+                : displayedDice
+            }
+            usedDice={gameState.usedDice}
+            diceCount={gameState.diceCount}
+            diceSkin={activeRollerDiceSkin}
+            pendingBonus={activeBonus}
+            rollSeq={gameState.rollSeq}
+            rolling={isRollingAnim}
+            canRoll={canRollThisCorner}
+            isActiveTray={gameState.phase !== 'READY'}
+            compact
+            hideInlineLabel
+            accentColor="#EAB308"
+            onRoll={handleRollDice}
+            ariaLabel={
+              canRollThisCorner
+                ? `${t.parcheesiRollBtn} (${cornerLabel})`
+                : isLocalTurn
+                  ? t.parcheesiChoosePawn
+                  : `${t.parcheesiWaitingTurn} ${cornerLabel}`
+            }
+          />
+
+          <div
+            className={`hidden sm:flex flex-col min-w-0 max-w-[92px] ${
+              align === 'right' ? 'items-end text-right' : 'items-start text-left'
+            }`}
+          >
+            <span className="inline-flex items-center gap-1 text-[11px] font-black text-[#1F242D] truncate max-w-full leading-tight">
+              <span
+                className="w-2.5 h-2.5 rounded-full shrink-0 border border-white shadow-xs"
+                style={{ backgroundColor: pal.fill }}
+                aria-hidden="true"
+              />
+              <span className="truncate">{cornerLabel}</span>
+            </span>
+            <span className="text-[10px] font-extrabold text-[#B45309] truncate max-w-full leading-tight">
+              {canRollThisCorner
+                ? t.parcheesiRollBtn
+                : isRollingAnim
+                  ? t.parcheesiRollingBtn
+                  : isLocalTurn
+                    ? t.parcheesiChoosePawn
+                    : `${Math.ceil(turnSecondsLeft)}s`}
+            </span>
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        disabled
+        data-testid={`parchisi-corner-dice-${color}`}
+        data-active-turn="false"
+        data-can-roll="false"
+        aria-label={`${cornerLabel} — ${t.parcheesiWaitingTurn}`}
+        style={{
+          borderColor: `${pal.fill}55`,
+        }}
+        className={`inline-flex items-center gap-1.5 px-2 sm:px-2.5 py-1.5 rounded-2xl border bg-white/85 shadow-xs transition-all duration-200 scale-95 cursor-not-allowed select-none ${
+          isActiveColor ? 'opacity-55' : 'opacity-30'
+        } ${align === 'right' ? 'flex-row-reverse' : 'flex-row'}`}
+      >
+        {/* Static Mini 3D Corner Die Emblem */}
+        <span
+          aria-hidden="true"
+          style={{
+            background: `linear-gradient(145deg, ${pal.light} 0%, ${pal.fill} 55%, ${pal.dark} 100%)`,
+          }}
+          className="w-7 h-7 sm:w-8 sm:h-8 rounded-xl border border-white/75 shadow-inner inline-flex items-center justify-center shrink-0"
+        >
+          <span className="grid grid-cols-2 gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-white/95" />
+            <span className="w-1.5 h-1.5 rounded-full bg-white/95" />
+            <span className="w-1.5 h-1.5 rounded-full bg-white/95" />
+            <span className="w-1.5 h-1.5 rounded-full bg-white/95" />
+          </span>
+        </span>
+        <span className="text-[10.5px] sm:text-[11px] font-extrabold text-[#4B5563] truncate max-w-[66px] sm:max-w-[82px] leading-tight">
+          {cornerLabel}
+        </span>
+      </button>
+    );
+  };
 
   return (
     <section
@@ -1094,213 +1237,176 @@ export function ParchisiDuoGameView({
         onClose={() => setThrowTarget(null)}
       />
 
-      {/* 2. MAXIMIZED CENTER SQUARE PARCHEESI BOARD */}
+      {/* 2. MAXIMIZED CENTER PARCHEESI STAGE WITH 4 CORNER HOME-HOUSE DICE BUTTONS (LOCKED LTR SO COLORS MATCH PHYSICAL BOARD CORNERS) */}
       <div
-        className={`relative z-10 w-full flex-1 min-h-0 flex items-center justify-center ${
-          isFullscreen ? 'py-0.5' : 'py-0.5 sm:py-1'
-        } [container-type:size]`}
+        dir="ltr"
+        data-testid="parchisi-board-stage"
+        className="relative z-10 w-full flex-1 min-h-0 flex items-center justify-center px-1 [container-type:size]"
       >
-        <div className="relative w-[min(100cqw,100cqh)] h-[min(100cqw,100cqh)] flex items-center justify-center">
-          <ParchisiBoardSvg
-            state={gameState}
-            legalMoves={legalMoves}
-            canInteract={canInteractBoard}
-            selectedTokenId={selectedTokenId}
-            hoveredMove={activeHoveredMove}
-            pendingMoveAnim={pendingMoveAnim}
-            onMoveAnimComplete={handleMoveAnimComplete}
-            onTriggerCelebration={handleTriggerCelebration}
-            floatingReactions={floatingReactions}
-            onTokenClick={handleTokenClick}
-            onTokenHover={setHoveredTokenId}
-            onSelectMoveOption={handleExecuteMove}
-            onHoverMoveOption={setHoveredOption}
-            onDismissPicker={() => setSelectedTokenId(null)}
-          />
-
-          {/* Compact pointer-events-none no-moves micro-pill */}
-          {noMovesBanner && (
-            <div
-              role="status"
-              data-testid="parchisi-no-moves-toast"
-              className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-white/95 border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] shadow-md whitespace-nowrap"
-            >
-              {activeBonus !== null ? t.parcheesiNoLegalMovesBonus : t.parcheesiNoLegalMovesPassing}
-            </div>
-          )}
-
-          {/* Victory Modal Overlay (GAME_OVER) */}
-          {gameState.phase === 'GAME_OVER' && gameState.winner && (
-            <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-[#1F242D]/40 backdrop-blur-xs">
-              <div
-                data-testid="parchisi-victory-modal"
-                className="tactile-card w-full max-w-[360px] max-h-[85dvh] overflow-y-auto rounded-3xl bg-white p-5 text-center space-y-4"
-              >
-                <div className="flex flex-col items-center gap-1.5">
-                  <span
-                    style={{ backgroundColor: COLOR_PALETTE[gameState.winner].fill }}
-                    className="inline-flex items-center justify-center w-12 h-12 rounded-full border-2 border-white text-white shadow-md"
-                  >
-                    <Crown className="w-6 h-6" />
-                  </span>
-                  <h2 className="text-2xl font-extrabold text-[#1F242D]">
-                    {colorNames[gameState.winner]}
-                  </h2>
-                  <p className="text-xs text-[#6B7280] font-semibold">{t.parcheesiWinnerTitle}</p>
-                </div>
-
-                <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-[#EAE4DC]">
-                  <div>
-                    <p className="text-lg font-extrabold text-[#FF6B57] tabular-nums">
-                      {gameState.stats[gameState.winner].captures}
-                    </p>
-                    <p className="text-[10.5px] text-[#6B7280] font-semibold">+20</p>
-                  </div>
-                  <div>
-                    <p className="text-lg font-extrabold text-[#7C5CFC] tabular-nums">
-                      {gameState.stats[gameState.winner].doublesRolled}
-                    </p>
-                    <p className="text-[10.5px] text-[#6B7280] font-semibold">2×</p>
-                  </div>
-                  <div>
-                    <p className="text-lg font-extrabold text-[#16A34A] tabular-nums">
-                      {gameState.stats[gameState.winner].homeEntries}/4
-                    </p>
-                    <p className="text-[10.5px] text-[#6B7280] font-semibold">4/4</p>
-                  </div>
-                </div>
-
-                {isHost ? (
-                  <div className="flex items-center gap-2">
-                    <button
-                      type="button"
-                      data-start="true"
-                      data-testid="parchisi-play-again-btn"
-                      onClick={handlePlayAgainLocked}
-                      className="tactile-btn-coral flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-2xl text-sm font-extrabold whitespace-nowrap cursor-pointer"
-                    >
-                      <RotateCcw className="w-4 h-4 shrink-0" />
-                      <span>{t.parcheesiPlayAgain}</span>
-                    </button>
-                    <button
-                      type="button"
-                      onClick={onReturnToRoomMenu}
-                      className="tactile-btn-cream flex-1 min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-bold text-[#1F242D] whitespace-nowrap cursor-pointer"
-                    >
-                      {t.backToRoomMenu}
-                    </button>
-                  </div>
-                ) : (
-                  <p className="text-xs font-bold text-[#7C5CFC] py-1">
-                    {t.roomMenuGuestWaitingBadge}
-                  </p>
-                )}
-
-                <div className="pt-1 flex justify-center">
-                  <AdsterraIframeBanner variant="300x250" testId="parchisi-victory-ad" />
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* 3. ERGONOMIC BOTTOM COMMAND BAR (LOCKED 3D DICE + ROLL BUTTON AT BOTTOM FOR EVERY PLAYER) */}
-      <div
-        data-testid="parchisi-bottom-dock"
-        className={`pwa-safe-bottom relative z-20 w-full max-w-[680px] px-1.5 sm:px-2 flex items-center gap-1.5 sm:gap-2 shrink-0 ${
-          isFullscreen ? 'pt-0.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'pt-1 pb-3'
-        }`}
-      >
-        {/* Center: 3D Styled Dice + Tactile 3D Coral Roll Button + Turn Indicator */}
-        <div className="flex-1 min-w-0 flex flex-col items-center gap-1">
+        <div className="w-[min(100cqw,calc(100cqh-124px),660px)] flex flex-col items-center justify-center gap-1.5 sm:gap-2">
+          {/* Top Corner Dice Row: Blue (Top-Left House) & Yellow (Top-Right House) */}
           <div
-            data-testid="parchisi-roll-dock"
-            data-local-turn={isLocalTurn ? 'true' : 'false'}
-            className={`w-full rounded-2xl border border-b-[3px] px-1.5 sm:px-3 py-1.5 flex items-center justify-between gap-1.5 sm:gap-2 transition-all ${
-              canRollNow
-                ? 'bg-white border-[#FF6B57]/60 ring-2 ring-[#FF6B57]/15 shadow-xs'
-                : isLocalTurn
-                  ? 'bg-white border-[#EAE4DC]'
-                  : 'bg-[#F5F1EA] border-[#EAE4DC]'
-            }`}
+            data-testid="parchisi-top-corner-dice-row"
+            className="w-full flex items-center justify-between gap-2 px-0.5 shrink-0 min-h-[52px]"
           >
-            <ParchisiDice3D
-              dice={
-                gameState.phase === 'READY'
-                  ? gameState.diceCount === 1
-                    ? [5]
-                    : [5, 6]
-                  : displayedDice
-              }
-              usedDice={gameState.usedDice}
-              diceCount={gameState.diceCount}
-              diceSkin={activeRollerDiceSkin}
-              pendingBonus={activeBonus}
-              rollSeq={gameState.rollSeq}
-              rolling={isRollingAnim}
-              canRoll={canRollNow}
-              isActiveTray={gameState.phase !== 'READY'}
-              compact
-              hideInlineLabel
-              accentColor={activeTurnColor}
-              onRoll={handleRollDice}
-              ariaLabel={
-                canRollNow
-                  ? t.parcheesiRollBtn
-                  : isLocalTurn
-                    ? t.parcheesiChoosePawn
-                    : `${t.parcheesiWaitingTurn} ${activeTurnName}`
-              }
-            />
+            {renderCornerDiceSlot('blue', 'left')}
 
-            <button
-              type="button"
-              data-testid="parchisi-roll-action-btn"
-              disabled={!canRollNow}
-              onClick={handleRollDice}
-              className={`flex-1 min-w-0 min-h-[44px] px-2.5 sm:px-4 py-1.5 rounded-xl text-xs sm:text-sm font-extrabold tracking-tight flex items-center justify-center gap-1.5 transition-all whitespace-nowrap ${
-                canRollNow
-                  ? 'tactile-btn-coral btn-shine cursor-pointer'
-                  : isLocalTurn && gameState.phase === 'WAIT_MOVE'
-                    ? 'bg-[#FFE8E2] text-[#C8412F] border border-[#FFD1C7] cursor-default'
-                    : 'bg-[#EAE4DC]/80 text-[#6B7280] border border-[#E0D8CC] cursor-not-allowed'
+            {/* Subtle center turn status micro-pill */}
+            <div
+              data-testid="parchisi-turn-indicator"
+              className={`hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-[11px] font-extrabold max-w-[240px] truncate shadow-xs ${
+                noMovesBanner
+                  ? 'bg-[#FEF2F2] border-[#FECACA] text-[#DC2626]'
+                  : activeBonus !== null && isLocalTurn
+                    ? 'bg-[#FFFBEB] border-[#FDE68A] text-[#B45309]'
+                    : isLocalTurn
+                      ? 'bg-white border-[#F59E0B]/55 text-[#1F242D]'
+                      : 'bg-[#F5F1EA] border-[#EAE4DC] text-[#6B7280]'
               }`}
             >
-              {canRollNow ? (
-                <span className="truncate">{t.parcheesiRollBtn}</span>
-              ) : isLocalTurn && isRollingAnim ? (
-                <span className="truncate">{t.parcheesiRollingBtn}</span>
-              ) : isLocalTurn && gameState.phase === 'WAIT_MOVE' ? (
-                <span className="truncate">
-                  {activeBonus !== null ? `+${activeBonus} · ${t.parcheesiChoosePawn}` : t.parcheesiChoosePawn}
-                </span>
-              ) : gameState.phase === 'GAME_OVER' && gameState.winner ? (
-                <span className="truncate">{colorNames[gameState.winner]}</span>
-              ) : (
-                <span className="truncate">
-                  {t.parcheesiWaitingTurn} {activeTurnName}
-                </span>
-              )}
-            </button>
+              <span
+                className="w-2 h-2 rounded-full shrink-0"
+                style={{ backgroundColor: activeTurnColor }}
+                aria-hidden="true"
+              />
+              <span className="truncate">{turnIndicatorText}</span>
+            </div>
+
+            {renderCornerDiceSlot('yellow', 'right')}
           </div>
 
-          <p
-            data-testid="parchisi-turn-indicator"
-            className={`text-[11px] sm:text-xs font-extrabold truncate max-w-full ${
-              noMovesBanner
-                ? 'text-[#DC2626]'
-                : activeBonus !== null && isLocalTurn
-                  ? 'text-[#D97706]'
-                  : 'text-[#6B7280]'
+          {/* Center Square Board (Zero Overlap with Track Squares or Safe Stars) */}
+          <div className="relative w-full aspect-square flex items-center justify-center">
+            <ParchisiBoardSvg
+              state={gameState}
+              legalMoves={legalMoves}
+              canInteract={canInteractBoard}
+              selectedTokenId={selectedTokenId}
+              hoveredMove={activeHoveredMove}
+              pendingMoveAnim={pendingMoveAnim}
+              onMoveAnimComplete={handleMoveAnimComplete}
+              onTriggerCelebration={handleTriggerCelebration}
+              floatingReactions={floatingReactions}
+              onTokenClick={handleTokenClick}
+              onTokenHover={setHoveredTokenId}
+              onSelectMoveOption={handleExecuteMove}
+              onHoverMoveOption={setHoveredOption}
+              onDismissPicker={() => setSelectedTokenId(null)}
+            />
+
+            {/* Compact pointer-events-none no-moves micro-pill */}
+            {noMovesBanner && (
+              <div
+                role="status"
+                data-testid="parchisi-no-moves-toast"
+                className="pointer-events-none absolute top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full bg-white/95 border border-[#EAE4DC] text-xs font-extrabold text-[#1F242D] shadow-md whitespace-nowrap"
+              >
+                {activeBonus !== null ? t.parcheesiNoLegalMovesBonus : t.parcheesiNoLegalMovesPassing}
+              </div>
+            )}
+
+            {/* Victory Modal Overlay (GAME_OVER) */}
+            {gameState.phase === 'GAME_OVER' && gameState.winner && (
+              <div className="fixed inset-0 z-50 flex items-center justify-center p-3 bg-[#1F242D]/40 backdrop-blur-xs">
+                <div
+                  data-testid="parchisi-victory-modal"
+                  className="tactile-card w-full max-w-[360px] max-h-[85dvh] overflow-y-auto rounded-3xl bg-white p-5 text-center space-y-4"
+                >
+                  <div className="flex flex-col items-center gap-1.5">
+                    <span
+                      style={{ backgroundColor: COLOR_PALETTE[gameState.winner].fill }}
+                      className="inline-flex items-center justify-center w-12 h-12 rounded-full border-2 border-white text-white shadow-md"
+                    >
+                      <Crown className="w-6 h-6" />
+                    </span>
+                    <h2 className="text-2xl font-extrabold text-[#1F242D]">
+                      {colorNames[gameState.winner]}
+                    </h2>
+                    <p className="text-xs text-[#6B7280] font-semibold">{t.parcheesiWinnerTitle}</p>
+                  </div>
+
+                  <div className="grid grid-cols-3 gap-2 py-2.5 border-y border-[#EAE4DC]">
+                    <div>
+                      <p className="text-lg font-extrabold text-[#FF6B57] tabular-nums">
+                        {gameState.stats[gameState.winner].captures}
+                      </p>
+                      <p className="text-[10.5px] text-[#6B7280] font-semibold">+20</p>
+                    </div>
+                    <div>
+                      <p className="text-lg font-extrabold text-[#7C5CFC] tabular-nums">
+                        {gameState.stats[gameState.winner].doublesRolled}
+                      </p>
+                      <p className="text-[10.5px] text-[#6B7280] font-semibold">2×</p>
+                    </div>
+                    <div>
+                      <p className="text-lg font-extrabold text-[#16A34A] tabular-nums">
+                        {gameState.stats[gameState.winner].homeEntries}/4
+                      </p>
+                      <p className="text-[10.5px] text-[#6B7280] font-semibold">4/4</p>
+                    </div>
+                  </div>
+
+                  {isHost ? (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        data-start="true"
+                        data-testid="parchisi-play-again-btn"
+                        onClick={handlePlayAgainLocked}
+                        className="tactile-btn-coral flex-1 min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-2xl text-sm font-extrabold whitespace-nowrap cursor-pointer"
+                      >
+                        <RotateCcw className="w-4 h-4 shrink-0" />
+                        <span>{t.parcheesiPlayAgain}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={onReturnToRoomMenu}
+                        className="tactile-btn-cream flex-1 min-h-[44px] px-3 py-2 rounded-2xl text-xs sm:text-sm font-bold text-[#1F242D] whitespace-nowrap cursor-pointer"
+                      >
+                        {t.backToRoomMenu}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="text-xs font-bold text-[#7C5CFC] py-1">
+                      {t.roomMenuGuestWaitingBadge}
+                    </p>
+                  )}
+
+                  <div className="pt-1 flex justify-center">
+                    <AdsterraIframeBanner variant="300x250" testId="parchisi-victory-ad" />
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Bottom Corner Dice Row: Red (Bottom-Left House) & Green (Bottom-Right House) */}
+          <div
+            data-testid="parchisi-bottom-corner-dice-row"
+            className={`pwa-safe-bottom w-full flex flex-col gap-1 px-0.5 shrink-0 ${
+              isFullscreen ? 'pb-[max(0.45rem,env(safe-area-inset-bottom))]' : 'pb-1'
             }`}
           >
-            {turnIndicatorText}
-          </p>
-        </div>
+            <div className="w-full flex items-center justify-between gap-2 min-h-[52px]">
+              {renderCornerDiceSlot('red', 'left')}
 
-        {/* Right: Dedicated Clear Spacer for the Floating Chat Bubble */}
-        <div className="w-[62px] sm:w-16 shrink-0" aria-hidden="true" />
+              {/* Compact mobile turn status indicator (desktop shows in top center) */}
+              <p
+                className={`sm:hidden flex-1 min-w-0 text-center text-[11px] font-extrabold truncate px-1 ${
+                  noMovesBanner
+                    ? 'text-[#DC2626]'
+                    : activeBonus !== null && isLocalTurn
+                      ? 'text-[#D97706]'
+                      : 'text-[#4B5563]'
+                }`}
+              >
+                {turnIndicatorText}
+              </p>
+
+              {renderCornerDiceSlot('green', 'right')}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Parcheesi Rules Guide Modal */}

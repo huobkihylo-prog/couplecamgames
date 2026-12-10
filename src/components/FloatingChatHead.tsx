@@ -46,6 +46,8 @@ interface FloatingChatHeadProps {
   quickBluffChips?: readonly string[];
   /** Extra bottom clearance in px on mobile viewports (< 1024px), e.g., above fixed Lobby bottom dock */
   mobileBottomSafeMargin?: number;
+  /** When true (e.g., 8-Ball Pool), anchors the floating chat button cleanly in the bottom-left corner */
+  anchorBottomLeft?: boolean;
 }
 
 interface PreviewBubble {
@@ -71,6 +73,12 @@ function getViewportBounds(mobileBottomSafeMargin?: number): ChatHeadBounds {
     visualViewportOffsetTop: vv ? Math.round(vv.offsetTop) : 0,
     bottomSafeMargin,
   };
+}
+
+function computeAnchorBottomLeftY(b: ChatHeadBounds): number {
+  const isPortraitMobile = b.viewportWidth < 768 && b.viewportWidth < b.viewportHeight;
+  const bottomInset = isPortraitMobile ? 82 : 14;
+  return Math.max(72, b.viewportHeight - CHAT_HEAD_SIZE - bottomInset);
 }
 
 /**
@@ -99,14 +107,22 @@ export function FloatingChatHead({
   onToggleReactionSfxMuted,
   quickBluffChips,
   mobileBottomSafeMargin,
+  anchorBottomLeft = false,
 }: FloatingChatHeadProps) {
   const { t } = useI18n();
   const [bounds, setBounds] = useState<ChatHeadBounds>(() =>
     getViewportBounds(mobileBottomSafeMargin),
   );
-  const [snappedPos, setSnappedPos] = useState<ChatHeadPosition>(() =>
-    loadPersistedChatHeadPosition(getViewportBounds(mobileBottomSafeMargin)),
-  );
+  const [snappedPos, setSnappedPos] = useState<ChatHeadPosition>(() => {
+    const initialBounds = getViewportBounds(mobileBottomSafeMargin);
+    if (anchorBottomLeft) {
+      return {
+        edge: 'left',
+        y: computeAnchorBottomLeftY(initialBounds),
+      };
+    }
+    return loadPersistedChatHeadPosition(initialBounds);
+  });
   const [dragCoord, setDragCoord] = useState<{ x: number; y: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isSnapping, setIsSnapping] = useState(false);
@@ -131,10 +147,17 @@ export function FloatingChatHead({
     const handleLayoutResize = () => {
       const nextBounds = getViewportBounds(mobileBottomSafeMargin);
       setBounds(nextBounds);
-      setSnappedPos((prev) => ({
-        edge: prev.edge,
-        y: clampChatHeadY(prev.y, nextBounds),
-      }));
+      setSnappedPos((prev) =>
+        anchorBottomLeft
+          ? {
+              edge: 'left',
+              y: computeAnchorBottomLeftY(nextBounds),
+            }
+          : {
+              edge: prev.edge,
+              y: clampChatHeadY(prev.y, nextBounds),
+            },
+      );
     };
     const handleVisualViewportChange = () => {
       setBounds(getViewportBounds(mobileBottomSafeMargin));
@@ -153,7 +176,21 @@ export function FloatingChatHead({
       vv?.removeEventListener('resize', handleVisualViewportChange);
       vv?.removeEventListener('scroll', handleVisualViewportChange);
     };
-  }, [mobileBottomSafeMargin]);
+  }, [mobileBottomSafeMargin, anchorBottomLeft]);
+
+  // Snap to bottom-left when entering 8-Ball Pool, and restore persisted edge when leaving
+  useEffect(() => {
+    const nextBounds = getViewportBounds(mobileBottomSafeMargin);
+    if (anchorBottomLeft) {
+      setDragCoord(null);
+      setSnappedPos({
+        edge: 'left',
+        y: computeAnchorBottomLeftY(nextBounds),
+      });
+    } else {
+      setSnappedPos(loadPersistedChatHeadPosition(nextBounds));
+    }
+  }, [anchorBottomLeft, mobileBottomSafeMargin]);
 
   // Show direction-aware cream-glass preview pill for 2.8s when a new remote message arrives while closed
   useEffect(() => {
@@ -375,6 +412,7 @@ export function FloatingChatHead({
       <div
         data-testid="floating-chat-head-container"
         data-edge={snappedPos.edge}
+        data-anchored-bottom-left={anchorBottomLeft ? 'true' : 'false'}
         data-dragging={isDragging ? 'true' : 'false'}
         style={{
           position: 'fixed',

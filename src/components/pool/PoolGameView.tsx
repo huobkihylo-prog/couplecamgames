@@ -52,7 +52,6 @@ import {
   computeNextChallengerRotation,
   computePlayerAccuracyPct,
   evaluatePoolShotOutcome,
-  getGroupBallIds,
   getRemainingGroupBallIds,
   isPlayerShootingForEight,
 } from '../../game/poolRules';
@@ -93,12 +92,12 @@ import { LocalSpeakingBars } from '../VoiceStatusBadge';
 import { ThrowablePopover } from '../ThrowableArtwork';
 import {
   POOL_SKIN_THEMES,
-  PoolBallMini,
   PoolChibiAvatar,
   PoolFullscreenIcon,
   PoolRulesModal,
   PoolSpinControlPopup,
 } from './PoolArtwork';
+import { buildPoolGroupPill } from '../../game/poolHudHelpers';
 import { PoolBallReturnTube } from './PoolBallReturnTube';
 import { PoolCanvasTable, type PoolCanvasRenderState } from './PoolCanvasTable';
 import { PoolCueSelectorModal } from './PoolCueSelectorModal';
@@ -294,13 +293,11 @@ export function PoolGameView({
   } | null>(null);
 
   const [livePocketedIds, setLivePocketedIds] = useState<number[]>([]);
-  const [recentPocketBallId, setRecentPocketBallId] = useState<number | null>(null);
   const [skillBadgeBanner, setSkillBadgeBanner] = useState<{
     id: number;
     text: string;
   } | null>(null);
   const [clockRemainingSec, setClockRemainingSec] = useState<number>(POOL_DEFAULT_SHOT_CLOCK_SEC);
-  const recentPocketTimerRef = useRef<number | null>(null);
   const badgeTimerRef = useRef<number | null>(null);
   const lastBadgeSeqRef = useRef<number>(0);
   const lastClockTickSecRef = useRef<number>(POOL_DEFAULT_SHOT_CLOCK_SEC);
@@ -438,9 +435,6 @@ export function PoolGameView({
     return () => {
       if (toastTimerRef.current !== null) {
         window.clearTimeout(toastTimerRef.current);
-      }
-      if (recentPocketTimerRef.current !== null) {
-        window.clearTimeout(recentPocketTimerRef.current);
       }
       if (badgeTimerRef.current !== null) {
         window.clearTimeout(badgeTimerRef.current);
@@ -642,7 +636,6 @@ export function PoolGameView({
       strikeAnimRef.current.pendingShot = null;
       resetPoolAudioThrottles();
       setLivePocketedIds(roomPoolState.pocketedOrder);
-      setRecentPocketBallId(null);
       setSkillBadgeBanner(null);
       setSpinX(0);
       setSpinY(0);
@@ -1182,13 +1175,6 @@ export function PoolGameView({
               setLivePocketedIds((prev) =>
                 prev.includes(ev.ballId) ? prev : [...prev, ev.ballId],
               );
-              setRecentPocketBallId(ev.ballId);
-              if (recentPocketTimerRef.current !== null) {
-                window.clearTimeout(recentPocketTimerRef.current);
-              }
-              recentPocketTimerRef.current = window.setTimeout(() => {
-                setRecentPocketBallId(null);
-              }, 950);
             }
           }
         }
@@ -1745,23 +1731,21 @@ export function PoolGameView({
     saveSelectedPoolCueId(cueId);
   }, []);
 
-  // Compute remaining 7 ball slots for Player 1 & Player 2 HUD pills
+  // Compute remaining group counts for compact Player 1 & Player 2 group pills
   const p1Group: PoolBallGroup | null = roomPoolState?.groups[String(seat0)] ?? null;
   const p2Group: PoolBallGroup | null = roomPoolState?.groups[String(seat1)] ?? null;
 
-  const p1Slots = useMemo(() => {
-    if (!roomPoolState || !p1Group) return null;
-    const allIds = getGroupBallIds(p1Group);
+  const p1RemainingCount = useMemo(() => {
+    if (!roomPoolState || !p1Group) return 7;
     const rem = getRemainingGroupBallIds(roomPoolState.balls, p1Group);
-    return { allIds, rem, onEight: rem.length === 0 };
-  }, [roomPoolState, p1Group]);
+    return rem.filter((id) => !livePocketedIds.includes(id)).length;
+  }, [roomPoolState, p1Group, livePocketedIds]);
 
-  const p2Slots = useMemo(() => {
-    if (!roomPoolState || !p2Group) return null;
-    const allIds = getGroupBallIds(p2Group);
+  const p2RemainingCount = useMemo(() => {
+    if (!roomPoolState || !p2Group) return 7;
     const rem = getRemainingGroupBallIds(roomPoolState.balls, p2Group);
-    return { allIds, rem, onEight: rem.length === 0 };
-  }, [roomPoolState, p2Group]);
+    return rem.filter((id) => !livePocketedIds.includes(id)).length;
+  }, [roomPoolState, p2Group, livePocketedIds]);
 
   const handlePlayerPillClick = (seat: RoomSeatIndex, name: string, e: React.MouseEvent) => {
     if (seat === localSeat) return;
@@ -1860,50 +1844,54 @@ export function PoolGameView({
   const p1Accuracy = computePlayerAccuracyPct(p1Stats);
   const p2Accuracy = computePlayerAccuracyPct(p2Stats);
 
-  const renderBallSlots = (
-    slots: { allIds: number[]; rem: number[]; onEight: boolean } | null,
+  const p1Muted =
+    !isSolo &&
+    (seat0 === localSeat
+      ? micMuted || !hasLocalMic
+      : Boolean(roomPlayers.find((p) => p.seat === seat0)?.micMuted));
+  const p2Muted =
+    !isSolo &&
+    (seat1 === localSeat
+      ? micMuted || !hasLocalMic
+      : Boolean(roomPlayers.find((p) => p.seat === seat1)?.micMuted));
+
+  const renderGroupPill = (
+    group: PoolBallGroup | null,
+    remainingCount: number,
+    testId: string,
   ) => {
-    if (!slots) {
-      return (
-        <div className="flex items-center gap-0.5 sm:gap-1" aria-label={t.poolOpenTable}>
-          {[0, 1, 2, 3, 4, 5, 6].map((idx) => (
-            <span
-              key={idx}
-              className="w-3.5 h-3.5 sm:w-4 sm:h-4 rounded-full bg-[#091321] border border-[#D4A43C]/35 shadow-[inset_0_1px_3px_rgba(0,0,0,0.75)]"
-            />
-          ))}
-        </div>
-      );
-    }
-    if (slots.onEight) {
-      return (
-        <div className="flex items-center gap-1.5">
-          <PoolBallMini ballId={8} size={17} />
-          <span className="text-[10px] font-extrabold text-[#F8D06B] uppercase tracking-wide whitespace-nowrap">
-            {t.poolEightBallShot}
-          </span>
-        </div>
-      );
-    }
+    const model = buildPoolGroupPill(group, remainingCount, lang);
+    const pillClasses =
+      model.kind === 'eight'
+        ? 'bg-[#1F2937] border-[#F5C76B]/75 text-[#FCE588]'
+        : model.kind === 'solids'
+          ? 'bg-[#1D3554]/90 border-[#F59E0B]/55 text-[#FDE68A]'
+          : model.kind === 'stripes'
+            ? 'bg-[#1D3554]/90 border-[#60A5FA]/55 text-[#DBEAFE]'
+            : 'bg-[#0B1727]/85 border-[#D4A43C]/35 text-[#CBD5E1]';
+
     return (
-      <div className="flex items-center gap-0.5 sm:gap-1">
-        {slots.allIds.map((id) => {
-          const isPocketed = !slots.rem.includes(id) || livePocketedIds.includes(id);
-          const isFreshPop = recentPocketBallId === id;
-          return (
-            <span
-              key={id}
-              className={`inline-flex items-center justify-center rounded-full p-[1px] transition-transform duration-300 ${
-                isFreshPop
-                  ? 'scale-125 bg-[#F5D37E]/30 ring-2 ring-[#F5C76B] shadow-[0_0_10px_rgba(245,199,107,0.65)]'
-                  : 'bg-[#091321] shadow-[inset_0_1px_3px_rgba(0,0,0,0.75)]'
-              }`}
-            >
-              <PoolBallMini ballId={id} size={isPortrait || isCssRotated90 ? 13 : 16} faded={isPocketed} />
-            </span>
-          );
-        })}
-      </div>
+      <span
+        data-testid={testId}
+        data-group-kind={model.kind}
+        className={`inline-flex items-center gap-1.5 text-[11px] font-semibold px-2 py-0.5 rounded-full border leading-none whitespace-nowrap max-w-full ${pillClasses}`}
+      >
+        {model.kind === 'solids' && (
+          <span
+            aria-hidden="true"
+            className="w-2.5 h-2.5 rounded-full shrink-0 bg-gradient-to-br from-[#FBBF24] to-[#DC2626] border border-white/40 shadow-[inset_0_1px_1px_rgba(255,255,255,0.55)]"
+          />
+        )}
+        {model.kind === 'stripes' && (
+          <span
+            aria-hidden="true"
+            className="relative w-3 h-2.5 rounded-full shrink-0 bg-[#FFFDF8] border border-white/60 overflow-hidden inline-flex items-center justify-center"
+          >
+            <span className="w-full h-[4px] bg-[#2563EB]" />
+          </span>
+        )}
+        <span className="truncate">{model.label}</span>
+      </span>
     );
   };
 
@@ -1911,34 +1899,6 @@ export function PoolGameView({
     livePocketedIds.length >= roomPoolState.pocketedOrder.length
       ? livePocketedIds
       : roomPoolState.pocketedOrder;
-
-  const renderCompactBallStrip = (
-    slots: { allIds: number[]; rem: number[]; onEight: boolean } | null,
-  ) => {
-    if (!slots) {
-      return (
-        <div className="flex items-center gap-0.5" aria-label={t.poolOpenTable}>
-          {[0, 1, 2, 3, 4, 5, 6].map((idx) => (
-            <span
-              key={idx}
-              className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-[#091321] border border-[#D4A43C]/35"
-            />
-          ))}
-        </div>
-      );
-    }
-    if (slots.onEight) {
-      return <PoolBallMini ballId={8} size={14} />;
-    }
-    return (
-      <div className="flex items-center gap-0.5">
-        {slots.allIds.map((id) => {
-          const isPocketed = !slots.rem.includes(id) || livePocketedIds.includes(id);
-          return <PoolBallMini key={id} ballId={id} size={12} faded={isPocketed} />;
-        })}
-      </div>
-    );
-  };
 
   const handleToggleBigScreen = () => {
     if (isMobilePortraitViewport) {
@@ -1981,10 +1941,10 @@ export function PoolGameView({
       {isPoolFullscreen && !isCssRotated90 ? (
         <header
           data-testid="pool-fullscreen-hud"
-          className="absolute top-0 inset-x-0 z-30 min-h-[42px] sm:min-h-[46px] backdrop-blur-md bg-[#0E1C2E]/90 border-b border-[#D4A43C]/45 shadow-[0_6px_18px_rgba(2,8,16,0.55)] flex items-center justify-between gap-1.5 px-2 sm:px-3 pt-[env(safe-area-inset-top)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] py-1"
+          className="absolute top-0 inset-x-0 z-30 min-h-[46px] sm:min-h-[50px] backdrop-blur-md bg-[#0E1C2E]/90 border-b border-[#D4A43C]/45 shadow-[0_6px_18px_rgba(2,8,16,0.55)] flex items-center justify-between gap-2 w-full px-2 sm:px-3 pt-[env(safe-area-inset-top)] pl-[max(0.5rem,env(safe-area-inset-left))] pr-[max(0.5rem,env(safe-area-inset-right))] py-1"
         >
-          {/* Left: Compact Lobby Back + Gold-Framed Player 1 Card */}
-          <div className="flex items-center gap-1.5 min-w-0">
+          {/* Left: Compact Lobby Back + Sleek 2-Row Player 1 Card */}
+          <div className="flex items-center gap-1.5 min-w-0 flex-1">
             {(isHost || isSolo) && (
               <button
                 type="button"
@@ -2002,7 +1962,7 @@ export function PoolGameView({
               data-testid="pool-player1-pill"
               data-reaction-target={`seat-${seat0}`}
               onClick={(e) => handlePlayerPillClick(seat0, name0, e)}
-              className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#13253C]/95 border transition-all min-w-0 ${
+              className={`flex items-center gap-2 px-2.5 py-1 rounded-2xl bg-[#13253C]/95 border transition-all min-w-0 max-w-[210px] ${
                 seat0 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
               } ${
                 p1Active
@@ -2010,7 +1970,7 @@ export function PoolGameView({
                   : 'border-[#D4A43C]/35 opacity-85'
               }`}
             >
-              <div className="relative shrink-0 scale-[0.82] -mx-0.5">
+              <div className="relative shrink-0 scale-[0.84] -mx-0.5">
                 <ShotClockAvatarRing
                   active={p1Active}
                   enabled={shotClockEnabled}
@@ -2019,23 +1979,30 @@ export function PoolGameView({
                 />
                 <PoolChibiAvatar variant="coral" initial={name0} active={p1Active} />
                 {p1Speaking && (
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#22C55E] border border-white" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border border-white" />
                 )}
               </div>
-              <div className="flex items-center gap-1.5 min-w-0">
-                <span className="text-[11px] font-extrabold text-[#FDF6E3] truncate max-w-[82px] sm:max-w-[104px] leading-tight">
-                  {name0}
-                </span>
-                <div className="hidden sm:flex items-center">{renderCompactBallStrip(p1Slots)}</div>
+              <div className="flex flex-col items-start gap-0.5 min-w-0">
+                <div className="flex items-center gap-1 min-w-0 max-w-full">
+                  <span className="text-[11px] font-extrabold text-[#FDF6E3] truncate leading-tight">
+                    {name0}
+                  </span>
+                  {p1Muted ? (
+                    <MicOff className="w-3 h-3 text-[#FCA5A5] shrink-0" aria-hidden="true" />
+                  ) : p1Speaking ? (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] shrink-0 animate-pulse" />
+                  ) : null}
+                </div>
+                {renderGroupPill(p1Group, p1RemainingCount, 'pool-p1-group-pill')}
               </div>
             </button>
           </div>
 
-          {/* Center: Gold-Emblem Turn & Shot Timer Badge + Live Pot Indicator */}
+          {/* Center: Unobstructed Gold-Emblem Turn & Shot Timer Badge + Live Pot Indicator */}
           <div className="flex items-center gap-1.5 shrink-0">
             <div
               data-testid="pool-center-timer-badge"
-              className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-gradient-to-b from-[#1D3554] to-[#0F2036] border border-[#D4A43C]/70 text-[#FCE7A8] shadow-[0_3px_12px_rgba(0,0,0,0.4)]"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-b from-[#1D3554] to-[#0F2036] border border-[#D4A43C]/70 text-[#FCE7A8] shadow-[0_3px_12px_rgba(0,0,0,0.4)]"
             >
               <Clock className="w-3 h-3 text-[#F5C76B]" />
               <span className="text-[10.5px] font-black tabular-nums whitespace-nowrap">
@@ -2045,14 +2012,14 @@ export function PoolGameView({
             <LivePotBadge activeStake={activeStake} compact />
           </div>
 
-          {/* Right: Gold-Framed Player 2 Card + Mic + Audio + Cue Rack + Spin + Exit Fullscreen */}
-          <div className="flex items-center gap-1.5 min-w-0">
+          {/* Right: Sleek 2-Row Player 2 Card + Mic + Audio + Cue Rack + Spin + Exit Fullscreen */}
+          <div className="flex items-center justify-end gap-1.5 min-w-0 flex-1">
             <button
               type="button"
               data-testid="pool-player2-pill"
               data-reaction-target={`seat-${seat1}`}
               onClick={(e) => handlePlayerPillClick(seat1, name1, e)}
-              className={`flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#13253C]/95 border transition-all min-w-0 ${
+              className={`flex items-center gap-2 px-2.5 py-1 rounded-2xl bg-[#13253C]/95 border transition-all min-w-0 max-w-[210px] ${
                 seat1 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
               } ${
                 p2Active
@@ -2060,13 +2027,20 @@ export function PoolGameView({
                   : 'border-[#D4A43C]/35 opacity-85'
               }`}
             >
-              <div className="flex items-center gap-1.5 min-w-0">
-                <div className="hidden sm:flex items-center">{renderCompactBallStrip(p2Slots)}</div>
-                <span className="text-[11px] font-extrabold text-[#FDF6E3] truncate max-w-[82px] sm:max-w-[104px] leading-tight">
-                  {name1}
-                </span>
+              <div className="flex flex-col items-end gap-0.5 min-w-0">
+                <div className="flex items-center gap-1 min-w-0 max-w-full">
+                  {p2Muted ? (
+                    <MicOff className="w-3 h-3 text-[#FCA5A5] shrink-0" aria-hidden="true" />
+                  ) : p2Speaking ? (
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#22C55E] shrink-0 animate-pulse" />
+                  ) : null}
+                  <span className="text-[11px] font-extrabold text-[#FDF6E3] truncate leading-tight">
+                    {name1}
+                  </span>
+                </div>
+                {renderGroupPill(p2Group, p2RemainingCount, 'pool-p2-group-pill')}
               </div>
-              <div className="relative shrink-0 scale-[0.82] -mx-0.5">
+              <div className="relative shrink-0 scale-[0.84] -mx-0.5">
                 <ShotClockAvatarRing
                   active={p2Active}
                   enabled={shotClockEnabled}
@@ -2075,7 +2049,7 @@ export function PoolGameView({
                 />
                 <PoolChibiAvatar variant="sky" initial={name1} active={p2Active} />
                 {p2Speaking && (
-                  <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-[#22C55E] border border-white" />
+                  <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border border-white" />
                 )}
               </div>
             </button>
@@ -2184,7 +2158,7 @@ export function PoolGameView({
               </button>
             )}
 
-            {/* Player 1 Gold-Framed Avatar Card */}
+            {/* Player 1 Sleek 2-Row Card */}
             <button
               type="button"
               data-testid="pool-player1-pill"
@@ -2192,7 +2166,7 @@ export function PoolGameView({
               onClick={(e) => handlePlayerPillClick(seat0, name0, e)}
               className={`group flex items-center gap-2 ${
                 isCssRotated90 ? 'px-2 py-1' : 'px-3 py-1.5'
-              } rounded-2xl bg-gradient-to-b from-[#172C47] to-[#0E1E32] border transition-all min-w-0 ${
+              } rounded-2xl bg-gradient-to-b from-[#172C47] to-[#0E1E32] border transition-all min-w-0 max-w-[230px] ${
                 seat0 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
               } ${
                 p1Active
@@ -2212,8 +2186,8 @@ export function PoolGameView({
                   <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-[#0E1E32]" />
                 )}
               </div>
-              <div className="flex flex-col items-start min-w-0">
-                <div className="flex items-center gap-1.5 max-w-[140px]">
+              <div className="flex flex-col items-start gap-1 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0 max-w-full">
                   {p1Active && (
                     <span
                       data-testid="pool-p1-turn-dot"
@@ -2223,18 +2197,18 @@ export function PoolGameView({
                   <span className="text-xs font-extrabold text-[#FDF7E7] truncate leading-tight">
                     {name0}
                   </span>
-                  {p1Group && (
-                    <span className="hidden md:inline text-[9px] font-bold text-[#F5C76B] uppercase">
-                      {p1Group === 'solids' ? t.poolSolids : t.poolStripes}
-                    </span>
-                  )}
+                  {p1Muted ? (
+                    <MicOff className="w-3 h-3 text-[#FCA5A5] shrink-0" aria-hidden="true" />
+                  ) : p1Speaking ? (
+                    <Mic className="w-3 h-3 text-[#4ADE80] shrink-0" aria-hidden="true" />
+                  ) : null}
                 </div>
-                <div className="mt-0.5">{renderBallSlots(p1Slots)}</div>
+                {renderGroupPill(p1Group, p1RemainingCount, 'pool-p1-group-pill')}
               </div>
             </button>
           </div>
 
-          {/* Center: Gold-Emblem Turn / Shot Timer Badge + Live Pot Indicator */}
+          {/* Center: Unobstructed Gold-Emblem Turn / Shot Timer Badge + Live Pot Indicator */}
           <div className="flex flex-col items-center justify-center shrink-0 px-1">
             {!isCssRotated90 && (
               <div className="hidden lg:block scale-[0.84] -my-1.5">
@@ -2267,8 +2241,8 @@ export function PoolGameView({
             </div>
           </div>
 
-          {/* Right: Gold-Framed Player 2 Card + Voice/Audio + Rules + Cue Selector + Spin Dial + Rotate/Fullscreen */}
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          {/* Right: Sleek 2-Row Player 2 Card + Voice/Audio + Rules + Cue Selector + Spin Dial + Rotate/Fullscreen */}
+          <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0">
             <button
               type="button"
               data-testid="pool-player2-pill"
@@ -2276,7 +2250,7 @@ export function PoolGameView({
               onClick={(e) => handlePlayerPillClick(seat1, name1, e)}
               className={`group flex items-center gap-2 ${
                 isCssRotated90 ? 'px-2 py-1' : 'px-3 py-1.5'
-              } rounded-2xl bg-gradient-to-b from-[#172C47] to-[#0E1E32] border transition-all min-w-0 ${
+              } rounded-2xl bg-gradient-to-b from-[#172C47] to-[#0E1E32] border transition-all min-w-0 max-w-[230px] ${
                 seat1 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
               } ${
                 p2Active
@@ -2284,13 +2258,13 @@ export function PoolGameView({
                   : 'border-[#D4A43C]/35 shadow-[0_4px_12px_rgba(2,8,16,0.4)] opacity-85'
               }`}
             >
-              <div className="flex flex-col items-end min-w-0">
-                <div className="flex items-center gap-1 max-w-[140px]">
-                  {p2Group && (
-                    <span className="hidden md:inline text-[9px] font-bold text-[#7CC4FA] uppercase">
-                      {p2Group === 'solids' ? t.poolSolids : t.poolStripes}
-                    </span>
-                  )}
+              <div className="flex flex-col items-end gap-1 min-w-0">
+                <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+                  {p2Muted ? (
+                    <MicOff className="w-3 h-3 text-[#FCA5A5] shrink-0" aria-hidden="true" />
+                  ) : p2Speaking ? (
+                    <Mic className="w-3 h-3 text-[#4ADE80] shrink-0" aria-hidden="true" />
+                  ) : null}
                   <span className="text-xs font-extrabold text-[#FDF7E7] truncate leading-tight">
                     {name1}
                   </span>
@@ -2301,7 +2275,7 @@ export function PoolGameView({
                     />
                   )}
                 </div>
-                <div className="mt-0.5">{renderBallSlots(p2Slots)}</div>
+                {renderGroupPill(p2Group, p2RemainingCount, 'pool-p2-group-pill')}
               </div>
               <div className={`relative shrink-0 ${isCssRotated90 ? 'scale-[0.86]' : ''}`}>
                 <ShotClockAvatarRing
@@ -2509,13 +2483,13 @@ export function PoolGameView({
               </div>
             </div>
 
-            <div className="grid grid-cols-2 gap-1.5">
+            <div className="flex items-center justify-between gap-2 w-full">
               <button
                 type="button"
                 data-testid="pool-player1-pill-mobile"
                 data-reaction-target={`seat-${seat0}`}
                 onClick={(e) => handlePlayerPillClick(seat0, name0, e)}
-                className={`flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-[#13253C] border min-w-0 ${
+                className={`flex-1 flex items-center gap-1.5 px-2 py-1 rounded-2xl bg-[#13253C] border min-w-0 ${
                   p1Active
                     ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/30 shadow-[0_0_12px_rgba(245,199,107,0.28)]'
                     : 'border-[#D4A43C]/35 opacity-85'
@@ -2533,13 +2507,18 @@ export function PoolGameView({
                     <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-[#13253C]" />
                   )}
                 </div>
-                <div className="flex flex-col items-start min-w-0 flex-1">
-                  <div className="flex items-center gap-1 max-w-full">
+                <div className="flex flex-col items-start gap-0.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-1 max-w-full min-w-0">
                     <span className="text-[11px] font-extrabold text-[#FDF7E7] truncate leading-tight">
                       {name0}
                     </span>
+                    {p1Muted ? (
+                      <MicOff className="w-3 h-3 text-[#FCA5A5] shrink-0" aria-hidden="true" />
+                    ) : p1Speaking ? (
+                      <Mic className="w-3 h-3 text-[#4ADE80] shrink-0" aria-hidden="true" />
+                    ) : null}
                   </div>
-                  <div className="mt-0.5">{renderBallSlots(p1Slots)}</div>
+                  {renderGroupPill(p1Group, p1RemainingCount, 'pool-p1-group-pill-mobile')}
                 </div>
               </button>
 
@@ -2548,19 +2527,24 @@ export function PoolGameView({
                 data-testid="pool-player2-pill-mobile"
                 data-reaction-target={`seat-${seat1}`}
                 onClick={(e) => handlePlayerPillClick(seat1, name1, e)}
-                className={`flex items-center justify-end gap-1.5 px-2 py-1 rounded-2xl bg-[#13253C] border min-w-0 ${
+                className={`flex-1 flex items-center justify-end gap-1.5 px-2 py-1 rounded-2xl bg-[#13253C] border min-w-0 ${
                   p2Active
                     ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/30 shadow-[0_0_12px_rgba(245,199,107,0.28)]'
                     : 'border-[#D4A43C]/35 opacity-85'
                 }`}
               >
-                <div className="flex flex-col items-end min-w-0 flex-1">
-                  <div className="flex items-center gap-1 max-w-full">
+                <div className="flex flex-col items-end gap-0.5 min-w-0 flex-1">
+                  <div className="flex items-center gap-1 max-w-full min-w-0">
+                    {p2Muted ? (
+                      <MicOff className="w-3 h-3 text-[#FCA5A5] shrink-0" aria-hidden="true" />
+                    ) : p2Speaking ? (
+                      <Mic className="w-3 h-3 text-[#4ADE80] shrink-0" aria-hidden="true" />
+                    ) : null}
                     <span className="text-[11px] font-extrabold text-[#FDF7E7] truncate leading-tight">
                       {name1}
                     </span>
                   </div>
-                  <div className="mt-0.5">{renderBallSlots(p2Slots)}</div>
+                  {renderGroupPill(p2Group, p2RemainingCount, 'pool-p2-group-pill-mobile')}
                 </div>
                 <div className="relative shrink-0">
                   <ShotClockAvatarRing

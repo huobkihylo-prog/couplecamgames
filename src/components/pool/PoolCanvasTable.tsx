@@ -1486,7 +1486,7 @@ export function PoolCanvasTable({
       );
       state.forbiddenTargetBallId = isAimingIllegal && aimRay ? aimRay.hitBallId : null;
 
-      // 4.5 Precision Aiming Arrow (rendered ONLY when guideEnabled / enableAimGuide is mutually agreed ON)
+      // 4.5 Subtle Translucent Line-Only Precision Guide (rendered ONLY when guideEnabled is ON; ZERO arrowheads)
       if (state.guideEnabled && canCheckTarget && state.canInteract && aimRay && cueBall) {
         const dxRay = aimRay.ghostX - cueBall.x;
         const dyRay = aimRay.ghostY - cueBall.y;
@@ -1499,109 +1499,62 @@ export function PoolCanvasTable({
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
 
-        // Primary dashed aiming line from cue ball to ghost-ball contact point
+        // Sleek translucent straight precision guide line from cue ball to contact point
         if (rayDist > lineStartOffset + 2) {
           const sx = cueBall.x + dirX * lineStartOffset;
           const sy = cueBall.y + dirY * lineStartOffset;
 
-          // Subtle contrast shadow beneath dashed line for legibility on all felt colors
           ctx.beginPath();
-          ctx.setLineDash([7, 6]);
-          ctx.moveTo(sx, sy);
-          ctx.lineTo(aimRay.ghostX, aimRay.ghostY);
-          ctx.strokeStyle = 'rgba(6, 14, 24, 0.36)';
-          ctx.lineWidth = 3.2;
-          ctx.stroke();
-
-          ctx.beginPath();
-          ctx.setLineDash([7, 6]);
           ctx.moveTo(sx, sy);
           ctx.lineTo(aimRay.ghostX, aimRay.ghostY);
           ctx.strokeStyle = isAimingIllegal
-            ? 'rgba(248, 113, 113, 0.72)'
-            : 'rgba(255, 252, 240, 0.88)';
-          ctx.lineWidth = 1.75;
+            ? 'rgba(239, 68, 68, 0.42)'
+            : 'rgba(255, 255, 255, 0.38)';
+          ctx.lineWidth = 1.8;
           ctx.stroke();
-          ctx.setLineDash([]);
         }
 
-        // Translucent ghost-ball impact outline at contact point
+        // Very subtle translucent ghost-ball contact outline at point of impact
         ctx.beginPath();
         ctx.arc(aimRay.ghostX, aimRay.ghostY, POOL_BALL_RADIUS, 0, Math.PI * 2);
-        ctx.fillStyle = isAimingIllegal
-          ? 'rgba(248, 113, 113, 0.13)'
-          : 'rgba(255, 252, 240, 0.13)';
-        ctx.fill();
         ctx.strokeStyle = isAimingIllegal
-          ? 'rgba(248, 113, 113, 0.8)'
-          : 'rgba(255, 252, 240, 0.85)';
-        ctx.lineWidth = 1.5;
+          ? 'rgba(239, 68, 68, 0.36)'
+          : 'rgba(255, 255, 255, 0.30)';
+        ctx.lineWidth = 1.25;
         ctx.stroke();
 
-        // Crisp center contact dot inside ghost ball
-        ctx.beginPath();
-        ctx.arc(aimRay.ghostX, aimRay.ghostY, 2.1, 0, Math.PI * 2);
-        ctx.fillStyle = isAimingIllegal
-          ? 'rgba(248, 113, 113, 0.9)'
-          : 'rgba(252, 229, 136, 0.95)';
-        ctx.fill();
-
-        const drawArrowhead = (tipX: number, tipY: number, ux: number, uy: number, color: string, len = 8.5) => {
-          const perpX = -uy;
-          const perpY = ux;
-          ctx.beginPath();
-          ctx.moveTo(tipX, tipY);
-          ctx.lineTo(tipX - ux * len + perpX * (len * 0.52), tipY - uy * len + perpY * (len * 0.52));
-          ctx.lineTo(tipX - ux * len - perpX * (len * 0.52), tipY - uy * len - perpY * (len * 0.52));
-          ctx.closePath();
-          ctx.fillStyle = color;
-          ctx.fill();
-        };
-
-        // Subtle cue-ball tangent vector or cushion rebound guide on the felt surface
+        // Subtle short translucent cue-ball tangent or cushion rebound segment (line-only, NO arrowhead)
         if (
           !isAimingIllegal &&
           aimRay.hitBallId !== null &&
           typeof aimRay.cueDeflectX === 'number' &&
           typeof aimRay.cueDeflectY === 'number'
         ) {
-          const cueDefLen = 34;
+          const cueDefLen = 28;
           ctx.beginPath();
-          ctx.setLineDash([4, 4]);
           ctx.moveTo(aimRay.ghostX, aimRay.ghostY);
           ctx.lineTo(
             aimRay.ghostX + aimRay.cueDeflectX * cueDefLen,
             aimRay.ghostY + aimRay.cueDeflectY * cueDefLen,
           );
-          ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
-          ctx.lineWidth = 1.35;
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.24)';
+          ctx.lineWidth = 1.25;
           ctx.stroke();
-          ctx.setLineDash([]);
         } else if (
           aimRay.hitBallId === null &&
           typeof aimRay.cushionReboundX === 'number' &&
           typeof aimRay.cushionReboundY === 'number'
         ) {
-          // Short cushion rebound guide arrow when aiming directly at a rail
-          const rebLen = 54;
-          const rEndX = aimRay.ghostX + aimRay.cushionReboundX * rebLen;
-          const rEndY = aimRay.ghostY + aimRay.cushionReboundY * rebLen;
+          const rebLen = 42;
           ctx.beginPath();
-          ctx.setLineDash([5, 5]);
           ctx.moveTo(aimRay.ghostX, aimRay.ghostY);
-          ctx.lineTo(rEndX, rEndY);
-          ctx.strokeStyle = 'rgba(255, 252, 240, 0.65)';
-          ctx.lineWidth = 1.5;
-          ctx.stroke();
-          ctx.setLineDash([]);
-          drawArrowhead(
-            rEndX + aimRay.cushionReboundX * 2,
-            rEndY + aimRay.cushionReboundY * 2,
-            aimRay.cushionReboundX,
-            aimRay.cushionReboundY,
-            'rgba(255, 252, 240, 0.72)',
-            7.5,
+          ctx.lineTo(
+            aimRay.ghostX + aimRay.cushionReboundX * rebLen,
+            aimRay.ghostY + aimRay.cushionReboundY * rebLen,
           );
+          ctx.strokeStyle = 'rgba(255, 255, 255, 0.30)';
+          ctx.lineWidth = 1.4;
+          ctx.stroke();
         }
 
         ctx.restore();
@@ -1614,7 +1567,7 @@ export function PoolCanvasTable({
         }
       }
 
-      // 5.2 Target-ball deflection arrow rendered crisp & unobstructed above felt balls when guideEnabled is ON
+      // 5.2 Subtle translucent target-ball deflection line (line-only, ZERO triangle arrowheads)
       if (
         state.guideEnabled &&
         canCheckTarget &&
@@ -1627,44 +1580,20 @@ export function PoolCanvasTable({
         typeof aimRay.targetDirX === 'number' &&
         typeof aimRay.targetDirY === 'number'
       ) {
-        const arrowLen = 78;
+        const deflectLen = 58;
         const tStartX = aimRay.targetBallX + aimRay.targetDirX * (POOL_BALL_RADIUS + 1.5);
         const tStartY = aimRay.targetBallY + aimRay.targetDirY * (POOL_BALL_RADIUS + 1.5);
-        const tEndX = tStartX + aimRay.targetDirX * arrowLen;
-        const tEndY = tStartY + aimRay.targetDirY * arrowLen;
-        const tipX = tEndX + aimRay.targetDirX * 2;
-        const tipY = tEndY + aimRay.targetDirY * 2;
-        const ux = aimRay.targetDirX;
-        const uy = aimRay.targetDirY;
-        const perpX = -uy;
-        const perpY = ux;
-        const headLen = 9.5;
+        const tEndX = tStartX + aimRay.targetDirX * deflectLen;
+        const tEndY = tStartY + aimRay.targetDirY * deflectLen;
 
         ctx.save();
         ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-
         ctx.beginPath();
         ctx.moveTo(tStartX, tStartY);
         ctx.lineTo(tEndX, tEndY);
-        ctx.strokeStyle = 'rgba(6, 14, 24, 0.45)';
-        ctx.lineWidth = 4;
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.36)';
+        ctx.lineWidth = 1.65;
         ctx.stroke();
-
-        ctx.beginPath();
-        ctx.moveTo(tStartX, tStartY);
-        ctx.lineTo(tEndX, tEndY);
-        ctx.strokeStyle = 'rgba(252, 229, 136, 0.96)';
-        ctx.lineWidth = 2.15;
-        ctx.stroke();
-
-        ctx.beginPath();
-        ctx.moveTo(tipX, tipY);
-        ctx.lineTo(tipX - ux * headLen + perpX * (headLen * 0.52), tipY - uy * headLen + perpY * (headLen * 0.52));
-        ctx.lineTo(tipX - ux * headLen - perpX * (headLen * 0.52), tipY - uy * headLen - perpY * (headLen * 0.52));
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(252, 229, 136, 0.98)';
-        ctx.fill();
         ctx.restore();
       }
 

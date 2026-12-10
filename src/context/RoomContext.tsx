@@ -16,6 +16,7 @@ import {
   type ConnectionStatus,
   type DiceSkin,
   type FloatingQuickReaction,
+  type KitchenChefGender,
   type MicAccessStatus,
   type ParchisiDiceCount,
   type ParchisiMode,
@@ -108,6 +109,7 @@ import {
   debitMatchEntryForPlayer,
   extractMatchOutcome,
   INITIAL_WALLET_COINS,
+  isCoopGame,
   loadPersistedWallet,
   normalizeStakeTier,
   resolveRoomAffordableStake,
@@ -135,7 +137,12 @@ import {
 } from '../utils/sessionPersistence';
 import { getMicAudioConstraints } from '../services/voiceCallLogic';
 import type { CasinoAnimationEvent } from '../components/CasinoBettingUI';
-import { loadGearPrefs, saveGearPrefs } from '../utils/gearPrefs';
+import {
+  loadGearPrefs,
+  loadKitchenChefGender,
+  saveGearPrefs,
+  saveKitchenChefGender,
+} from '../utils/gearPrefs';
 import {
   loadScoreboardStore,
   recordMatchScoreboardResult,
@@ -177,6 +184,8 @@ export interface RoomContextValue {
   setAiOpponentCount: (count: AiOpponentCount) => void;
   diceSkin: DiceSkin;
   setDiceSkin: (skin: DiceSkin) => void;
+  kitchenChefGender: KitchenChefGender;
+  setKitchenChefGender: (gender: KitchenChefGender) => void;
   connectionMode: ConnectionMode;
   connectionStatus: ConnectionStatus;
   statusMessage: string;
@@ -465,6 +474,9 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     const gear = loadGearPrefs();
     return gear.diceSkin !== 'simple' ? gear.diceSkin : loadPersistedDiceSkin();
   });
+  const [kitchenChefGender, setKitchenChefGenderState] = useState<KitchenChefGender>(() =>
+    loadKitchenChefGender(),
+  );
   const [aiOpponentCount, setAiOpponentCountState] = useState<AiOpponentCount>(1);
 
   const [hostName, setHostName] = useState<string>(() =>
@@ -607,6 +619,14 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     saveTitritSessionPatch({ avatar: skin });
     if (connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest') {
       serviceRef.current?.syncDiceSkin(skin);
+    }
+  }, []);
+
+  const setKitchenChefGender = useCallback((gender: KitchenChefGender) => {
+    const safe = saveKitchenChefGender(gender);
+    setKitchenChefGenderState(safe);
+    if (connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest') {
+      serviceRef.current?.syncChefGender(safe);
     }
   }, []);
 
@@ -768,6 +788,17 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       requestedOverride?: StakeTier,
     ): ActiveMatchStake => {
       try {
+        // Co-op games ('kitchen', 'onebody') strictly never use coin betting or stakes
+        if (isCoopGame(gameKey)) {
+          return createActiveMatchStake({
+            matchId,
+            gameKey,
+            entryBet: 0,
+            participantIds,
+            prevDebitedMatchIds: activeStakeRef.current?.debitedMatchIds,
+            prevSettledMatchIds: activeStakeRef.current?.settledMatchIds,
+          });
+        }
         const requested = requestedOverride ?? selectedStakeRef.current;
         const isSolo = connectionModeRef.current === 'solo';
         let effectiveBet: StakeTier = 0;
@@ -3282,10 +3313,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     buildInitialStakeForMatch,
   ]);
 
-  // 3. Idempotent local buy-in debit once per matchId
+  // 3. Idempotent local buy-in debit once per matchId (strictly competitive games only)
   useEffect(() => {
     if (connectionMode === 'idle') return;
-    if (!activeStake || activeStake.entryBet <= 0) return;
+    if (!activeStake || activeStake.entryBet <= 0 || isCoopGame(activeStake.gameKey)) return;
 
     const localPlayerId = seatToPlayerId(localSeat);
     const res = debitMatchEntryForPlayer(walletStateRef.current, activeStake, localPlayerId);
@@ -3319,15 +3350,10 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     }
   }, [activeStake, localSeat, connectionMode, triggerCasinoAnim]);
 
-  // 4. Idempotent Host/Solo match settlement + local payout credit across all 8 games
+  // 4. Idempotent Host/Solo match settlement + local payout credit across competitive games
   useEffect(() => {
     if (connectionMode === 'idle') return;
-    if (
-      !activeStake ||
-      (activeStake.entryBet <= 0 &&
-        activeStake.gameKey !== 'onebody' &&
-        activeStake.gameKey !== 'kitchen')
-    ) {
+    if (!activeStake || activeStake.entryBet <= 0 || isCoopGame(activeStake.gameKey)) {
       return;
     }
 
@@ -3537,6 +3563,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setAiOpponentCount,
       diceSkin,
       setDiceSkin,
+      kitchenChefGender,
+      setKitchenChefGender,
       connectionMode,
       connectionStatus,
       statusMessage,
@@ -3691,6 +3719,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       setAiOpponentCount,
       diceSkin,
       setDiceSkin,
+      kitchenChefGender,
+      setKitchenChefGender,
       connectionMode,
       connectionStatus,
       statusMessage,

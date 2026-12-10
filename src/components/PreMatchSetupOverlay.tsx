@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { Check, Crown, Dices, Sparkles } from 'lucide-react';
-import type { DiceSkin } from '../types/duoplay';
+import type { DiceSkin, KitchenChefGender } from '../types/duoplay';
 import type { PoolTableSkin } from '../game/poolTypes';
 import { MIRAGE_MASKS, type MirageMaskId } from '../game/mirageTypes';
 import {
@@ -34,13 +34,6 @@ import type { OneBodyMapChoice, OneBodyMapId } from '../games/onebody/oneBodyMap
 import { OneBodyMapSelector } from '../games/onebody/OneBodyMapSelector';
 import type { KitchenMapChoice, KitchenMapId } from '../games/kitchen/kitchenMap';
 import { KitchenMapSelector } from '../games/kitchen/KitchenMapSelector';
-import {
-  STAKE_TIERS,
-  canAffordStake,
-  computeKitchenCoopPayout,
-  type StakeTier,
-} from '../game/coinsEngine';
-import { CasinoChipSvg, GoldCoinSvg } from './CasinoBettingUI';
 
 type PreMatchSetupOverlayProps =
   | {
@@ -102,9 +95,8 @@ type PreMatchSetupOverlayProps =
       selectedMapChoice: KitchenMapChoice;
       onSelectMapChoice: (choice: KitchenMapChoice) => void;
       activeMapId?: KitchenMapId;
-      selectedStake: StakeTier;
-      walletCoins: number;
-      onSelectStake: (tier: StakeTier) => void;
+      selectedChefGender: KitchenChefGender;
+      onSelectChefGender: (gender: KitchenChefGender) => void;
       isHostOrAi: boolean;
       onStartMatch: () => void;
       onBackToLobby?: () => void;
@@ -542,87 +534,64 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
                   variant="riad"
                   testIdPrefix="prematch-kitchen-map"
                 />
-                <div className="rounded-2xl bg-[#143D3B] border border-[#E5B53B]/45 p-3 space-y-2.5 text-[#FFFDF9]">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-black text-[#FFE596]">
-                      {t.tableStakesLabel}
-                    </span>
-                    <span
-                      dir="ltr"
-                      className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-white/10 border border-[#E5B53B]/45 text-[11px] font-black text-[#FFF7D6] tabular-nums"
-                    >
-                      <GoldCoinSvg size={13} />
-                      {props.walletCoins.toLocaleString('en-US')}
-                    </span>
-                  </div>
 
+                {/* Selectable 3D Moroccan Chef Character (Boy Chef / Girl Chef — available to ALL players) */}
+                <div
+                  data-testid="prematch-kitchen-chef-selector"
+                  className="rounded-2xl bg-[#FAF6EE] border border-[#E6DAC6] p-3 space-y-2"
+                >
+                  <p className="text-xs font-black text-[#143D3B]">
+                    {t.kitchenChefGenderTitle}
+                  </p>
                   <div
                     role="radiogroup"
-                    aria-label={t.tableStakesLabel}
-                    className="grid grid-cols-5 gap-1.5"
+                    aria-label={t.kitchenChefGenderTitle}
+                    className="grid grid-cols-2 gap-2"
                   >
-                    {STAKE_TIERS.map((tier) => {
-                      const active = props.selectedStake === tier;
-                      const affordable = canAffordStake(props.walletCoins, tier);
-                      const disabled = !props.isHostOrAi || !affordable;
+                    {(
+                      [
+                        {
+                          id: 'boy' as const,
+                          emoji: '👨‍🍳',
+                          label: t.kitchenChefBoyLabel,
+                          accent: 'from-[#0F766E] to-[#115E59]',
+                        },
+                        {
+                          id: 'girl' as const,
+                          emoji: '👩‍🍳',
+                          label: t.kitchenChefGirlLabel,
+                          accent: 'from-[#DB2777] to-[#BE185D]',
+                        },
+                      ] as const
+                    ).map((opt) => {
+                      const active = props.selectedChefGender === opt.id;
                       return (
                         <button
-                          key={tier}
+                          key={opt.id}
                           type="button"
                           role="radio"
                           aria-checked={active}
-                          data-testid={`prematch-kitchen-stake-${tier}`}
-                          disabled={disabled}
+                          data-testid={`prematch-kitchen-chef-${opt.id}`}
                           onClick={() => {
                             soundFx.click();
-                            props.onSelectStake(tier);
+                            props.onSelectChefGender(opt.id);
                           }}
-                          className={`rounded-2xl border px-1 py-2 flex flex-col items-center justify-center gap-1 transition-all ${
+                          className={`relative min-h-[46px] rounded-2xl border-2 px-3 py-2 flex items-center justify-center gap-2 text-xs sm:text-sm font-black transition-all cursor-pointer ${
                             active
-                              ? 'bg-white/20 border-[#E5B53B] ring-2 ring-[#E5B53B]/45 -translate-y-0.5 shadow-[0_8px_16px_rgba(229,181,59,0.22)]'
-                              : affordable
-                                ? 'bg-white/8 border-white/15 hover:bg-white/14 hover:border-[#E5B53B]/55'
-                                : 'bg-white/4 border-white/8 opacity-40'
-                          } ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                              ? `bg-gradient-to-r ${opt.accent} border-[#E5B53B] text-white ring-2 ring-[#E5B53B]/45 shadow-md`
+                              : 'bg-white border-[#E6DAC6] text-[#143D3B] hover:border-[#143D3B]/45'
+                          }`}
                         >
-                          <CasinoChipSvg
-                            tier={tier}
-                            size={32}
-                            labelOverride={tier === 0 ? '0' : String(tier)}
-                          />
-                          <span className="text-[10px] font-extrabold text-[#FFFDF9] tabular-nums leading-none">
-                            {tier === 0 ? t.casinoStakeFreeLabel : String(tier)}
+                          <span className="text-lg leading-none" aria-hidden="true">
+                            {opt.emoji}
                           </span>
+                          <span className="truncate">{opt.label}</span>
+                          {active && (
+                            <Check className="w-3.5 h-3.5 text-[#FEF08A] stroke-[3] shrink-0" />
+                          )}
                         </button>
                       );
                     })}
-                  </div>
-
-                  <div className="rounded-xl bg-black/20 border border-[#E5B53B]/30 px-2.5 py-2 space-y-1">
-                    <p className="text-[11px] font-extrabold text-[#FFE596]">
-                      {props.selectedStake > 0
-                        ? t.kitchenStakePayoutPreview
-                        : t.kitchenFreeTipPreview}
-                    </p>
-                    <div className="grid grid-cols-3 gap-1.5 pt-0.5" dir="ltr">
-                      {([1, 2, 3] as const).map((star) => {
-                        const reward = computeKitchenCoopPayout(props.selectedStake, star);
-                        return (
-                          <div
-                            key={star}
-                            className="rounded-lg bg-white/8 border border-white/12 px-2 py-1 text-center"
-                          >
-                            <div className="text-[10px] font-black text-[#FACC15] leading-none">
-                              {'★'.repeat(star)}
-                            </div>
-                            <div className="mt-1 inline-flex items-center justify-center gap-0.5 text-[11px] font-black text-white tabular-nums leading-none">
-                              <span>+{reward}</span>
-                              <GoldCoinSvg size={11} />
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
                   </div>
                 </div>
               </div>
@@ -716,18 +685,6 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
               </p>
             )}
 
-            {props.mode === 'kitchen' &&
-              props.selectedStake > 0 &&
-              !canAffordStake(props.walletCoins, props.selectedStake) && (
-                <p
-                  role="alert"
-                  data-testid="prematch-kitchen-insufficient-coins"
-                  className="text-xs font-extrabold text-center text-[#B91C1C] bg-[#FEE2E2] border border-[#FCA5A5] rounded-xl px-3 py-2"
-                >
-                  {t.casinoInsufficientShort}
-                </p>
-              )}
-
             {/* Primary Coral Launch / Ready CTA */}
             <div className="flex items-center gap-2">
               {(props.mode === 'impostor' || props.mode === 'onebody' || props.mode === 'kitchen') &&
@@ -748,13 +705,10 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
                 type="button"
                 data-testid={`prematch-confirm-${props.mode}`}
                 disabled={
-                  ((props.mode === 'impostor' ||
+                  (props.mode === 'impostor' ||
                     props.mode === 'onebody' ||
                     props.mode === 'kitchen') &&
-                    !props.isHostOrAi) ||
-                  (props.mode === 'kitchen' &&
-                    props.selectedStake > 0 &&
-                    !canAffordStake(props.walletCoins, props.selectedStake))
+                  !props.isHostOrAi
                 }
                 onClick={() => {
                   soundFx.click();
@@ -769,13 +723,10 @@ export function PreMatchSetupOverlay(props: PreMatchSetupOverlayProps) {
                   }
                 }}
                 className={`btn-shine tactile-btn-coral flex-1 min-h-[48px] rounded-2xl text-sm sm:text-base font-black tracking-tight flex items-center justify-center gap-2 ${
-                  ((props.mode === 'impostor' ||
+                  (props.mode === 'impostor' ||
                     props.mode === 'onebody' ||
                     props.mode === 'kitchen') &&
-                    !props.isHostOrAi) ||
-                  (props.mode === 'kitchen' &&
-                    props.selectedStake > 0 &&
-                    !canAffordStake(props.walletCoins, props.selectedStake))
+                  !props.isHostOrAi
                     ? 'opacity-65 cursor-not-allowed'
                     : 'cursor-pointer'
                 }`}

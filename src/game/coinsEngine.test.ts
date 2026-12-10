@@ -346,16 +346,17 @@ test('onebody co-op VIP coin payouts scale by heist grade (staked & free mode), 
   assert.equal(settledWin.settledNow, true);
   assert.deepEqual(settledWin.payouts, { 'seat-0': 200, 'seat-1': 200, 'seat-2': 200 });
 
-  // Double credit guard on same matchId
+  // Co-op games (onebody) never debit VIP coin buy-ins; double credit guard still protects same matchId
   const afterBuyIn = debitMatchEntryForPlayer(createDefaultWalletState(), staked, 'seat-0');
-  assert.equal(afterBuyIn.wallet.coins, 900);
+  assert.equal(afterBuyIn.debited, false);
+  assert.equal(afterBuyIn.wallet.coins, 1000);
   const firstCredit = creditMatchPayoutForPlayer(afterBuyIn.wallet, settledWin.stake, 'seat-0');
   assert.equal(firstCredit.credited, true);
   assert.equal(firstCredit.amount, 200);
-  assert.equal(firstCredit.wallet.coins, 1100);
+  assert.equal(firstCredit.wallet.coins, 1200);
   const secondCredit = creditMatchPayoutForPlayer(firstCredit.wallet, settledWin.stake, 'seat-0');
   assert.equal(secondCredit.credited, false);
-  assert.equal(secondCredit.wallet.coins, 1100);
+  assert.equal(secondCredit.wallet.coins, 1200);
 
   // Free Mode Victory grants +30 for Grade A to all teammates
   const freeStake = createActiveMatchStake({

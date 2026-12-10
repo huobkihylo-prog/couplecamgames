@@ -31,6 +31,13 @@ export type CasinoGameKey =
   | 'onebody'
   | 'kitchen';
 
+/** Co-op games that strictly never use Coin Betting / stakes */
+export const COOP_GAMES = new Set<CasinoGameKey>(['kitchen', 'onebody']);
+
+export function isCoopGame(gameKey: string | null | undefined): boolean {
+  return Boolean(gameKey && COOP_GAMES.has(gameKey as CasinoGameKey));
+}
+
 export type KitchenStarRating = 0 | 1 | 2 | 3;
 
 export const ONEBODY_GRADE_MULTIPLIERS: Record<HeistGrade, number> = {
@@ -314,7 +321,7 @@ export function debitMatchEntryForPlayer(
   stake: ActiveMatchStake | null | undefined,
   localPlayerId: string,
 ): { wallet: PersistedWalletState; debited: boolean; amount: number } {
-  if (!stake || stake.entryBet <= 0 || !stake.matchId) {
+  if (!stake || stake.entryBet <= 0 || !stake.matchId || isCoopGame(stake.gameKey)) {
     return { wallet, debited: false, amount: 0 };
   }
   if (!stake.participantIds.includes(localPlayerId)) {

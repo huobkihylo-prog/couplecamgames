@@ -409,23 +409,23 @@ service cloud.firestore {
         data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 32 &&
         data.guestName is string && data.guestName.size() <= 32 &&
         (!('players' in data) || isValidPlayersMap(data.players)) &&
-        (!('presence' in data) || isValidPresenceMap(data.presence)) &&
-        (!('originalHostId' in data) || isValidHostIdField(data.originalHostId)) &&
-        (!('hostId' in data) || isValidHostIdField(data.hostId)) &&
-        (!('readyMap' in data) || isValidSmallMap(data.readyMap)) &&
-        (!('selectedLobbyGame' in data) || isValidActiveGame(data.selectedLobbyGame)) &&
-        (!('poolAimVotes' in data) || isValidSmallMap(data.poolAimVotes)) &&
-        (!('sessionScores' in data) || isValidSmallMap(data.sessionScores)) &&
-        (!('scoredMatchIds' in data) || isValidScoredMatchIds(data.scoredMatchIds)) &&
+        isValidPresenceMap(data.get('presence', null)) &&
+        isValidHostIdField(data.get('originalHostId', null)) &&
+        isValidHostIdField(data.get('hostId', null)) &&
+        isValidSmallMap(data.get('readyMap', null)) &&
+        isValidActiveGame(data.get('selectedLobbyGame', null)) &&
+        isValidSmallMap(data.get('poolAimVotes', null)) &&
+        isValidSmallMap(data.get('sessionScores', null)) &&
+        isValidScoredMatchIds(data.get('scoredMatchIds', null)) &&
         data.status in ['waiting', 'connected', 'playing', 'closed'] &&
         isValidActiveGame(data.activeGame) &&
-        (!('matchId' in data) || data.matchId == null || (data.matchId is string && data.matchId.size() <= 80)) &&
-        (!('startedAt' in data) || data.startedAt == null || data.startedAt is int) &&
-        (!('matchEnded' in data) || data.matchEnded is bool) &&
+        (data.get('matchId', null) == null || (data.matchId is string && data.matchId.size() <= 80)) &&
+        (data.get('startedAt', null) == null || data.startedAt is int) &&
+        data.get('matchEnded', false) is bool &&
         data.scores is map && data.scores.size() <= 16 &&
         data.diceCount in [1, 2] &&
-        (!('gameMode' in data) || isValidGameMode(data.gameMode)) &&
-        (!('selectedStake' in data) || isValidSelectedStake(data.selectedStake)) &&
+        isValidGameMode(data.get('gameMode', '1v1')) &&
+        isValidSelectedStake(data.get('selectedStake', 0)) &&
         data.webrtcGen is int && data.webrtcGen >= 0 && data.webrtcGen <= 1000 &&
         data.hostHasAudio is bool && data.guestHasAudio is bool &&
         data.hostMicMuted is bool && data.guestMicMuted is bool &&
@@ -440,6 +440,7 @@ service cloud.firestore {
           'hostCandidates', 'guestCandidates'
         ]) &&
         v.sessionId is string && v.sessionId.size() >= 1 && v.sessionId.size() <= 64 &&
+        (!('restartNonce' in v) || (v.restartNonce is int && v.restartNonce >= 0 && v.restartNonce <= 1000)) &&
         isValidSdp(v.offer, 'offer') &&
         isValidSdp(v.answer, 'answer') &&
         v.hostCandidates is list && v.hostCandidates.size() <= 80 &&
@@ -500,69 +501,88 @@ service cloud.firestore {
       );
     }
 
-    function isValidRoom(data) {
+    // Single-pass expression-budgeted create validator: avoids calling incoming() 30+ times or invoking state validators on null fields
+    function isValidRoomCreate(data) {
       return isValidRoomCore(data) &&
-        (!('gameState' in data) || isValidGameState(data.gameState, data.diceCount)) &&
-        (!('monopolyState' in data) || isValidMonopolyState(data.monopolyState)) &&
-        (!('mirageState' in data) || isValidMirageState(data.mirageState)) &&
-        (!('poolState' in data) || isValidPoolState(data.poolState)) &&
-        (!('hez2State' in data) || isValidHez2State(data.hez2State)) &&
-        (!('impostorState' in data) || isValidImpostorState(data.impostorState)) &&
-        (!('onebodyState' in data) || isValidOneBodyState(data.onebodyState)) &&
-        (!('kitchenState' in data) || isValidKitchenState(data.kitchenState)) &&
-        (!('activeStake' in data) || isValidActiveStake(data.activeStake)) &&
-        (!('voice' in data) || isValidVoiceField(data.voice)) &&
-        (!('voicePairs' in data) || isValidVoicePairs(data.voicePairs)) &&
-        (!('latestReaction' in data) || isValidLatestReaction(data.latestReaction)) &&
-        (!('offer' in data) || isValidSdp(data.offer, 'offer')) &&
-        (!('answer' in data) || isValidSdp(data.answer, 'answer'));
+        data.status == 'waiting' &&
+        data.activeGame == null &&
+        data.guestName == '' &&
+        data.webrtcGen == 0 &&
+        data.createdAt == request.time &&
+        data.updatedAt == request.time &&
+        data.get('gameState', null) == null &&
+        data.get('monopolyState', null) == null &&
+        data.get('mirageState', null) == null &&
+        data.get('poolState', null) == null &&
+        data.get('hez2State', null) == null &&
+        data.get('impostorState', null) == null &&
+        data.get('onebodyState', null) == null &&
+        data.get('kitchenState', null) == null &&
+        data.get('activeStake', null) == null &&
+        data.get('voice', null) == null &&
+        data.get('voicePairs', null) == null &&
+        data.get('latestReaction', null) == null &&
+        data.get('offer', null) == null &&
+        data.get('answer', null) == null;
     }
 
     // Expression-budgeted partial-update validator: only validates changed fields while enforcing strict invariants
     function isValidChangedRoomFields(next, changed) {
-      return (!changed.hasAny(['status']) || next.status in ['waiting', 'connected', 'playing', 'closed']) &&
-        (!changed.hasAny(['activeGame']) || isValidActiveGame(next.activeGame)) &&
-        (!changed.hasAny(['guestName']) || (next.guestName is string && next.guestName.size() <= 32)) &&
-        (!changed.hasAny(['players']) || isValidPlayersMap(next.players)) &&
-        (!changed.hasAny(['presence']) || isValidPresenceMap(next.presence)) &&
-        (!changed.hasAny(['originalHostId']) || isValidHostIdField(next.originalHostId)) &&
-        (!changed.hasAny(['hostId']) || isValidHostIdField(next.hostId)) &&
-        (!changed.hasAny(['readyMap']) || isValidSmallMap(next.readyMap)) &&
-        (!changed.hasAny(['selectedLobbyGame']) || isValidActiveGame(next.selectedLobbyGame)) &&
-        (!changed.hasAny(['poolAimVotes']) || isValidSmallMap(next.poolAimVotes)) &&
-        (!changed.hasAny(['sessionScores']) || isValidSmallMap(next.sessionScores)) &&
-        (!changed.hasAny(['scoredMatchIds']) || isValidScoredMatchIds(next.scoredMatchIds)) &&
-        (!changed.hasAny(['matchId']) || next.matchId == null || (next.matchId is string && next.matchId.size() <= 80)) &&
-        (!changed.hasAny(['startedAt']) || next.startedAt == null || next.startedAt is int) &&
-        (!changed.hasAny(['matchEnded']) || next.matchEnded is bool) &&
-        (!changed.hasAny(['scores']) || (next.scores is map && next.scores.size() <= 16)) &&
-        (!changed.hasAny(['diceCount']) || next.diceCount in [1, 2]) &&
-        (!changed.hasAny(['gameMode']) || isValidGameMode(next.gameMode)) &&
-        (!changed.hasAny(['selectedStake']) || isValidSelectedStake(next.selectedStake)) &&
-        (!changed.hasAny(['gameState', 'diceCount']) || !('gameState' in next) || isValidGameState(next.gameState, next.diceCount)) &&
-        (!changed.hasAny(['monopolyState']) || !('monopolyState' in next) || isValidMonopolyState(next.monopolyState)) &&
-        (!changed.hasAny(['mirageState']) || !('mirageState' in next) || isValidMirageState(next.mirageState)) &&
-        (!changed.hasAny(['poolState']) || !('poolState' in next) || isValidPoolState(next.poolState)) &&
-        (!changed.hasAny(['hez2State']) || !('hez2State' in next) || isValidHez2State(next.hez2State)) &&
-        (!changed.hasAny(['impostorState']) || !('impostorState' in next) || isValidImpostorState(next.impostorState)) &&
-        (!changed.hasAny(['onebodyState']) || !('onebodyState' in next) || isValidOneBodyState(next.onebodyState)) &&
-        (!changed.hasAny(['kitchenState']) || !('kitchenState' in next) || isValidKitchenState(next.kitchenState)) &&
-        (!changed.hasAny(['activeStake']) || !('activeStake' in next) || isValidActiveStake(next.activeStake)) &&
-        (!changed.hasAny(['voice']) || !('voice' in next) || isValidVoiceField(next.voice)) &&
-        (!changed.hasAny(['voicePairs']) || !('voicePairs' in next) || isValidVoicePairs(next.voicePairs)) &&
-        (!changed.hasAny(['latestReaction']) || !('latestReaction' in next) || isValidLatestReaction(next.latestReaction)) &&
-        (!changed.hasAny(['offer']) || !('offer' in next) || isValidSdp(next.offer, 'offer')) &&
-        (!changed.hasAny(['answer']) || !('answer' in next) || isValidSdp(next.answer, 'answer'));
+      return (!('status' in changed) || next.status in ['waiting', 'connected', 'playing', 'closed']) &&
+        (!('activeGame' in changed) || isValidActiveGame(next.activeGame)) &&
+        (!('guestName' in changed) || (next.guestName is string && next.guestName.size() <= 32)) &&
+        (!('players' in changed) || isValidPlayersMap(next.players)) &&
+        (!('presence' in changed) || isValidPresenceMap(next.get('presence', null))) &&
+        (!('originalHostId' in changed) || isValidHostIdField(next.get('originalHostId', null))) &&
+        (!('hostId' in changed) || isValidHostIdField(next.get('hostId', null))) &&
+        (!('readyMap' in changed) || isValidSmallMap(next.get('readyMap', null))) &&
+        (!('selectedLobbyGame' in changed) || isValidActiveGame(next.get('selectedLobbyGame', null))) &&
+        (!('poolAimVotes' in changed) || isValidSmallMap(next.get('poolAimVotes', null))) &&
+        (!('sessionScores' in changed) || isValidSmallMap(next.get('sessionScores', null))) &&
+        (!('scoredMatchIds' in changed) || isValidScoredMatchIds(next.get('scoredMatchIds', null))) &&
+        (!('matchId' in changed) || next.get('matchId', null) == null || (next.matchId is string && next.matchId.size() <= 80)) &&
+        (!('startedAt' in changed) || next.get('startedAt', null) == null || next.startedAt is int) &&
+        (!('matchEnded' in changed) || next.matchEnded is bool) &&
+        (!('scores' in changed) || (next.scores is map && next.scores.size() <= 16)) &&
+        (!('diceCount' in changed) || next.diceCount in [1, 2]) &&
+        (!('gameMode' in changed) || isValidGameMode(next.gameMode)) &&
+        (!('selectedStake' in changed) || isValidSelectedStake(next.selectedStake)) &&
+        (!('gameState' in changed || 'diceCount' in changed) || isValidGameState(next.get('gameState', null), next.diceCount)) &&
+        (!('monopolyState' in changed) || isValidMonopolyState(next.get('monopolyState', null))) &&
+        (!('mirageState' in changed) || isValidMirageState(next.get('mirageState', null))) &&
+        (!('poolState' in changed) || isValidPoolState(next.get('poolState', null))) &&
+        (!('hez2State' in changed) || isValidHez2State(next.get('hez2State', null))) &&
+        (!('impostorState' in changed) || isValidImpostorState(next.get('impostorState', null))) &&
+        (!('onebodyState' in changed) || isValidOneBodyState(next.get('onebodyState', null))) &&
+        (!('kitchenState' in changed) || isValidKitchenState(next.get('kitchenState', null))) &&
+        (!('activeStake' in changed) || isValidActiveStake(next.get('activeStake', null))) &&
+        (!('voice' in changed) || isValidVoiceField(next.get('voice', null))) &&
+        (!('voicePairs' in changed) || isValidVoicePairs(next.get('voicePairs', null))) &&
+        (!('latestReaction' in changed) || isValidLatestReaction(next.get('latestReaction', null))) &&
+        (!('offer' in changed) || isValidSdp(next.get('offer', null), 'offer')) &&
+        (!('answer' in changed) || isValidSdp(next.get('answer', null), 'answer'));
     }
 
-    // Evaluates all allowed room state transitions well under Firestore's 1,000-expression limit
+    function allGameStatesCleared(next) {
+      return next.get('gameState', null) == null &&
+        next.get('monopolyState', null) == null &&
+        next.get('mirageState', null) == null &&
+        next.get('poolState', null) == null &&
+        next.get('hez2State', null) == null &&
+        next.get('impostorState', null) == null &&
+        next.get('onebodyState', null) == null &&
+        next.get('kitchenState', null) == null &&
+        next.get('activeStake', null) == null;
+    }
+
+    // Evaluates all allowed room state transitions well under Firestore's 1,000-expression limit.
+    // Every action branch enforces a strict `changed.hasOnly([...])` subset of allowed room keys.
     function isValidRoomUpdate(prev, next) {
       let changed = next.diff(prev).affectedKeys();
-      return hasValidRoomKeys(next) &&
-        prev.status != 'closed' &&
+      return prev.status != 'closed' &&
         next.createdAt == prev.createdAt &&
         next.hostName == prev.hostName &&
-        (!('originalHostId' in prev) || prev.originalHostId == null || next.originalHostId == prev.originalHostId) &&
+        (prev.get('originalHostId', null) == null || next.get('originalHostId', null) == prev.originalHostId) &&
         next.updatedAt == request.time &&
         isValidChangedRoomFields(next, changed) && (
           // Action 5P: Isolated per-player presence heartbeat
@@ -584,17 +604,17 @@ service cloud.firestore {
               'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
               'matchId', 'startedAt', 'matchEnded', 'scores', 'sessionScores', 'scoredMatchIds', 'activeStake', 'updatedAt'
             ]) &&
-            (!changed.hasAny(['gameState']) || !('gameState' in prev) || isMonotonicGameState(prev.gameState, next.gameState)) &&
-            (!changed.hasAny(['monopolyState']) || !('monopolyState' in prev) || isMonotonicGameState(prev.monopolyState, next.monopolyState)) &&
-            (!changed.hasAny(['mirageState']) || !('mirageState' in prev) || isMonotonicGameState(prev.mirageState, next.mirageState)) &&
-            (!changed.hasAny(['poolState']) || !('poolState' in prev) || isMonotonicGameState(prev.poolState, next.poolState)) &&
-            (!changed.hasAny(['hez2State']) || !('hez2State' in prev) || isMonotonicGameState(prev.hez2State, next.hez2State)) &&
-            (!changed.hasAny(['impostorState']) || !('impostorState' in prev) || isMonotonicTurnState(prev.impostorState, next.impostorState)) &&
-            (!changed.hasAny(['onebodyState']) || !('onebodyState' in prev) || isMonotonicOneBodyState(prev.onebodyState, next.onebodyState))
+            (!('gameState' in changed) || isMonotonicGameState(prev.get('gameState', null), next.get('gameState', null))) &&
+            (!('monopolyState' in changed) || isMonotonicGameState(prev.get('monopolyState', null), next.get('monopolyState', null))) &&
+            (!('mirageState' in changed) || isMonotonicGameState(prev.get('mirageState', null), next.get('mirageState', null))) &&
+            (!('poolState' in changed) || isMonotonicGameState(prev.get('poolState', null), next.get('poolState', null))) &&
+            (!('hez2State' in changed) || isMonotonicGameState(prev.get('hez2State', null), next.get('hez2State', null))) &&
+            (!('impostorState' in changed) || isMonotonicTurnState(prev.get('impostorState', null), next.get('impostorState', null))) &&
+            (!('onebodyState' in changed) || isMonotonicOneBodyState(prev.get('onebodyState', null), next.get('onebodyState', null)))
           ) ||
           // Action 2B: Host atomically launches any of the 8 games from Room Menu (or fresh launch after ended match)
           (
-            (prev.activeGame == null || ('matchEnded' in prev && prev.matchEnded == true)) &&
+            (prev.activeGame == null || prev.get('matchEnded', false) == true) &&
             next.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'] &&
             next.status == 'playing' &&
             next.guestName == prev.guestName &&
@@ -634,15 +654,7 @@ service cloud.firestore {
             next.activeGame == null &&
             next.status in ['waiting', 'connected'] &&
             next.guestName == prev.guestName &&
-            (!('gameState' in next) || next.gameState == null) &&
-            (!('monopolyState' in next) || next.monopolyState == null) &&
-            (!('mirageState' in next) || next.mirageState == null) &&
-            (!('poolState' in next) || next.poolState == null) &&
-            (!('hez2State' in next) || next.hez2State == null) &&
-            (!('impostorState' in next) || next.impostorState == null) &&
-            (!('onebodyState' in next) || next.onebodyState == null) &&
-            (!('kitchenState' in next) || next.kitchenState == null) &&
-            (!('activeStake' in next) || next.activeStake == null) &&
+            allGameStatesCleared(next) &&
             changed.hasOnly([
               'activeGame', 'status', 'matchId', 'startedAt', 'matchEnded', 'readyMap',
               'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
@@ -678,15 +690,7 @@ service cloud.firestore {
           (
             next.status == 'closed' &&
             next.activeGame == null &&
-            (!('gameState' in next) || next.gameState == null) &&
-            (!('monopolyState' in next) || next.monopolyState == null) &&
-            (!('mirageState' in next) || next.mirageState == null) &&
-            (!('poolState' in next) || next.poolState == null) &&
-            (!('hez2State' in next) || next.hez2State == null) &&
-            (!('impostorState' in next) || next.impostorState == null) &&
-            (!('onebodyState' in next) || next.onebodyState == null) &&
-            (!('kitchenState' in next) || next.kitchenState == null) &&
-            (!('activeStake' in next) || next.activeStake == null) &&
+            allGameStatesCleared(next) &&
             changed.hasOnly([
               'status', 'activeGame', 'matchId', 'startedAt', 'matchEnded',
               'gameState', 'monopolyState', 'mirageState', 'poolState', 'hez2State', 'impostorState', 'onebodyState', 'kitchenState',
@@ -766,26 +770,7 @@ service cloud.firestore {
 
       // Host creates a new room in 'waiting' Room Menu state (activeGame MUST be null)
       allow create: if isValidRoomCode(code) &&
-        isValidRoom(incoming()) &&
-        incoming().status == 'waiting' &&
-        incoming().activeGame == null &&
-        incoming().guestName == '' &&
-        incoming().webrtcGen == 0 &&
-        incoming().createdAt == request.time &&
-        incoming().updatedAt == request.time &&
-        (!('gameState' in incoming()) || incoming().gameState == null) &&
-        (!('monopolyState' in incoming()) || incoming().monopolyState == null) &&
-        (!('mirageState' in incoming()) || incoming().mirageState == null) &&
-        (!('poolState' in incoming()) || incoming().poolState == null) &&
-        (!('hez2State' in incoming()) || incoming().hez2State == null) &&
-        (!('impostorState' in incoming()) || incoming().impostorState == null) &&
-        (!('onebodyState' in incoming()) || incoming().onebodyState == null) &&
-        (!('kitchenState' in incoming()) || incoming().kitchenState == null) &&
-        (!('activeStake' in incoming()) || incoming().activeStake == null) &&
-        (!('voice' in incoming()) || incoming().voice == null) &&
-        (!('voicePairs' in incoming()) || incoming().voicePairs == null) &&
-        (!('offer' in incoming()) || incoming().offer == null) &&
-        (!('answer' in incoming()) || incoming().answer == null);
+        isValidRoomCreate(incoming());
 
       // Action-based partial updates with single-diff evaluation, expression-budgeted validation & terminal state locking
       allow update: if isValidRoomCode(code) &&

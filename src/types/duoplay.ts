@@ -6,6 +6,7 @@ import type { ImpostorAction } from '../game/impostorTypes';
 
 export type Language = 'fr' | 'en' | 'ar';
 export type DiceSkin = 'simple' | 'girly' | 'golden';
+export type KitchenChefGender = 'boy' | 'girl';
 export type RoomSeatIndex = 0 | 1 | 2 | 3;
 export type AiOpponentCount = 1 | 2 | 3;
 export type ActiveGame =
@@ -60,6 +61,7 @@ export interface RoomPlayerSlot {
   name: string;
   color: RoomSeatColor;
   diceSkin: DiceSkin;
+  chefGender?: KitchenChefGender;
   coins?: number;
   hasAudio: boolean;
   micMuted: boolean;

@@ -2676,9 +2676,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
 
   const effectiveEntryBet = usingHarness
     ? harnessRef.current?.testStake ?? 0
-    : activeStake?.gameKey === 'onebody'
-      ? activeStake.entryBet
-      : 0;
+    : 0;
 
   const renderRoleBadgeIcon = (roleKey: OneBodyAssignedRole) => {
     if (roleKey === 'legs') return <Footprints className="w-3 h-3 text-fuchsia-300 shrink-0" />;

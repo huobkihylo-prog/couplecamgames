@@ -25,6 +25,7 @@ import {
   ROOM_SEAT_HEX,
   type AiOpponentCount,
   type FloatingQuickReaction,
+  type KitchenChefGender,
   type MicAccessStatus,
   type ParchisiDiceCount,
   type ParchisiMode,
@@ -41,6 +42,7 @@ import {
   STAKE_TIERS,
   canAffordStake,
   canClaimFreeRefill,
+  isCoopGame,
   type StakeTier,
 } from '../game/coinsEngine';
 import {
@@ -123,6 +125,8 @@ export interface RoomLobbyProps {
   onSelectOneBodyMapChoice: (choice: OneBodyMapChoice) => void;
   kitchenMapChoice: KitchenMapChoice;
   onSelectKitchenMapChoice: (choice: KitchenMapChoice) => void;
+  kitchenChefGender: KitchenChefGender;
+  onSelectKitchenChefGender: (gender: KitchenChefGender) => void;
   onRetryVoiceCall: () => void;
   onRequestLeaveRoom: () => void;
   onSendRoomReaction: (
@@ -203,6 +207,8 @@ export function RoomLobby({
   onSelectOneBodyMapChoice,
   kitchenMapChoice,
   onSelectKitchenMapChoice,
+  kitchenChefGender,
+  onSelectKitchenChefGender,
   onRetryVoiceCall,
   onRequestLeaveRoom,
   onSendRoomReaction,
@@ -477,7 +483,6 @@ export function RoomLobby({
 
   const handleConfirmOneBodyLaunch = () => {
     if (!canLaunchGame || isStarting || readyGateBlocked) return;
-    if (!ensureStakeAffordableBeforeLaunch()) return;
     setOneBodyPreMatchOpen(false);
     setIsStarting(true);
     if (startLockTimerRef.current !== null) {
@@ -493,7 +498,6 @@ export function RoomLobby({
 
   const handleConfirmKitchenLaunch = () => {
     if (!canLaunchGame || isStarting || readyGateBlocked) return;
-    if (!ensureStakeAffordableBeforeLaunch()) return;
     setKitchenPreMatchOpen(false);
     setIsStarting(true);
     if (startLockTimerRef.current !== null) {
@@ -572,12 +576,13 @@ export function RoomLobby({
     },
   ];
 
+  const selectedIsCoop = isCoopGame(selectedGame);
   const effectivePotPlayers = isAIMode
     ? Math.max(2, Math.min(4, 1 + aiOpponentCount))
     : Math.max(2, Math.min(4, activePlayerCount));
-  const projectedPot = selectedStake * effectivePotPlayers;
+  const projectedPot = selectedIsCoop ? 0 : selectedStake * effectivePotPlayers;
   const filledSeatCount = isAIMode ? 1 + aiOpponentCount : activePlayerCount;
-  const showRefillHint = canClaimFreeRefill(walletCoins);
+  const showRefillHint = !selectedIsCoop && canClaimFreeRefill(walletCoins);
 
   const renderSeatCard = (seat: RoomSeatIndex, compactMobile: boolean) => {
     const slot = slotBySeat.get(seat);
@@ -1364,106 +1369,172 @@ export function RoomLobby({
                 </div>
               </section>
 
-              {/* 2. VIP CASINO STAKES & LAUNCH DOCK */}
+              {/* 2. VIP CASINO STAKES (COMPETITIVE ONLY) & LAUNCH DOCK */}
               <section
                 data-testid="room-lobby-launch-dock"
-                aria-label={t.tableStakesLabel}
+                data-coop-no-bet={selectedIsCoop ? 'true' : 'false'}
+                aria-label={selectedIsCoop ? t.coopFreeModeLabel : t.tableStakesLabel}
                 className="rounded-[24px] bg-gradient-to-b from-[#1A524F] to-[#113635] border border-[#E5B53B]/45 p-4 shadow-[0_18px_38px_rgba(20,61,59,0.28)] text-[#FFFDF9] space-y-3.5"
               >
-                {/* Header: Table Stakes + Glowing Gold Pot */}
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[#FCE588] to-[#D4A024] text-[#452C03] flex items-center justify-center shadow-xs shrink-0">
-                      <Crown className="w-3.5 h-3.5" />
-                    </span>
-                    <span className="text-sm font-black tracking-tight text-[#FFF8E6] truncate">
-                      {t.tableStakesLabel}
-                    </span>
-                  </div>
-
-                  {selectedStake > 0 ? (
+                {selectedIsCoop ? (
+                  <>
                     <div
-                      data-testid="stake-projected-pot"
-                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-[#2D240E]/90 to-[#3E2F10]/90 border border-[#E5B53B]/75 text-xs font-extrabold text-[#FFE699] shadow-[0_0_14px_rgba(229,181,59,0.24)] shrink-0"
+                      data-testid="coop-free-banner"
+                      className="flex items-center justify-between gap-2"
                     >
-                      <GoldCoinSvg size={14} />
-                      <span>{t.lobbyPotShort}:</span>
-                      <span dir="ltr" className="font-black text-white tabular-nums">
-                        {projectedPot.toLocaleString('en-US')}
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[#34D399] to-[#0F766E] text-white flex items-center justify-center shadow-xs shrink-0 text-sm">
+                          🤝
+                        </span>
+                        <span className="text-sm font-black tracking-tight text-[#FFF8E6] truncate">
+                          {t.coopFreeModeLabel}
+                        </span>
+                      </div>
+                      <span className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/12 border border-[#34D399]/50 text-[11px] font-extrabold text-[#A7F3D0] shrink-0">
+                        {t.casinoStakeFreeLabel}
                       </span>
                     </div>
-                  ) : (
-                    <span
-                      data-testid="stake-projected-pot"
-                      className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold text-[#DCEBE8] shrink-0"
-                    >
-                      {t.casinoStakeFreeLabel}
-                    </span>
-                  )}
-                </div>
 
-                {!canControlGame && (
-                  <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#FFE596]">
-                    <Lock className="w-3 h-3 shrink-0" />
-                    <span>{t.casinoStakeHostOnly}</span>
-                  </div>
-                )}
-
-                {/* 5 High-Res 3D Casino Chip Tiers */}
-                <div
-                  role="radiogroup"
-                  aria-label={t.tableStakesLabel}
-                  className="grid grid-cols-5 gap-1.5"
-                >
-                  {STAKE_TIERS.map((tier) => {
-                    const active = selectedStake === tier;
-                    const affordable = canAffordStake(walletCoins, tier);
-                    const disabled = !canControlGame || !affordable;
-
-                    return (
-                      <button
-                        key={tier}
-                        type="button"
-                        role="radio"
-                        aria-checked={active}
-                        data-testid={`stake-tier-${tier}`}
-                        disabled={disabled}
-                        onClick={() => {
-                          soundFx.click();
-                          onSelectStake(tier);
-                        }}
-                        className={`rounded-2xl border px-1 py-2 flex flex-col items-center justify-center gap-1 transition-all ${
-                          active
-                            ? 'bg-white/20 border-[#E5B53B] ring-2 ring-[#E5B53B]/45 -translate-y-0.5 shadow-[0_8px_16px_rgba(229,181,59,0.22)]'
-                            : affordable
-                              ? 'bg-white/7 border-white/14 hover:bg-white/14 hover:border-[#E5B53B]/55'
-                              : 'bg-white/4 border-white/8 opacity-40'
-                        } ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                    {selectedGame === 'kitchen' && (
+                      <div
+                        data-testid="lobby-kitchen-chef-selector"
+                        className="rounded-2xl bg-white/8 border border-[#E5B53B]/30 p-2.5 space-y-1.5"
                       >
-                        <CasinoChipSvg
-                          tier={tier}
-                          size={34}
-                          labelOverride={tier === 0 ? '0' : String(tier)}
-                        />
-                        <span className="text-[10px] font-extrabold text-[#FFFDF9] tabular-nums leading-none">
-                          {tier === 0 ? t.casinoStakeFreeLabel : String(tier)}
+                        <p className="text-[11px] font-extrabold text-[#FFE596]">
+                          {t.kitchenChefGenderTitle}
+                        </p>
+                        <div className="grid grid-cols-2 gap-1.5" role="radiogroup" aria-label={t.kitchenChefGenderTitle}>
+                          {(
+                            [
+                              { id: 'boy' as const, emoji: '👨‍🍳', label: t.kitchenChefBoyLabel },
+                              { id: 'girl' as const, emoji: '👩‍🍳', label: t.kitchenChefGirlLabel },
+                            ] as const
+                          ).map((opt) => {
+                            const active = kitchenChefGender === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                role="radio"
+                                aria-checked={active}
+                                data-testid={`lobby-kitchen-chef-${opt.id}`}
+                                onClick={() => {
+                                  soundFx.click();
+                                  onSelectKitchenChefGender(opt.id);
+                                }}
+                                className={`min-h-[38px] rounded-xl border px-2 py-1.5 flex items-center justify-center gap-1.5 text-xs font-black transition-all cursor-pointer ${
+                                  active
+                                    ? 'bg-white/20 border-[#E5B53B] text-[#FFFDF9] ring-1 ring-[#E5B53B]/60'
+                                    : 'bg-white/6 border-white/15 text-[#DCEBE8] hover:bg-white/12'
+                                }`}
+                              >
+                                <span aria-hidden="true">{opt.emoji}</span>
+                                <span className="truncate">{opt.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </>
+                ) : (
+                  <>
+                    {/* Header: Table Stakes + Glowing Gold Pot */}
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-7 h-7 rounded-full bg-gradient-to-br from-[#FCE588] to-[#D4A024] text-[#452C03] flex items-center justify-center shadow-xs shrink-0">
+                          <Crown className="w-3.5 h-3.5" />
                         </span>
-                      </button>
-                    );
-                  })}
-                </div>
+                        <span className="text-sm font-black tracking-tight text-[#FFF8E6] truncate">
+                          {t.tableStakesLabel}
+                        </span>
+                      </div>
 
-                {showRefillHint && (
-                  <div className="flex items-center justify-between gap-2 rounded-xl bg-white/8 border border-[#E5B53B]/35 px-2.5 py-1.5">
-                    <p className="text-[11px] font-bold text-[#FFE596]">
-                      {t.casinoInsufficientShort}
-                    </p>
-                    <RewardSmartlinkButton
-                      onClaimRefill={onClaimFreeRefill}
-                      compact
-                      testId="desktop-low-balance-refill-btn"
-                    />
-                  </div>
+                      {selectedStake > 0 ? (
+                        <div
+                          data-testid="stake-projected-pot"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-gradient-to-r from-[#2D240E]/90 to-[#3E2F10]/90 border border-[#E5B53B]/75 text-xs font-extrabold text-[#FFE699] shadow-[0_0_14px_rgba(229,181,59,0.24)] shrink-0"
+                        >
+                          <GoldCoinSvg size={14} />
+                          <span>{t.lobbyPotShort}:</span>
+                          <span dir="ltr" className="font-black text-white tabular-nums">
+                            {projectedPot.toLocaleString('en-US')}
+                          </span>
+                        </div>
+                      ) : (
+                        <span
+                          data-testid="stake-projected-pot"
+                          className="inline-flex items-center px-2.5 py-1 rounded-full bg-white/10 border border-white/15 text-[11px] font-bold text-[#DCEBE8] shrink-0"
+                        >
+                          {t.casinoStakeFreeLabel}
+                        </span>
+                      )}
+                    </div>
+
+                    {!canControlGame && (
+                      <div className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#FFE596]">
+                        <Lock className="w-3 h-3 shrink-0" />
+                        <span>{t.casinoStakeHostOnly}</span>
+                      </div>
+                    )}
+
+                    {/* 5 High-Res 3D Casino Chip Tiers */}
+                    <div
+                      role="radiogroup"
+                      aria-label={t.tableStakesLabel}
+                      className="grid grid-cols-5 gap-1.5"
+                    >
+                      {STAKE_TIERS.map((tier) => {
+                        const active = selectedStake === tier;
+                        const affordable = canAffordStake(walletCoins, tier);
+                        const disabled = !canControlGame || !affordable;
+
+                        return (
+                          <button
+                            key={tier}
+                            type="button"
+                            role="radio"
+                            aria-checked={active}
+                            data-testid={`stake-tier-${tier}`}
+                            disabled={disabled}
+                            onClick={() => {
+                              soundFx.click();
+                              onSelectStake(tier);
+                            }}
+                            className={`rounded-2xl border px-1 py-2 flex flex-col items-center justify-center gap-1 transition-all ${
+                              active
+                                ? 'bg-white/20 border-[#E5B53B] ring-2 ring-[#E5B53B]/45 -translate-y-0.5 shadow-[0_8px_16px_rgba(229,181,59,0.22)]'
+                                : affordable
+                                  ? 'bg-white/7 border-white/14 hover:bg-white/14 hover:border-[#E5B53B]/55'
+                                  : 'bg-white/4 border-white/8 opacity-40'
+                            } ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                          >
+                            <CasinoChipSvg
+                              tier={tier}
+                              size={34}
+                              labelOverride={tier === 0 ? '0' : String(tier)}
+                            />
+                            <span className="text-[10px] font-extrabold text-[#FFFDF9] tabular-nums leading-none">
+                              {tier === 0 ? t.casinoStakeFreeLabel : String(tier)}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    {showRefillHint && (
+                      <div className="flex items-center justify-between gap-2 rounded-xl bg-white/8 border border-[#E5B53B]/35 px-2.5 py-1.5">
+                        <p className="text-[11px] font-bold text-[#FFE596]">
+                          {t.casinoInsufficientShort}
+                        </p>
+                        <RewardSmartlinkButton
+                          onClaimRefill={onClaimFreeRefill}
+                          compact
+                          testId="desktop-low-balance-refill-btn"
+                        />
+                      </div>
+                    )}
+                  </>
                 )}
 
                 {/* Full-Width 54px Coral-Vermilion Start Game CTA */}
@@ -1474,69 +1545,111 @@ export function RoomLobby({
         </div>
       </main>
 
-      {/* MOBILE FIXED THUMB-ZONE VIP STAKES & LAUNCH DOCK (`< 1024px`) */}
+      {/* MOBILE FIXED THUMB-ZONE LAUNCH DOCK (`< 1024px`) — Coin Stakes hidden for Co-op Games */}
       <div
         data-testid="room-lobby-mobile-dock"
+        data-coop-no-bet={selectedIsCoop ? 'true' : 'false'}
         className="lg:hidden fixed bottom-0 inset-x-0 z-25 bg-[#123837]/96 backdrop-blur-lg border-t border-[#E5B53B]/45 px-3 pt-2 pb-[calc(10px+env(safe-area-inset-bottom))] shadow-[0_-10px_28px_rgba(12,38,37,0.36)] text-[#FFFDF9] space-y-2"
       >
-        {/* Row 1: Compact 5 3D Casino Chips + Live Gold Pot Pill */}
-        <div className="flex items-center justify-between gap-2">
-          <div
-            role="radiogroup"
-            aria-label={t.tableStakesLabel}
-            className="flex-1 grid grid-cols-5 gap-1 min-w-0"
-          >
-            {STAKE_TIERS.map((tier) => {
-              const active = selectedStake === tier;
-              const affordable = canAffordStake(walletCoins, tier);
-              const disabled = !canControlGame || !affordable;
+        {selectedIsCoop ? (
+          selectedGame === 'kitchen' ? (
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-extrabold text-[#FFE596] truncate">
+                {t.kitchenChefGenderTitle}
+              </span>
+              <div className="inline-flex items-center gap-1 shrink-0" role="radiogroup" aria-label={t.kitchenChefGenderTitle}>
+                {(
+                  [
+                    { id: 'boy' as const, emoji: '👨‍🍳', label: t.kitchenChefBoyLabel },
+                    { id: 'girl' as const, emoji: '👩‍🍳', label: t.kitchenChefGirlLabel },
+                  ] as const
+                ).map((opt) => {
+                  const active = kitchenChefGender === opt.id;
+                  return (
+                    <button
+                      key={`mobile-${opt.id}`}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      data-testid={`mobile-lobby-kitchen-chef-${opt.id}`}
+                      onClick={() => {
+                        soundFx.click();
+                        onSelectKitchenChefGender(opt.id);
+                      }}
+                      className={`px-2.5 py-1 rounded-xl border text-[11px] font-black inline-flex items-center gap-1 cursor-pointer transition-all ${
+                        active
+                          ? 'bg-white/22 border-[#E5B53B] text-white'
+                          : 'bg-white/8 border-white/15 text-[#DCEBE8]'
+                      }`}
+                    >
+                      <span aria-hidden="true">{opt.emoji}</span>
+                      <span>{opt.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ) : null
+        ) : (
+          /* Row 1: Compact 5 3D Casino Chips + Live Gold Pot Pill (Competitive Games ONLY) */
+          <div className="flex items-center justify-between gap-2">
+            <div
+              role="radiogroup"
+              aria-label={t.tableStakesLabel}
+              className="flex-1 grid grid-cols-5 gap-1 min-w-0"
+            >
+              {STAKE_TIERS.map((tier) => {
+                const active = selectedStake === tier;
+                const affordable = canAffordStake(walletCoins, tier);
+                const disabled = !canControlGame || !affordable;
 
-              return (
-                <button
-                  key={`mobile-${tier}`}
-                  type="button"
-                  role="radio"
-                  aria-checked={active}
-                  data-testid={`mobile-stake-tier-${tier}`}
-                  disabled={disabled}
-                  onClick={() => {
-                    soundFx.click();
-                    onSelectStake(tier);
-                  }}
-                  className={`rounded-xl border py-1 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-all ${
-                    active
-                      ? 'bg-white/22 border-[#E5B53B] ring-1 ring-[#E5B53B]/60'
-                      : affordable
-                        ? 'bg-white/8 border-white/12'
-                        : 'bg-white/4 border-white/8 opacity-40'
-                  } ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
-                >
-                  <CasinoChipSvg
-                    tier={tier}
-                    size={26}
-                    labelOverride={tier === 0 ? '0' : String(tier)}
-                  />
-                  <span className="text-[9px] font-extrabold text-[#FFFDF9] tabular-nums leading-none truncate max-w-full">
-                    {tier === 0 ? t.casinoStakeFreeLabel : String(tier)}
-                  </span>
-                </button>
-              );
-            })}
-          </div>
+                return (
+                  <button
+                    key={`mobile-${tier}`}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    data-testid={`mobile-stake-tier-${tier}`}
+                    disabled={disabled}
+                    onClick={() => {
+                      soundFx.click();
+                      onSelectStake(tier);
+                    }}
+                    className={`rounded-xl border py-1 px-0.5 flex flex-col items-center justify-center gap-0.5 transition-all ${
+                      active
+                        ? 'bg-white/22 border-[#E5B53B] ring-1 ring-[#E5B53B]/60'
+                        : affordable
+                          ? 'bg-white/8 border-white/12'
+                          : 'bg-white/4 border-white/8 opacity-40'
+                    } ${disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}
+                  >
+                    <CasinoChipSvg
+                      tier={tier}
+                      size={26}
+                      labelOverride={tier === 0 ? '0' : String(tier)}
+                    />
+                    <span className="text-[9px] font-extrabold text-[#FFFDF9] tabular-nums leading-none truncate max-w-full">
+                      {tier === 0 ? t.casinoStakeFreeLabel : String(tier)}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-          <div
-            data-testid="mobile-stake-projected-pot"
-            className="shrink-0 inline-flex flex-col items-end justify-center px-2.5 py-1 rounded-xl bg-gradient-to-b from-[#2D240E]/90 to-[#3E2F10]/90 border border-[#E5B53B]/65"
-          >
-            <span className="text-[9px] font-extrabold text-[#FFE699] uppercase tracking-wider leading-none">
-              {t.lobbyPotShort}
-            </span>
-            <span dir="ltr" className="mt-0.5 inline-flex items-center gap-1 text-xs font-black text-white tabular-nums leading-none">
-              <GoldCoinSvg size={12} />
-              {selectedStake > 0 ? projectedPot.toLocaleString('en-US') : '0'}
-            </span>
+            <div
+              data-testid="mobile-stake-projected-pot"
+              className="shrink-0 inline-flex flex-col items-end justify-center px-2.5 py-1 rounded-xl bg-gradient-to-b from-[#2D240E]/90 to-[#3E2F10]/90 border border-[#E5B53B]/65"
+            >
+              <span className="text-[9px] font-extrabold text-[#FFE699] uppercase tracking-wider leading-none">
+                {t.lobbyPotShort}
+              </span>
+              <span dir="ltr" className="mt-0.5 inline-flex items-center gap-1 text-xs font-black text-white tabular-nums leading-none">
+                <GoldCoinSvg size={12} />
+                {selectedStake > 0 ? projectedPot.toLocaleString('en-US') : '0'}
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Row 2: Full-Width 48px Thumb-Friendly Start Game Button */}
         {renderStartCta(true)}
@@ -1666,9 +1779,8 @@ export function RoomLobby({
         mode="kitchen"
         selectedMapChoice={kitchenMapChoice}
         onSelectMapChoice={onSelectKitchenMapChoice}
-        selectedStake={selectedStake}
-        walletCoins={walletCoins}
-        onSelectStake={onSelectStake}
+        selectedChefGender={kitchenChefGender}
+        onSelectChefGender={onSelectKitchenChefGender}
         isHostOrAi={isHost || isAIMode}
         onStartMatch={handleConfirmKitchenLaunch}
         onBackToLobby={() => setKitchenPreMatchOpen(false)}

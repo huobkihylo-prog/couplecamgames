@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { KitchenCarryItem } from './kitchenMap';
+import type { KitchenChefGender } from '../../types/duoplay';
 
 export interface KitchenChefSlotTheme {
   slot: 0 | 1 | 2 | 3;
@@ -864,16 +865,19 @@ export function buildKitchenChefRig(
   enableShadows: boolean,
   contactShadowMap?: THREE.Texture | null,
   taginePatternMap?: THREE.Texture | null,
+  chefGender: KitchenChefGender = 'boy',
 ): KitchenChefRig {
+  const isGirl = chefGender === 'girl';
   const theme: KitchenChefSlotTheme =
     typeof slotOrHat === 'number'
       ? getKitchenChefSlotTheme(slotOrHat)
       : slotOrHat === 'toque'
         ? KITCHEN_CHEF_SLOT_THEMES[1]
         : KITCHEN_CHEF_SLOT_THEMES[2];
-  const hatStyle = typeof slotOrHat === 'number' ? theme.hatStyle : slotOrHat;
+  const hatStyle = isGirl ? 'toque' : typeof slotOrHat === 'number' ? theme.hatStyle : slotOrHat;
 
   const root = new THREE.Group();
+  root.userData.chefGender = chefGender;
   // Big expressive 1.65-world-unit tall figurine scale matching the diorama reference
   const figurineScaleGroup = new THREE.Group();
   figurineScaleGroup.scale.setScalar(1.16);
@@ -922,106 +926,179 @@ export function buildKitchenChefRig(
 
   // Shared figurine materials (smooth warm vinyl/clay matte aesthetic)
   const skinMat = new THREE.MeshStandardMaterial({ color: theme.skinHex, roughness: 0.58, metalness: 0.02 });
-  const tunicMat = new THREE.MeshStandardMaterial({ color: 0xfdf8ef, roughness: 0.52 });
-  const apronMat = new THREE.MeshStandardMaterial({ color: theme.apronHex, roughness: 0.6 });
-  const trimMat = new THREE.MeshStandardMaterial({ color: theme.trimHex, roughness: 0.4, metalness: 0.35 });
-  const pantsMat = new THREE.MeshStandardMaterial({ color: 0x3b2820, roughness: 0.7 });
-  const bootMat = new THREE.MeshStandardMaterial({ color: 0x522e1c, roughness: 0.52 });
-  const hairMat = new THREE.MeshStandardMaterial({ color: 0x2c1a12, roughness: 0.68 });
-  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x16110e, roughness: 0.1, metalness: 0.18 });
+  const tunicMat = new THREE.MeshStandardMaterial({ color: isGirl ? 0xfffaf6 : 0xfdf8ef, roughness: 0.5 });
+  const apronMat = new THREE.MeshStandardMaterial({ color: theme.apronHex, roughness: 0.58 });
+  const trimMat = new THREE.MeshStandardMaterial({ color: theme.trimHex, roughness: 0.38, metalness: 0.35 });
+  const rosePinkMat = new THREE.MeshStandardMaterial({ color: 0xec4899, roughness: 0.42, metalness: 0.08 });
+  const softPinkMat = new THREE.MeshStandardMaterial({ color: 0xf9a8d4, roughness: 0.5 });
+  const pantsMat = new THREE.MeshStandardMaterial({ color: isGirl ? 0x4a2a36 : 0x3b2820, roughness: 0.68 });
+  const bootMat = new THREE.MeshStandardMaterial({ color: isGirl ? 0x702446 : 0x522e1c, roughness: 0.46 });
+  const hairMat = new THREE.MeshStandardMaterial({ color: isGirl ? 0x3d2218 : 0x2c1a12, roughness: 0.62 });
+  const eyeMat = new THREE.MeshStandardMaterial({ color: 0x16110e, roughness: 0.08, metalness: 0.2 });
   const catchlightMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   const blushMat = new THREE.MeshBasicMaterial({
-    color: 0xe9877e,
+    color: isGirl ? 0xf472b6 : 0xe9877e,
     transparent: true,
-    opacity: 0.48,
+    opacity: isGirl ? 0.56 : 0.48,
     depthWrite: false,
   });
 
-  // Rounded dark-brown boots + short legs
-  const bootGeo = new THREE.CapsuleGeometry(0.09, 0.092, 6, 10);
+  // Rounded dark-brown boots (or cute rounded Mary-Jane chef shoes for Cheffe) + short legs
+  const bootGeo = isGirl
+    ? new THREE.SphereGeometry(0.092, 12, 10)
+    : new THREE.CapsuleGeometry(0.09, 0.092, 6, 10);
   const leftFoot = setShadow(new THREE.Mesh(bootGeo, bootMat));
-  leftFoot.rotation.x = Math.PI / 2;
-  leftFoot.position.set(-0.125, 0.09, 0.03);
+  if (isGirl) {
+    leftFoot.scale.set(0.96, 0.72, 1.32);
+    leftFoot.position.set(-0.118, 0.072, 0.036);
+  } else {
+    leftFoot.rotation.x = Math.PI / 2;
+    leftFoot.position.set(-0.125, 0.09, 0.03);
+  }
   figurineScaleGroup.add(leftFoot);
 
   const rightFoot = setShadow(new THREE.Mesh(bootGeo, bootMat));
-  rightFoot.rotation.x = Math.PI / 2;
-  rightFoot.position.set(0.125, 0.09, 0.03);
+  if (isGirl) {
+    rightFoot.scale.set(0.96, 0.72, 1.32);
+    rightFoot.position.set(0.118, 0.072, 0.036);
+  } else {
+    rightFoot.rotation.x = Math.PI / 2;
+    rightFoot.position.set(0.125, 0.09, 0.03);
+  }
   figurineScaleGroup.add(rightFoot);
 
-  for (const sx of [-0.12, 0.12]) {
-    const leg = setShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.068, 0.14, 10), pantsMat));
-    leg.position.set(sx, 0.2, 0);
+  for (const sx of [-0.118, 0.118]) {
+    const leg = setShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.064, 0.14, 10), pantsMat));
+    leg.position.set(sx, 0.195, 0);
     bodyGroup.add(leg);
   }
 
-  // Plump chibi torso (crisp cream-white double-breasted chef tunic)
-  const torso = setShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.228, 0.278, 0.44, 18), tunicMat));
+  // Plump chibi torso (crisp cream-white chef tunic / fitted chef blouse for Cheffe)
+  const torso = setShadow(
+    new THREE.Mesh(
+      new THREE.CylinderGeometry(isGirl ? 0.214 : 0.228, isGirl ? 0.268 : 0.278, 0.44, 18),
+      tunicMat,
+    ),
+  );
   torso.position.y = 0.46;
   bodyGroup.add(torso);
 
   // Double-breasted chef tunic buttons above apron bib
-  const buttonMat = new THREE.MeshStandardMaterial({ color: 0x3b2416, roughness: 0.45 });
-  for (const bx of [-0.075, 0.075]) {
-    for (const by of [0.645, 0.58]) {
+  const buttonMat = new THREE.MeshStandardMaterial({ color: isGirl ? 0xd4a23c : 0x3b2416, roughness: 0.4 });
+  for (const bx of [-0.072, 0.072]) {
+    for (const by of [0.645, 0.585]) {
       const btn = new THREE.Mesh(new THREE.SphereGeometry(0.015, 6, 6), buttonMat);
-      btn.position.set(bx, by, 0.232);
+      btn.position.set(bx, by, 0.224);
       bodyGroup.add(btn);
     }
   }
 
-  const shoulders = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.232, 16, 10), tunicMat));
-  shoulders.scale.set(1.06, 0.58, 0.96);
+  const shoulders = setShadow(new THREE.Mesh(new THREE.SphereGeometry(isGirl ? 0.22 : 0.232, 16, 10), tunicMat));
+  shoulders.scale.set(1.05, 0.58, 0.95);
   shoulders.position.y = 0.65;
   bodyGroup.add(shoulders);
 
-  // Crisp chef collar
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.025, 8, 18), tunicMat);
+  // Crisp chef collar (with delicate rose-pink accent piping for Cheffe)
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.152, 0.024, 8, 18), tunicMat);
   collar.rotation.x = Math.PI / 2;
   collar.position.y = 0.695;
   bodyGroup.add(collar);
+  if (isGirl) {
+    const collarPiping = new THREE.Mesh(new THREE.TorusGeometry(0.158, 0.01, 6, 18), rosePinkMat);
+    collarPiping.rotation.x = Math.PI / 2;
+    collarPiping.position.y = 0.684;
+    bodyGroup.add(collarPiping);
+  }
 
-  // Colored matte apron wrapping front & sides + bib + shoulder straps
-  const apronSkirt = setShadow(
-    new THREE.Mesh(
-      new THREE.CylinderGeometry(0.244, 0.292, 0.34, 18, 1, false, -Math.PI * 0.66, Math.PI * 1.32),
-      apronMat,
-    ),
+  // Colored matte apron: flared A-line ruffled apron skirt for Cheffe vs classic wrap apron for Chef
+  if (isGirl) {
+    // Full flared A-line apron skirt silhouette
+    const flaredSkirt = setShadow(
+      new THREE.Mesh(new THREE.CylinderGeometry(0.228, 0.348, 0.34, 22), apronMat),
+    );
+    flaredSkirt.position.y = 0.36;
+    bodyGroup.add(flaredSkirt);
+
+    // Delicate white + rose-pink ruffled scalloped hem around flared A-line skirt
+    const ruffleHem = new THREE.Mesh(new THREE.TorusGeometry(0.346, 0.022, 8, 24), softPinkMat);
+    ruffleHem.rotation.x = Math.PI / 2;
+    ruffleHem.position.y = 0.195;
+    bodyGroup.add(ruffleHem);
+
+    for (let r = 0; r < 14; r++) {
+      const ang = (r / 14) * Math.PI * 2;
+      const scallop = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), tunicMat);
+      scallop.scale.set(1.0, 0.62, 1.0);
+      scallop.position.set(Math.cos(ang) * 0.342, 0.184, Math.sin(ang) * 0.342);
+      bodyGroup.add(scallop);
+    }
+
+    // Gold + rose-pink trim band just above the ruffle hem
+    const goldBand = new THREE.Mesh(new THREE.TorusGeometry(0.334, 0.012, 6, 24), trimMat);
+    goldBand.rotation.x = Math.PI / 2;
+    goldBand.position.y = 0.225;
+    bodyGroup.add(goldBand);
+
+    // Sweetheart-curved apron bib + shoulder straps
+    const apronBib = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.19, 0.058), apronMat));
+    apronBib.position.set(0, 0.575, 0.212);
+    bodyGroup.add(apronBib);
+
+    const bibTrim = new THREE.Mesh(new THREE.BoxGeometry(0.232, 0.022, 0.064), rosePinkMat);
+    bibTrim.position.set(0, 0.665, 0.213);
+    bodyGroup.add(bibTrim);
+
+    for (const sx of [-0.095, 0.095]) {
+      const strap = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.075, 0.26), apronMat);
+      strap.position.set(sx, 0.668, 0.04);
+      bodyGroup.add(strap);
+    }
+  } else {
+    const apronSkirt = setShadow(
+      new THREE.Mesh(
+        new THREE.CylinderGeometry(0.244, 0.292, 0.34, 18, 1, false, -Math.PI * 0.66, Math.PI * 1.32),
+        apronMat,
+      ),
+    );
+    apronSkirt.position.y = 0.41;
+    bodyGroup.add(apronSkirt);
+
+    const apronBib = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.19, 0.06), apronMat));
+    apronBib.position.set(0, 0.57, 0.218);
+    bodyGroup.add(apronBib);
+
+    // Subtle gold/cream hem trim on apron front
+    const apronTrim = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.293, 0.296, 0.026, 18, 1, false, -Math.PI * 0.63, Math.PI * 1.26),
+      trimMat,
+    );
+    apronTrim.position.y = 0.26;
+    bodyGroup.add(apronTrim);
+  }
+
+  // Waist sash & cute sculpted back waist bow (rose-pink satin sash & bow for Cheffe!)
+  const sashMat = isGirl ? rosePinkMat : apronMat;
+  const sash = new THREE.Mesh(
+    new THREE.CylinderGeometry(isGirl ? 0.236 : 0.252, isGirl ? 0.242 : 0.254, 0.056, 18),
+    sashMat,
   );
-  apronSkirt.position.y = 0.41;
-  bodyGroup.add(apronSkirt);
-
-  const apronBib = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.19, 0.06), apronMat));
-  apronBib.position.set(0, 0.57, 0.218);
-  bodyGroup.add(apronBib);
-
-  // Subtle gold/cream hem trim on apron front
-  const apronTrim = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.293, 0.296, 0.026, 18, 1, false, -Math.PI * 0.63, Math.PI * 1.26),
-    trimMat,
-  );
-  apronTrim.position.y = 0.26;
-  bodyGroup.add(apronTrim);
-
-  // Waist sash & cute sculpted back waist bow!
-  const sash = new THREE.Mesh(new THREE.CylinderGeometry(0.252, 0.254, 0.055, 18), apronMat);
-  sash.position.y = 0.475;
+  sash.position.y = 0.485;
   bodyGroup.add(sash);
 
   const bowGroup = new THREE.Group();
-  bowGroup.position.set(0, 0.475, -0.258);
-  const bowKnot = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.046, 10, 8), apronMat));
+  bowGroup.position.set(0, 0.485, isGirl ? -0.252 : -0.258);
+  const bowKnot = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.048, 10, 8), sashMat));
   bowGroup.add(bowKnot);
   for (const side of [-1, 1]) {
-    const loop = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 8), apronMat));
-    loop.scale.set(1.32, 0.74, 0.56);
-    loop.position.set(side * 0.078, 0.016, -0.02);
-    loop.rotation.z = side * 0.22;
+    const loop = setShadow(new THREE.Mesh(new THREE.SphereGeometry(isGirl ? 0.078 : 0.066, 10, 8), sashMat));
+    loop.scale.set(1.36, 0.78, 0.58);
+    loop.position.set(side * (isGirl ? 0.088 : 0.078), 0.018, -0.022);
+    loop.rotation.z = side * 0.24;
     bowGroup.add(loop);
 
-    const ribbon = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.115, 0.022), apronMat));
-    ribbon.position.set(side * 0.048, -0.07, -0.018);
-    ribbon.rotation.z = side * -0.24;
+    const ribbon = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.048, isGirl ? 0.135 : 0.115, 0.022), sashMat));
+    ribbon.position.set(side * 0.052, -0.078, -0.02);
+    ribbon.rotation.z = side * -0.26;
     bowGroup.add(ribbon);
   }
   bodyGroup.add(bowGroup);
@@ -1035,62 +1112,171 @@ export function buildKitchenChefRig(
   headSphere.scale.set(1.04, 0.96, 1.0);
   headGroup.add(headSphere);
 
-  // Cute ears
+  // Cute ears (with tiny gold pearl stud earrings on Cheffe)
   for (const side of [-1, 1]) {
     const ear = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.058, 10, 8), skinMat));
     ear.scale.set(0.65, 1.0, 0.85);
     ear.position.set(side * 0.304, -0.02, -0.01);
     headGroup.add(ear);
+
+    if (isGirl) {
+      const earring = new THREE.Mesh(new THREE.SphereGeometry(0.018, 8, 8), trimMat);
+      earring.position.set(side * 0.312, -0.068, 0.01);
+      headGroup.add(earring);
+    }
   }
 
-  // Expressive glossy dark oval eyes + crisp white catchlight dots + curved brows
+  // Expressive glossy dark oval eyes + crisp white catchlight dots + curved brows (+ delicate 3D eyelashes for Cheffe!)
   for (const side of [-1, 1]) {
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(0.044, 12, 10), eyeMat);
-    eye.scale.set(0.86, 1.18, 0.58);
-    eye.position.set(side * 0.115, 0.01, 0.276);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(isGirl ? 0.049 : 0.044, 12, 10), eyeMat);
+    eye.scale.set(0.88, isGirl ? 1.24 : 1.18, 0.58);
+    eye.position.set(side * 0.115, 0.012, 0.276);
     headGroup.add(eye);
 
-    const sparkle = new THREE.Mesh(new THREE.SphereGeometry(0.014, 8, 8), catchlightMat);
-    sparkle.position.set(side * 0.115 + 0.012, 0.032, 0.301);
+    const sparkle = new THREE.Mesh(new THREE.SphereGeometry(isGirl ? 0.016 : 0.014, 8, 8), catchlightMat);
+    sparkle.position.set(side * 0.115 + 0.012, 0.036, 0.304);
     headGroup.add(sparkle);
 
-    const brow = new THREE.Mesh(new THREE.TorusGeometry(0.048, 0.009, 6, 12, Math.PI * 0.72), hairMat);
-    brow.position.set(side * 0.116, 0.07, 0.27);
+    if (isGirl) {
+      // Secondary lower-inner eye sparkle for adorable expressive gleam
+      const subSparkle = new THREE.Mesh(new THREE.SphereGeometry(0.009, 6, 6), catchlightMat);
+      subSparkle.position.set(side * 0.115 - 0.012, -0.012, 0.301);
+      headGroup.add(subSparkle);
+
+      // Delicate curved 3D eyelashes flaring from outer upper corner of each eye
+      const upperLash = new THREE.Mesh(new THREE.CapsuleGeometry(0.0065, 0.036, 4, 6), eyeMat);
+      upperLash.position.set(side * 0.155, 0.044, 0.28);
+      upperLash.rotation.z = side * -0.78;
+      upperLash.rotation.y = side * 0.32;
+      headGroup.add(upperLash);
+
+      const secondLash = new THREE.Mesh(new THREE.CapsuleGeometry(0.0055, 0.026, 4, 6), eyeMat);
+      secondLash.position.set(side * 0.16, 0.02, 0.275);
+      secondLash.rotation.z = side * -1.08;
+      secondLash.rotation.y = side * 0.36;
+      headGroup.add(secondLash);
+    }
+
+    const brow = new THREE.Mesh(
+      new THREE.TorusGeometry(0.048, isGirl ? 0.0075 : 0.009, 6, 12, Math.PI * 0.72),
+      hairMat,
+    );
+    brow.position.set(side * 0.116, isGirl ? 0.082 : 0.07, 0.27);
     brow.rotation.z = Math.PI * 0.14;
     headGroup.add(brow);
 
     // Warm rosy cheek blush oval
-    const blush = new THREE.Mesh(new THREE.CircleGeometry(0.048, 12), blushMat);
-    blush.scale.set(1.24, 0.76, 1);
-    blush.position.set(side * 0.172, -0.062, 0.266);
+    const blush = new THREE.Mesh(new THREE.CircleGeometry(isGirl ? 0.054 : 0.048, 12), blushMat);
+    blush.scale.set(1.24, 0.78, 1);
+    blush.position.set(side * 0.172, -0.058, 0.266);
     blush.rotation.y = side * 0.45;
     headGroup.add(blush);
   }
 
   // Tiny sculpted button nose
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.029, 10, 8), skinMat);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(isGirl ? 0.025 : 0.029, 10, 8), skinMat);
   nose.scale.set(1.0, 0.85, 0.85);
   nose.position.set(0, -0.035, 0.304);
   headGroup.add(nose);
 
-  // Gentle curved friendly smile
+  // Gentle curved friendly smile (warm berry-rose tint for Cheffe)
   const smile = new THREE.Mesh(
     new THREE.TorusGeometry(0.052, 0.009, 6, 14, Math.PI * 0.78),
-    new THREE.MeshBasicMaterial({ color: 0x6b2f24 }),
+    new THREE.MeshBasicMaterial({ color: isGirl ? 0xb83b5e : 0x6b2f24 }),
   );
   smile.position.set(0, -0.072, 0.286);
   smile.rotation.z = Math.PI + Math.PI * 0.11;
   headGroup.add(smile);
 
-  // Sculpted dark-brown hair cap + bangs/bun matching each slot
+  // Sculpted hair cap + hairstyle
   const hairCap = setShadow(
-    new THREE.Mesh(new THREE.SphereGeometry(0.318, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.62), hairMat),
+    new THREE.Mesh(
+      new THREE.SphereGeometry(0.32, 22, 16, 0, Math.PI * 2, 0, isGirl ? Math.PI * 0.66 : Math.PI * 0.62),
+      hairMat,
+    ),
   );
-  hairCap.position.set(0, 0.025, -0.022);
+  hairCap.position.set(0, 0.025, -0.024);
   hairCap.rotation.x = -0.22;
   headGroup.add(hairCap);
 
-  if (theme.hairStyle === 'side_bangs' || theme.hairStyle === 'parted_fringe') {
+  let ponytailPivot: THREE.Group | null = null;
+  if (isGirl) {
+    // Curved side-swept bangs framing the forehead
+    const mainBang = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.145, 14, 12), hairMat));
+    mainBang.scale.set(1.42, 0.58, 0.72);
+    mainBang.position.set(-0.075, 0.182, 0.228);
+    mainBang.rotation.z = 0.24;
+    headGroup.add(mainBang);
+
+    const sideSweepBang = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.118, 12, 10), hairMat));
+    sideSweepBang.scale.set(1.26, 0.56, 0.68);
+    sideSweepBang.position.set(0.142, 0.17, 0.214);
+    sideSweepBang.rotation.z = -0.34;
+    headGroup.add(sideSweepBang);
+
+    // Flowing rounded shoulder-length side hair locks framing both cheeks
+    for (const side of [-1, 1]) {
+      const upperLock = setShadow(new THREE.Mesh(new THREE.CapsuleGeometry(0.088, 0.19, 8, 12), hairMat));
+      upperLock.position.set(side * 0.275, -0.04, 0.075);
+      upperLock.rotation.z = side * -0.14;
+      upperLock.rotation.x = 0.1;
+      headGroup.add(upperLock);
+
+      const lowerCurl = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.092, 12, 10), hairMat));
+      lowerCurl.scale.set(0.92, 1.05, 0.96);
+      lowerCurl.position.set(side * 0.258, -0.175, 0.075);
+      headGroup.add(lowerCurl);
+
+      const backSideLock = setShadow(new THREE.Mesh(new THREE.CapsuleGeometry(0.09, 0.17, 6, 10), hairMat));
+      backSideLock.position.set(side * 0.215, -0.095, -0.14);
+      backSideLock.rotation.z = side * -0.16;
+      headGroup.add(backSideLock);
+    }
+
+    // Bouncy high-set ponytail peeking cleanly underneath the puffy Chef Toque + bright rose-pink satin bow!
+    ponytailPivot = new THREE.Group();
+    ponytailPivot.position.set(0, 0.135, -0.305);
+
+    const scrunchie = setShadow(new THREE.Mesh(new THREE.TorusGeometry(0.076, 0.024, 8, 16), rosePinkMat));
+    scrunchie.rotation.x = 0.25;
+    ponytailPivot.add(scrunchie);
+
+    // Cute rose-pink satin hair bow right at the ponytail base
+    const hairBowKnot = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.042, 10, 8), rosePinkMat));
+    hairBowKnot.position.set(0, 0.052, -0.025);
+    ponytailPivot.add(hairBowKnot);
+    for (const side of [-1, 1]) {
+      const bowLoop = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.074, 10, 8), rosePinkMat));
+      bowLoop.scale.set(1.38, 0.72, 0.56);
+      bowLoop.position.set(side * 0.092, 0.07, -0.032);
+      bowLoop.rotation.z = side * 0.32;
+      ponytailPivot.add(bowLoop);
+
+      const bowTail = setShadow(new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.125, 0.018), rosePinkMat));
+      bowTail.position.set(side * 0.052, -0.028, -0.04);
+      bowTail.rotation.z = side * -0.28;
+      bowTail.rotation.x = 0.24;
+      ponytailPivot.add(bowTail);
+    }
+
+    // Multi-tiered bouncy sculpted ponytail arc
+    const ponyUpper = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.118, 14, 12), hairMat));
+    ponyUpper.scale.set(0.95, 1.05, 1.18);
+    ponyUpper.position.set(0, -0.03, -0.105);
+    ponytailPivot.add(ponyUpper);
+
+    const ponyMid = setShadow(new THREE.Mesh(new THREE.CapsuleGeometry(0.094, 0.16, 8, 12), hairMat));
+    ponyMid.position.set(0, -0.155, -0.175);
+    ponyMid.rotation.x = 0.36;
+    ponytailPivot.add(ponyMid);
+
+    const ponyTip = setShadow(new THREE.Mesh(new THREE.ConeGeometry(0.088, 0.155, 12), hairMat));
+    ponyTip.position.set(0, -0.285, -0.215);
+    ponyTip.rotation.x = Math.PI + 0.25;
+    ponytailPivot.add(ponyTip);
+
+    headGroup.add(ponytailPivot);
+  } else if (theme.hairStyle === 'side_bangs' || theme.hairStyle === 'parted_fringe') {
     const bangLeft = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.118, 12, 10), hairMat));
     bangLeft.scale.set(1.25, 0.62, 0.7);
     bangLeft.position.set(-0.115, 0.175, 0.228);
@@ -1124,7 +1310,7 @@ export function buildKitchenChefRig(
     headGroup.add(crop);
   }
 
-  // Headwear: Puffy multi-lobed Cloud-White Chef Toque OR Crimson Moroccan Fez (Tarboush)
+  // Headwear: Puffy multi-lobed Cloud-White Chef Toque (always used for Cheffe so ponytail + pink bow peek cleanly underneath) OR Crimson Moroccan Fez
   let fezTasselPivot: THREE.Group | null = null;
   if (hatStyle === 'fez') {
     const fezMat = new THREE.MeshStandardMaterial({ color: 0xb91c1c, roughness: 0.62 });
@@ -1150,33 +1336,57 @@ export function buildKitchenChefRig(
     fezTasselPivot.add(drop);
     headGroup.add(fezTasselPivot);
   } else {
-    const toqueMat = new THREE.MeshStandardMaterial({ color: 0xfbf8f2, roughness: 0.6 });
+    const toqueMat = new THREE.MeshStandardMaterial({ color: 0xfbf8f2, roughness: 0.58 });
     const toqueBand = setShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.234, 0.145, 18), toqueMat));
     toqueBand.position.set(0, 0.285, -0.01);
     headGroup.add(toqueBand);
 
-    const puffTop = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.17, 14, 12), toqueMat));
-    puffTop.position.set(0, 0.475, -0.01);
+    if (isGirl) {
+      // Subtle rose-pink satin headband trim circling the base of Cheffe's puffy Chef Toque
+      const toqueRibbon = new THREE.Mesh(new THREE.TorusGeometry(0.232, 0.014, 6, 20), rosePinkMat);
+      toqueRibbon.rotation.x = Math.PI / 2;
+      toqueRibbon.position.set(0, 0.23, -0.01);
+      headGroup.add(toqueRibbon);
+    }
+
+    const puffTop = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.172, 14, 12), toqueMat));
+    puffTop.position.set(0, 0.478, -0.01);
     headGroup.add(puffTop);
 
     for (let i = 0; i < 5; i++) {
       const angle = (i / 5) * Math.PI * 2;
-      const lobe = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.136, 12, 10), toqueMat));
+      const lobe = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.138, 12, 10), toqueMat));
       lobe.position.set(Math.cos(angle) * 0.128, 0.415, Math.sin(angle) * 0.128 - 0.01);
       headGroup.add(lobe);
     }
   }
 
-  // Arms with cream-white tunic sleeves & rounded warm hands
+  // Arms: puffed short blouse sleeves + warm forearms for Cheffe, or classic cream-white tunic sleeves for Chef
   const buildArm = (side: -1 | 1) => {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.278, 0.6, 0.02);
+    pivot.position.set(side * (isGirl ? 0.268 : 0.278), 0.6, 0.02);
 
-    const sleeve = setShadow(new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.18, 6, 10), tunicMat));
-    sleeve.position.y = -0.11;
-    pivot.add(sleeve);
+    if (isGirl) {
+      const puffSleeve = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.105, 12, 10), tunicMat));
+      puffSleeve.scale.set(1.04, 0.98, 1.0);
+      puffSleeve.position.set(0, -0.03, 0);
+      pivot.add(puffSleeve);
 
-    const hand = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.068, 12, 10), skinMat));
+      const cuffTrim = new THREE.Mesh(new THREE.TorusGeometry(0.072, 0.012, 6, 14), softPinkMat);
+      cuffTrim.rotation.x = Math.PI / 2;
+      cuffTrim.position.y = -0.105;
+      pivot.add(cuffTrim);
+
+      const forearm = setShadow(new THREE.Mesh(new THREE.CapsuleGeometry(0.056, 0.12, 6, 10), skinMat));
+      forearm.position.y = -0.155;
+      pivot.add(forearm);
+    } else {
+      const sleeve = setShadow(new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.18, 6, 10), tunicMat));
+      sleeve.position.y = -0.11;
+      pivot.add(sleeve);
+    }
+
+    const hand = setShadow(new THREE.Mesh(new THREE.SphereGeometry(0.066, 12, 10), skinMat));
     hand.position.set(0, -0.24, 0.03);
     pivot.add(hand);
     return pivot;
@@ -1280,15 +1490,22 @@ export function buildKitchenChefRig(
     bodyGroup.rotation.z = stride * 0.105;
     bodyGroup.rotation.x = clampedSpeed * 0.06;
 
-    // Alternating boot steps
+    // Alternating boot/shoe steps
+    const footBaseY = isGirl ? 0.072 : 0.09;
     leftFoot.position.z = 0.03 + stride * 0.135;
     rightFoot.position.z = 0.03 - stride * 0.135;
-    leftFoot.position.y = 0.09 + Math.max(0, stride) * 0.045;
-    rightFoot.position.y = 0.09 + Math.max(0, -stride) * 0.045;
+    leftFoot.position.y = footBaseY + Math.max(0, stride) * 0.045;
+    rightFoot.position.y = footBaseY + Math.max(0, -stride) * 0.045;
 
     // Dangling Fez tassel sway
     if (fezTasselPivot) {
       fezTasselPivot.rotation.z = -stride * 0.25 + Math.sin(elapsed * 3.8) * 0.07;
+    }
+
+    // Bouncy ponytail swing for Cheffe
+    if (ponytailPivot) {
+      ponytailPivot.rotation.x = 0.06 + bounce * 2.4 + Math.sin(elapsed * 3.2) * 0.04;
+      ponytailPivot.rotation.z = -stride * 0.28 + Math.sin(elapsed * 2.6) * 0.05;
     }
 
     // Arm animations

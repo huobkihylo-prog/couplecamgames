@@ -699,6 +699,10 @@ export interface TranslationDictionary {
   kitchenChefFallbackPrefix: string;
   kitchenPreMatchTitle: string;
   kitchenPreMatchSub: string;
+  coopFreeModeLabel: string;
+  kitchenChefGenderTitle: string;
+  kitchenChefBoyLabel: string;
+  kitchenChefGirlLabel: string;
   kitchenStakePayoutPreview: string;
   kitchenFreeTipPreview: string;
   kitchenCoinRewardLabel: string;
@@ -1489,7 +1493,11 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenCoopSyncing: 'Synchronisation de la cuisine…',
     kitchenChefFallbackPrefix: 'Chef',
     kitchenPreMatchTitle: 'Préparer le Service',
-    kitchenPreMatchSub: 'Choisis une partie gratuite ou une mise VIP coopérative',
+    kitchenPreMatchSub: 'Choisis ta cuisine et ton personnage Chef',
+    coopFreeModeLabel: 'Mode Co-op · Gratuit',
+    kitchenChefGenderTitle: 'Choisis ton personnage Chef',
+    kitchenChefBoyLabel: 'Chef',
+    kitchenChefGirlLabel: 'Cheffe',
     kitchenStakePayoutPreview: 'Gains par étoile : 1★ 1,15× · 2★ 1,5× · 3★ 2×',
     kitchenFreeTipPreview: 'Pourboire gratuit : 1★ +15 · 2★ +30 · 3★ +45',
     kitchenCoinRewardLabel: 'Prime du Service',
@@ -2277,8 +2285,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenSquadLabel: 'Kitchen Squad',
     kitchenCoopSyncing: 'Syncing kitchen…',
     kitchenChefFallbackPrefix: 'Chef',
-    kitchenPreMatchTitle: 'Shift Stake Setup',
-    kitchenPreMatchSub: 'Choose Free Mode or a co-op VIP Coin shift stake',
+    kitchenPreMatchTitle: 'Kitchen Shift Setup',
+    kitchenPreMatchSub: 'Choose your kitchen and Chef character',
+    coopFreeModeLabel: 'Co-op Mode · Free',
+    kitchenChefGenderTitle: 'Choose your Chef character',
+    kitchenChefBoyLabel: 'Boy Chef',
+    kitchenChefGirlLabel: 'Girl Chef',
     kitchenStakePayoutPreview: 'Star payouts: 1★ 1.15× · 2★ 1.5× · 3★ 2×',
     kitchenFreeTipPreview: 'Free tip bonus: 1★ +15 · 2★ +30 · 3★ +45',
     kitchenCoinRewardLabel: 'Shift Coin Reward',
@@ -3067,7 +3079,11 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenCoopSyncing: 'مزامنة المطبخ…',
     kitchenChefFallbackPrefix: 'الشاف',
     kitchenPreMatchTitle: 'إعداد تحدي الكوزينة',
-    kitchenPreMatchSub: 'اختر اللعب المجاني أو رهان عملات VIP التعاوني',
+    kitchenPreMatchSub: 'اختر المطبخ وشخصية الشاف',
+    coopFreeModeLabel: 'وضع تعاوني · مجاني',
+    kitchenChefGenderTitle: 'اختر شخصية الشاف',
+    kitchenChefBoyLabel: 'شاف',
+    kitchenChefGirlLabel: 'شافة',
     kitchenStakePayoutPreview: 'مضاعفة النجوم: 1★ ×1.15 · 2★ ×1.5 · 3★ ×2',
     kitchenFreeTipPreview: 'إكرامية مجانية: 1★ +15 · 2★ +30 · 3★ +45',
     kitchenCoinRewardLabel: 'مكافأة الخدمة',

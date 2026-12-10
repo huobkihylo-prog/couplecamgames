@@ -16,6 +16,7 @@ import {
   ROOM_SEAT_COLOR_ORDER,
   type ActiveGame,
   type DiceSkin,
+  type KitchenChefGender,
   type ParchisiDiceCount,
   type ParchisiMode,
   type ParchisiState,
@@ -26,6 +27,7 @@ import {
   type RoomRole,
   type RoomSeatIndex,
 } from '../types/duoplay';
+import { loadKitchenChefGender } from '../utils/gearPrefs';
 import { parseLatestReaction } from '../utils/reactionsLogic';
 import type { MonopolyState } from '../game/monopolyTypes';
 import type { MirageState } from '../game/mirageTypes';
@@ -451,6 +453,7 @@ export class FirestoreRoomService {
   private localPlayerId = '';
   private activeHostId = '';
   private diceSkin: DiceSkin = 'simple';
+  private chefGender: KitchenChefGender = loadKitchenChefGender();
   private activeRoomCode = '';
   private localName = 'Player 1';
   private localStream: MediaStream | null = null;
@@ -640,6 +643,7 @@ export class FirestoreRoomService {
             micMuted: Boolean(slot.micMuted),
             diceSkin:
               slot.diceSkin === 'girly' || slot.diceSkin === 'golden' ? slot.diceSkin : 'simple',
+            chefGender: slot.chefGender === 'girl' ? 'girl' : 'boy',
             ...(typeof slot.coins === 'number' && Number.isFinite(slot.coins)
               ? { coins: sanitizeCoinBalance(slot.coins) }
               : {}),
@@ -936,6 +940,7 @@ export class FirestoreRoomService {
         hasAudio,
         micMuted,
         diceSkin,
+        chefGender: this.chefGender,
         coins: safeCoins,
         isHost: true,
         isOriginalHost: true,
@@ -1104,6 +1109,7 @@ export class FirestoreRoomService {
           hasAudio,
           micMuted,
           diceSkin,
+          chefGender: this.chefGender,
           coins: safeCoins,
           isHost: false,
           isOriginalHost: false,
@@ -1913,6 +1919,20 @@ export class FirestoreRoomService {
     void this.adapter
       .updateRoom(this.activeRoomCode, {
         [`players.${this.seatIndex}.diceSkin`]: skin,
+        updatedAt: this.adapter.serverNow(),
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Syncs this player's selected 3D Kitchen chef character (`boy` | `girl`) onto `players[seat].chefGender`.
+   */
+  public syncChefGender(gender: KitchenChefGender): void {
+    this.chefGender = gender === 'girl' ? 'girl' : 'boy';
+    if (!this.hasEnteredRoom || !this.activeRoomCode) return;
+    void this.adapter
+      .updateRoom(this.activeRoomCode, {
+        [`players.${this.seatIndex}.chefGender`]: this.chefGender,
         updatedAt: this.adapter.serverNow(),
       })
       .catch(() => {});
