@@ -15,6 +15,7 @@ import {
   Trophy,
   Users,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   type ConnectionMode,
@@ -38,6 +39,7 @@ import {
   createEmptyShotTelemetry,
   findSafeCueBallPlacement,
   hydratePoolBalls,
+  isCueBallPlacementValid,
   settleBallOrientationAtRest,
   snapshotPoolBalls,
   stepPoolSimulation,
@@ -51,6 +53,7 @@ import {
   computeAiPoolShot,
   computeNextChallengerRotation,
   computePlayerAccuracyPct,
+  confirmPoolBallInHandPlacement,
   evaluatePoolShotOutcome,
   getRemainingGroupBallIds,
   isPlayerShootingForEight,
@@ -308,6 +311,8 @@ export function PoolGameView({
 
   const [isSimulating, setIsSimulatingState] = useState(false);
 
+  const [ballInHandPlacementValid, setBallInHandPlacementValid] = useState(true);
+
   const poolStateRef = useRef<PoolState | null>(roomPoolState);
   if (
     roomPoolState &&
@@ -510,7 +515,8 @@ export function PoolGameView({
     rs.ballInHand = (roomPoolState.ballInHand || canPreBreakPlace) && !isSimulating;
     rs.ballInHandBehindHeadString =
       roomPoolState.ballInHandBehindHeadString || canPreBreakPlace;
-    rs.needsCallPocket = activeShooterNeedsCallPocket && !isSimulating;
+    // Call Pocket activates strictly AFTER post-foul Ball-in-Hand placement is confirmed!
+    rs.needsCallPocket = activeShooterNeedsCallPocket && !isSimulating && !isPostFoulBallInHand;
     if (roomPoolState.calledPocketId !== undefined) {
       rs.calledPocketId = roomPoolState.calledPocketId;
     }
@@ -535,11 +541,18 @@ export function PoolGameView({
     isMyTurn,
     isAiTurn,
     isSimulating,
+    isPostFoulBallInHand,
     activeShooterNeedsCallPocket,
     showPreMatchSetup,
     selectedCueSkin,
     selectedCueId,
   ]);
+
+  // Reset validity indicator whenever entering or leaving post-foul Ball-in-Hand
+  useEffect(() => {
+    setBallInHandPlacementValid(true);
+    renderStateRef.current.ballInHandPlacementValid = true;
+  }, [isPostFoulBallInHand]);
 
   // Execute a deterministic shot locally (called by Shooter, Host, Guest, Spectator, or Solo AI)
   const triggerLocalShot = useCallback((shot: PoolShotEvent) => {
@@ -678,6 +691,7 @@ export function PoolGameView({
         renderStateRef.current.power = roomPoolState.aim.power;
       }
       renderStateRef.current.ballInHand = roomPoolState.ballInHand;
+      renderStateRef.current.ballInHandBehindHeadString = roomPoolState.ballInHandBehindHeadString;
       renderStateRef.current.canInteract =
         roomPoolState.phase !== 'GAME_OVER' &&
         roomPoolState.turnSeat === localSeat &&
@@ -1225,6 +1239,7 @@ export function PoolGameView({
 
             rs.balls = hydratePoolBalls(nextState.balls, rs.balls);
             rs.ballInHand = nextState.ballInHand;
+            rs.ballInHandBehindHeadString = nextState.ballInHandBehindHeadString;
             rs.calledPocketId = nextState.calledPocketId ?? null;
             rs.cueStrikeOffset = 0;
             rs.cueOpacity = 1;
@@ -1334,6 +1349,7 @@ export function PoolGameView({
         stateVersion: nextVersion,
         phase: 'SHOOTING',
         ballInHand: false,
+        ballInHandBehindHeadString: false,
         calledPocketId: plannedShot.calledPocketId ?? baseState.calledPocketId ?? null,
         balls: updatedBalls,
         lastShot: plannedShot,
@@ -1478,47 +1494,74 @@ export function PoolGameView({
   const handleConfirmBallInHand = useCallback(() => {
     const state = poolStateRef.current;
     if (!state || !state.ballInHand || state.isBreakShot || state.turnSeat !== localSeat) return;
+    if (!renderStateRef.current.ballInHandPlacementValid) return;
+
     const cue = renderStateRef.current.balls.find((b) => b.id === 0);
-    const safe = findSafeCueBallPlacement(
-      renderStateRef.current.balls,
-      cue ? cue.x : 220,
-      cue ? cue.y : 230,
-      false,
+    const desiredX = cue ? cue.x : 220;
+    const desiredY = cue ? cue.y : 230;
+    const finalPos = isCueBallPlacementValid(renderStateRef.current.balls, desiredX, desiredY, false)
+      ? { x: Math.round(desiredX * 100) / 100, y: Math.round(desiredY * 100) / 100 }
+      : findSafeCueBallPlacement(renderStateRef.current.balls, desiredX, desiredY, false);
+
+    const confirmed = confirmPoolBallInHandPlacement(
+      state,
+      localSeat,
+      finalPos.x,
+      finalPos.y,
+      renderStateRef.current.aimAngle,
+      Date.now(),
     );
-    if (cue) {
-      cue.x = safe.x;
-      cue.y = safe.y;
-      cue.prevX = safe.x;
-      cue.prevY = safe.y;
-      cue.pocketed = false;
-    }
-    const nextVersion = Math.max(state.stateVersion, lastCommittedVersionRef.current) + 1;
-    const updatedBalls = state.balls.map((b) =>
-      b.id === 0 ? { ...b, x: safe.x, y: safe.y, pocketed: false } : b,
-    );
+    if (!confirmed) return;
+
+    const nextVersion = Math.max(confirmed.stateVersion, lastCommittedVersionRef.current + 1);
     const nextState: PoolState = {
-      ...state,
+      ...confirmed,
       stateVersion: nextVersion,
-      phase: 'AIMING',
-      ballInHand: false,
-      ballInHandBehindHeadString: false,
-      balls: updatedBalls,
-      aim: {
-        seat: state.turnSeat,
-        angle: renderStateRef.current.aimAngle,
-        power: 0,
-        cueX: safe.x,
-        cueY: safe.y,
-        updatedAt: Date.now(),
-      },
-      updatedAt: Date.now(),
     };
+
+    if (cue) {
+      cue.x = finalPos.x;
+      cue.y = finalPos.y;
+      cue.prevX = finalPos.x;
+      cue.prevY = finalPos.y;
+      cue.vx = 0;
+      cue.vy = 0;
+      cue.pocketed = false;
+      cue.pocketing = false;
+    }
+
     poolStateRef.current = nextState;
     lastCommittedVersionRef.current = nextVersion;
     renderStateRef.current.ballInHand = false;
+    renderStateRef.current.ballInHandBehindHeadString = false;
     renderStateRef.current.ballInHandPlacementValid = true;
+    renderStateRef.current.showCue = true;
+    renderStateRef.current.canInteract = true;
+    setBallInHandPlacementValid(true);
     void onCommitPoolState(nextState);
   }, [localSeat, onCommitPoolState]);
+
+  // Desktop keyboard shortcut: Enter or Space confirms valid Ball-in-Hand placement cleanly
+  useEffect(() => {
+    if (!isPostFoulBallInHand || !ballInHandPlacementValid) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Enter' && e.key !== ' ' && e.code !== 'Space') return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      e.preventDefault();
+      handleConfirmBallInHand();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isPostFoulBallInHand, ballInHandPlacementValid, handleConfirmBallInHand]);
 
   const handleCallPocket = useCallback(
     (pocketIndex: number) => {
@@ -2618,8 +2661,9 @@ export function PoolGameView({
           </div>
         )}
 
-        {/* Clean 1-line Call 8-Ball Pocket Prompt */}
+        {/* Clean 1-line Call 8-Ball Pocket Prompt (shown strictly after Ball-in-Hand is confirmed) */}
         {localMustCallPocket &&
+          !isPostFoulBallInHand &&
           (roomPoolState.calledPocketId === null || roomPoolState.calledPocketId === undefined) &&
           !microToast &&
           !skillBadgeBanner && (
@@ -2662,29 +2706,7 @@ export function PoolGameView({
             </div>
           )}
 
-        {/* Ball-in-Hand Interactive Banner + Explicit Confirm Button (post-foul only, visible on mobile & desktop) */}
-        {isPostFoulBallInHand && !localMustCallPocket && (
-          <div
-            data-testid="pool-ball-in-hand-banner"
-            className={`absolute ${
-              isPoolFullscreen ? 'top-12' : microToast ? 'top-11' : 'top-1.5'
-            } left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 px-3 py-1.5 rounded-full bg-[#FFFDF9]/95 border border-[#10B981]/65 shadow-[0_8px_22px_rgba(16,185,129,0.20)]`}
-          >
-            <span className="w-2 h-2 rounded-full bg-[#10B981] animate-pulse shrink-0" />
-            <span className="text-[11px] font-extrabold text-[#065F46] whitespace-nowrap">
-              {t.poolBallInHand} · {t.poolBallInHandHint}
-            </span>
-            <button
-              type="button"
-              data-testid="pool-place-confirm-btn"
-              onClick={handleConfirmBallInHand}
-              className="px-2.5 py-0.5 rounded-full bg-[#10B981] hover:bg-[#059669] active:scale-95 text-white text-[11px] font-black inline-flex items-center gap-1 shadow-xs cursor-pointer transition-all whitespace-nowrap"
-            >
-              <Check className="w-3 h-3 stroke-[3]" />
-              <span>{t.poolPlaceConfirm}</span>
-            </button>
-          </div>
-        )}
+        {/* Ball-in-Hand UI is rendered strictly inside the center felt viewport wrapper below */}
 
         {/* Spectator Live Pill + Winner Stays "Next up" Waiting Queue Badge */}
         {isSpectator && (
@@ -2758,17 +2780,70 @@ export function PoolGameView({
           </aside>
         )}
 
-        {/* CENTER: High-DPI 3D Pool Table Canvas (Maximized) */}
-        <div className="flex-1 w-full h-full min-h-0 min-w-0 flex items-center justify-center">
+        {/* CENTER: High-DPI 3D Pool Table Canvas (Maximized) + Always-Visible Ball-in-Hand Controls */}
+        <div className="relative flex-1 w-full h-full min-h-0 min-w-0 flex items-center justify-center">
           <PoolCanvasTable
             renderStateRef={renderStateRef}
             onAimChange={handleAimChange}
             onCueBallMove={handleCueBallMove}
             onCueBallCommit={handleCueBallCommit}
+            onBallInHandValidChange={setBallInHandPlacementValid}
+            onCueBallConfirm={handleConfirmBallInHand}
             onCallPocket={handleCallPocket}
             onDirectPowerChange={handleDirectCuePowerChange}
             onDirectPowerRelease={handleDirectCuePowerRelease}
           />
+
+          {/* Non-Blocking Top-Center Helper Subtitle inside the Felt Edge while Placing Cue Ball */}
+          {isPostFoulBallInHand && (
+            <div
+              role="status"
+              data-testid="pool-ball-in-hand-hint"
+              className="pointer-events-none absolute top-2 left-1/2 -translate-x-1/2 z-30"
+            >
+              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#091826]/82 border border-[#10B981]/55 text-[#D1FAE5] text-[11px] font-bold shadow-[0_4px_14px_rgba(0,0,0,0.35)] whitespace-nowrap">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    ballInHandPlacementValid ? 'bg-[#34D399] animate-pulse' : 'bg-[#F87171]'
+                  }`}
+                />
+                <span>{t.poolBallInHandHint}</span>
+              </div>
+            </div>
+          )}
+
+          {/* Always-Visible In-Viewport Ball-in-Hand Confirm Action Pill (works on Desktop, Portrait, Landscape & 8-Ball!) */}
+          {isPostFoulBallInHand && (
+            <div
+              data-testid="pool-ball-in-hand-confirm-bar"
+              className="absolute bottom-3 left-1/2 -translate-x-1/2 z-40 pointer-events-auto"
+            >
+              <button
+                type="button"
+                data-testid="pool-place-confirm-btn"
+                data-valid={ballInHandPlacementValid ? 'true' : 'false'}
+                disabled={!ballInHandPlacementValid}
+                onClick={handleConfirmBallInHand}
+                className={`min-h-[42px] px-5 py-2 rounded-full text-xs sm:text-sm font-black tracking-wide inline-flex items-center gap-2 transition-all whitespace-nowrap ${
+                  ballInHandPlacementValid
+                    ? 'bg-gradient-to-b from-[#10B981] to-[#059669] hover:from-[#14C98E] hover:to-[#047857] active:scale-95 text-white border-2 border-[#A7F3D0]/90 shadow-[0_10px_28px_rgba(5,150,105,0.52)] cursor-pointer'
+                    : 'bg-[#991B1B]/92 text-[#FEE2E2] border-2 border-[#FCA5A5]/75 shadow-[0_8px_22px_rgba(185,28,28,0.45)] cursor-not-allowed opacity-95'
+                }`}
+              >
+                {ballInHandPlacementValid ? (
+                  <>
+                    <Check className="w-4 h-4 stroke-[3] shrink-0" aria-hidden="true" />
+                    <span>{t.poolPlaceConfirm}</span>
+                  </>
+                ) : (
+                  <>
+                    <X className="w-4 h-4 stroke-[3] shrink-0" aria-hidden="true" />
+                    <span>{t.poolPlaceInvalid}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* RIGHT RAIL (Desktop/Landscape): Detailed Animated Metallic Ball-Return Tube */}

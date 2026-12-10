@@ -261,6 +261,8 @@ const EARLY_SHIFT_DISHES: readonly DishId[] = [
   'hot_msemen',
   'tagine_chicken',
   'tagine_meat',
+  'moroccan_tacos',
+  'wood_pizza',
 ];
 const ALL_SHIFT_DISHES: readonly DishId[] = [
   'mint_tea',
@@ -268,11 +270,17 @@ const ALL_SHIFT_DISHES: readonly DishId[] = [
   'hot_msemen',
   'tagine_chicken',
   'tagine_meat',
+  'moroccan_tacos',
+  'wood_pizza',
   'royal_couscous',
 ];
 
 export function getOrderMaxPatienceSec(dishId: DishId): number {
-  return dishId === 'royal_couscous' ? ORDER_PATIENCE_COUSCOUS_SEC : ORDER_PATIENCE_STANDARD_SEC;
+  if (dishId === 'royal_couscous') return ORDER_PATIENCE_COUSCOUS_SEC;
+  if (dishId === 'moroccan_tacos' || dishId === 'wood_pizza' || dishId === 'mint_tea') {
+    return 65;
+  }
+  return ORDER_PATIENCE_STANDARD_SEC;
 }
 
 export function pickNextOrderDish(
@@ -504,17 +512,32 @@ export function tryLoadIngredientIntoVessel(
   }
 
   if (vessel.kind === 'berrad_teapot') {
-    if (existing.length > 0 || ingId !== 'mint_tea') return null;
-    const recipe = matchDishRecipe('tea_burner', ['mint_tea']);
-    if (!recipe) return null;
+    if (ingId !== 'mint_tea' && ingId !== 'tea_seeds' && ingId !== 'sugar') return null;
+    if (existing.includes(ingId)) return null; // Reject duplicate cleanly
+    const nextContents = [...existing, ingId];
+    const recipe = matchDishRecipe('tea_burner', nextContents);
+    if (recipe) {
+      return {
+        ...vessel,
+        contents: nextContents,
+        cookedDishId: recipe.id,
+        cookElapsedSec: 0,
+        cookDurationSec: recipe.cookDurationSec,
+        burnElapsedSec: 0,
+        burnGraceSec: recipe.burnGraceSec, // null — Mint Tea NEVER burns!
+        cookStatus: 'raw',
+        burnt: false,
+      };
+    }
+    // Partial (1 or 2 of 3 tea ingredients loaded; waits for remaining mint/tea_seeds/sugar)
     return {
       ...vessel,
-      contents: ['mint_tea'],
-      cookedDishId: recipe.id,
+      contents: nextContents,
+      cookedDishId: null,
       cookElapsedSec: 0,
-      cookDurationSec: recipe.cookDurationSec,
+      cookDurationSec: undefined,
       burnElapsedSec: 0,
-      burnGraceSec: recipe.burnGraceSec, // null — Mint Tea NEVER burns!
+      burnGraceSec: null,
       cookStatus: 'raw',
       burnt: false,
     };
@@ -523,22 +546,223 @@ export function tryLoadIngredientIntoVessel(
   return null;
 }
 
+const TACOS_MEAT_SET: readonly IngredientId[] = ['dough', 'meat', 'sauce'];
+const TACOS_CHICKEN_SET: readonly IngredientId[] = ['dough', 'chicken', 'sauce'];
+const PIZZA_SET: readonly IngredientId[] = ['dough', 'sauce', 'cheese'];
+
+function isSubsetOf(items: readonly IngredientId[], target: readonly IngredientId[]): boolean {
+  return items.every((ing) => target.includes(ing));
+}
+
+function getEffectiveAssemblyContents(item: KitchenCarryItem): IngredientId[] | null {
+  if (item.kind !== 'ingredient' || item.burnt) return null;
+  if (item.contents && item.contents.length > 0) {
+    return [...item.contents];
+  }
+  if (!item.ingredientId) return null;
+  // Protein must be chopped before entering Tacos assembly!
+  if ((item.ingredientId === 'meat' || item.ingredientId === 'chicken') && !item.chopped) {
+    return null;
+  }
+  return [item.ingredientId];
+}
+
+export function isValidTacosAssembly(contents: readonly IngredientId[]): boolean {
+  if (contents.length === 0 || contents.length > 3) return false;
+  if (new Set(contents).size !== contents.length) return false;
+  return isSubsetOf(contents, TACOS_MEAT_SET) || isSubsetOf(contents, TACOS_CHICKEN_SET);
+}
+
+export function isValidPizzaAssembly(contents: readonly IngredientId[]): boolean {
+  if (contents.length === 0 || contents.length > 3) return false;
+  if (new Set(contents).size !== contents.length) return false;
+  return isSubsetOf(contents, PIZZA_SET);
+}
+
+/**
+ * Combines two ingredient/assembly items on a counter, griddle, or inside the Wood-Fired Pizza Oven
+ * to build Moroccan Tacos (`dough + chopped meat/chicken + sauce`) or Wood-Fired Pizza (`dough + sauce + cheese`).
+ */
+export function tryCombineAssemblyItems(
+  baseItem: KitchenCarryItem,
+  addedItem: KitchenCarryItem,
+  tileKind: KitchenTileKind,
+): KitchenCarryItem | null {
+  if (baseItem.kind !== 'ingredient' || addedItem.kind !== 'ingredient') return null;
+  if (baseItem.burnt || addedItem.burnt) return null;
+  // Cannot add raw ingredients onto an already finished or burning dish
+  if (baseItem.cookStatus === 'ready' || baseItem.cookStatus === 'burning') return null;
+  if (addedItem.cookStatus === 'ready' || addedItem.cookStatus === 'burning') return null;
+
+  const baseList = getEffectiveAssemblyContents(baseItem);
+  const addedList = getEffectiveAssemblyContents(addedItem);
+  if (!baseList || !addedList) return null;
+
+  // Reject duplicates cleanly
+  for (const ing of addedList) {
+    if (baseList.includes(ing)) return null;
+  }
+  const merged = [...baseList, ...addedList];
+  if (merged.length > 3) return null;
+
+  const validForTile =
+    tileKind === 'griddle_pan'
+      ? isValidTacosAssembly(merged)
+      : tileKind === 'pizza_oven'
+        ? isValidPizzaAssembly(merged)
+        : isValidTacosAssembly(merged) || isValidPizzaAssembly(merged);
+
+  if (!validForTile) return null;
+
+  const primaryIng: IngredientId = merged.includes('dough') ? 'dough' : merged[0];
+
+  // Auto-arm cooking immediately if placed on the matching appliance and all 3 ingredients are present!
+  if (tileKind === 'griddle_pan') {
+    const tacosRecipe = matchDishRecipe('griddle_pan', merged);
+    if (tacosRecipe) {
+      return {
+        ...baseItem,
+        ingredientId: primaryIng,
+        contents: merged,
+        chopped: true,
+        cookedDishId: tacosRecipe.id,
+        cookElapsedSec: 0,
+        cookDurationSec: tacosRecipe.cookDurationSec,
+        burnElapsedSec: 0,
+        burnGraceSec: tacosRecipe.burnGraceSec,
+        cookStatus: 'cooking',
+        burnt: false,
+      };
+    }
+  } else if (tileKind === 'pizza_oven') {
+    const pizzaRecipe = matchDishRecipe('pizza_oven', merged);
+    if (pizzaRecipe) {
+      return {
+        ...baseItem,
+        ingredientId: primaryIng,
+        contents: merged,
+        chopped: true,
+        cookedDishId: pizzaRecipe.id,
+        cookElapsedSec: 0,
+        cookDurationSec: pizzaRecipe.cookDurationSec,
+        burnElapsedSec: 0,
+        burnGraceSec: pizzaRecipe.burnGraceSec,
+        cookStatus: 'cooking',
+        burnt: false,
+      };
+    }
+  }
+
+  // Partial or counter-assembled raw Tacos/Pizza ready to carry to Griddle or Pizza Oven
+  return {
+    ...baseItem,
+    ingredientId: primaryIng,
+    contents: merged,
+    chopped: true,
+    cookedDishId: null,
+    cookElapsedSec: 0,
+    cookDurationSec: undefined,
+    burnElapsedSec: 0,
+    burnGraceSec: null,
+    cookStatus: 'raw',
+    burnt: false,
+  };
+}
+
 function prepareIngredientForGriddle(ingredientItem: KitchenCarryItem): KitchenCarryItem | null {
-  if (ingredientItem.kind !== 'ingredient' || ingredientItem.ingredientId !== 'dough') return null;
-  if (ingredientItem.burnt) return null;
-  if (ingredientItem.cookedDishId === 'hot_msemen') {
-    // Already cooking or ready dough being returned to griddle
+  if (ingredientItem.kind !== 'ingredient' || ingredientItem.burnt) return null;
+  // Already cooking or ready Msemen / Moroccan Tacos being returned to griddle
+  if (
+    ingredientItem.cookedDishId === 'hot_msemen' ||
+    ingredientItem.cookedDishId === 'moroccan_tacos'
+  ) {
     return { ...ingredientItem };
   }
-  const recipe = KITCHEN_RECIPES.hot_msemen;
+
+  const contents = getEffectiveAssemblyContents(ingredientItem);
+  if (!contents || !isValidTacosAssembly(contents)) return null;
+
+  // Complete 3-ingredient Moroccan Tacos -> start grilling!
+  const tacosRecipe = matchDishRecipe('griddle_pan', contents);
+  if (tacosRecipe) {
+    return {
+      ...ingredientItem,
+      ingredientId: 'dough',
+      contents,
+      cookedDishId: tacosRecipe.id,
+      cookElapsedSec: ingredientItem.cookElapsedSec ?? 0,
+      cookDurationSec: tacosRecipe.cookDurationSec,
+      burnElapsedSec: ingredientItem.burnElapsedSec ?? 0,
+      burnGraceSec: tacosRecipe.burnGraceSec,
+      cookStatus: 'cooking',
+      burnt: false,
+    };
+  }
+
+  // Single raw dough -> starts Hot Msemen immediately (can still be upgraded into Tacos by adding meat/chicken or sauce!)
+  if (contents.length === 1 && contents[0] === 'dough') {
+    const recipe = KITCHEN_RECIPES.hot_msemen;
+    return {
+      ...ingredientItem,
+      cookedDishId: recipe.id,
+      cookElapsedSec: ingredientItem.cookElapsedSec ?? 0,
+      cookDurationSec: recipe.cookDurationSec,
+      burnElapsedSec: ingredientItem.burnElapsedSec ?? 0,
+      burnGraceSec: recipe.burnGraceSec,
+      cookStatus: 'cooking',
+      burnt: false,
+    };
+  }
+
+  // Partial Tacos prep placed on griddle (e.g., dough+sauce or chopped meat waiting for dough+sauce)
   return {
     ...ingredientItem,
-    cookedDishId: recipe.id,
-    cookElapsedSec: ingredientItem.cookElapsedSec ?? 0,
-    cookDurationSec: recipe.cookDurationSec,
-    burnElapsedSec: ingredientItem.burnElapsedSec ?? 0,
-    burnGraceSec: recipe.burnGraceSec,
-    cookStatus: 'cooking',
+    contents,
+    cookedDishId: null,
+    cookElapsedSec: 0,
+    cookDurationSec: undefined,
+    burnElapsedSec: 0,
+    burnGraceSec: null,
+    cookStatus: 'raw',
+    burnt: false,
+  };
+}
+
+function prepareIngredientForPizzaOven(ingredientItem: KitchenCarryItem): KitchenCarryItem | null {
+  if (ingredientItem.kind !== 'ingredient' || ingredientItem.burnt) return null;
+  if (ingredientItem.cookedDishId === 'wood_pizza') {
+    return { ...ingredientItem };
+  }
+
+  const contents = getEffectiveAssemblyContents(ingredientItem);
+  if (!contents || !isValidPizzaAssembly(contents)) return null;
+
+  const pizzaRecipe = matchDishRecipe('pizza_oven', contents);
+  if (pizzaRecipe) {
+    return {
+      ...ingredientItem,
+      ingredientId: 'dough',
+      contents,
+      cookedDishId: pizzaRecipe.id,
+      cookElapsedSec: ingredientItem.cookElapsedSec ?? 0,
+      cookDurationSec: pizzaRecipe.cookDurationSec,
+      burnElapsedSec: ingredientItem.burnElapsedSec ?? 0,
+      burnGraceSec: pizzaRecipe.burnGraceSec,
+      cookStatus: 'cooking',
+      burnt: false,
+    };
+  }
+
+  // Partial Pizza prep (1 or 2 of dough/sauce/cheese) waiting inside oven hearth for remaining toppings
+  return {
+    ...ingredientItem,
+    contents,
+    cookedDishId: null,
+    cookElapsedSec: 0,
+    cookDurationSec: undefined,
+    burnElapsedSec: 0,
+    burnGraceSec: null,
+    cookStatus: 'raw',
     burnt: false,
   };
 }
@@ -552,8 +776,18 @@ function canPlaceOnTile(kind: KitchenTileKind, item: KitchenCarryItem): boolean 
       return item.kind === 'tagine_pot';
     case 'couscous_pot':
       return item.kind === 'couscoussier';
-    case 'griddle_pan':
-      return item.kind === 'ingredient' && item.ingredientId === 'dough';
+    case 'griddle_pan': {
+      if (item.kind !== 'ingredient' || item.burnt) return false;
+      if (item.cookedDishId === 'hot_msemen' || item.cookedDishId === 'moroccan_tacos') return true;
+      const contents = getEffectiveAssemblyContents(item);
+      return Boolean(contents && isValidTacosAssembly(contents));
+    }
+    case 'pizza_oven': {
+      if (item.kind !== 'ingredient' || item.burnt) return false;
+      if (item.cookedDishId === 'wood_pizza') return true;
+      const contents = getEffectiveAssemblyContents(item);
+      return Boolean(contents && isValidPizzaAssembly(contents));
+    }
     case 'tea_burner':
       return item.kind === 'berrad_teapot';
     case 'wash_sink':
@@ -898,10 +1132,10 @@ export function interactPrimaryKitchen(
       };
     }
 
-    // Way B Smart Plating: holding a cooked vessel -> pour directly onto top clean plate of the stack!
+    // Way B Smart Plating: holding a cooked vessel or cooked griddle/oven dish -> plate directly onto top clean plate of the stack!
     if (
       held &&
-      isCookwareKind(held.kind) &&
+      (isCookwareKind(held.kind) || held.kind === 'ingredient') &&
       isReadyToPlateItem(held) &&
       held.cookedDishId &&
       !surface.item &&
@@ -916,7 +1150,7 @@ export function interactPrimaryKitchen(
       return {
         state: {
           ...world,
-          heldItem: resetCookwareEmpty(held),
+          heldItem: isCookwareKind(held.kind) ? resetCookwareEmpty(held) : null,
           surfaces: {
             ...world.surfaces,
             [key]: {
@@ -986,10 +1220,10 @@ export function interactPrimaryKitchen(
     };
   }
 
-  // Way B: Holding a Cooked Vessel -> pour finished dish onto a Clean Empty Plate resting on counter
+  // Way B: Holding a Cooked Vessel OR Cooked Griddle/Oven Dish -> plate onto a Clean Empty Plate on counter
   if (
     held &&
-    isCookwareKind(held.kind) &&
+    (isCookwareKind(held.kind) || held.kind === 'ingredient') &&
     isReadyToPlateItem(held) &&
     held.cookedDishId &&
     isCleanEmptyPlate(surface.item)
@@ -1002,7 +1236,7 @@ export function interactPrimaryKitchen(
     return {
       state: {
         ...world,
-        heldItem: resetCookwareEmpty(held),
+        heldItem: isCookwareKind(held.kind) ? resetCookwareEmpty(held) : null,
         surfaces: {
           ...world.surfaces,
           [key]: { ...surface, item: platedOnCounter },
@@ -1011,6 +1245,34 @@ export function interactPrimaryKitchen(
       outcome: 'plated_dish',
       affectedItem: platedOnCounter,
     };
+  }
+
+  // 7c. Multi-Ingredient Assembly (Moroccan Tacos & Wood-Fired Pizza) on Counters, Cutting Boards, Griddle, or Pizza Oven
+  if (
+    held &&
+    held.kind === 'ingredient' &&
+    surface.item &&
+    surface.item.kind === 'ingredient' &&
+    (tile.kind === 'counter' ||
+      tile.kind === 'cutting_board' ||
+      tile.kind === 'griddle_pan' ||
+      tile.kind === 'pizza_oven')
+  ) {
+    const combined = tryCombineAssemblyItems(surface.item, held, tile.kind);
+    if (combined) {
+      return {
+        state: {
+          ...world,
+          heldItem: null,
+          surfaces: {
+            ...world.surfaces,
+            [key]: { ...surface, item: combined },
+          },
+        },
+        outcome: 'added_ingredient',
+        affectedItem: combined,
+      };
+    }
   }
 
   // 7. Smart Ingredient Loading into Cookware (both directions!)
@@ -1137,6 +1399,10 @@ export function interactPrimaryKitchen(
       const prepared = prepareIngredientForGriddle(held);
       if (!prepared) return { state: world, outcome: 'blocked', affectedItem: null };
       itemToPlace = prepared;
+    } else if (tile.kind === 'pizza_oven') {
+      const prepared = prepareIngredientForPizzaOven(held);
+      if (!prepared) return { state: world, outcome: 'blocked', affectedItem: null };
+      itemToPlace = prepared;
     }
 
     return {
@@ -1154,7 +1420,13 @@ export function interactPrimaryKitchen(
   }
 
   // Smooth 1-tap swap on open counters/boards when neither Smart Plating nor Loading matched
-  if (held && surface.item && canPlaceOnTile(tile.kind, held) && tile.kind !== 'griddle_pan') {
+  if (
+    held &&
+    surface.item &&
+    canPlaceOnTile(tile.kind, held) &&
+    tile.kind !== 'griddle_pan' &&
+    tile.kind !== 'pizza_oven'
+  ) {
     const prevItem = surface.item;
     return {
       state: {
@@ -1290,7 +1562,8 @@ export function stepKitchenSimulation(
       tile.kind !== 'majmar_stove' &&
       tile.kind !== 'couscous_pot' &&
       tile.kind !== 'griddle_pan' &&
-      tile.kind !== 'tea_burner'
+      tile.kind !== 'tea_burner' &&
+      tile.kind !== 'pizza_oven'
     ) {
       continue;
     }
@@ -1315,7 +1588,12 @@ export function stepKitchenSimulation(
     const validHeatMatch =
       (tile.kind === 'majmar_stove' && item.kind === 'tagine_pot') ||
       (tile.kind === 'couscous_pot' && item.kind === 'couscoussier') ||
-      (tile.kind === 'griddle_pan' && item.kind === 'ingredient' && item.ingredientId === 'dough') ||
+      (tile.kind === 'griddle_pan' &&
+        item.kind === 'ingredient' &&
+        (item.cookedDishId === 'hot_msemen' || item.cookedDishId === 'moroccan_tacos')) ||
+      (tile.kind === 'pizza_oven' &&
+        item.kind === 'ingredient' &&
+        item.cookedDishId === 'wood_pizza') ||
       (tile.kind === 'tea_burner' && item.kind === 'berrad_teapot');
 
     if (!validHeatMatch) {

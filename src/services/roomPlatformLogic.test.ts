@@ -147,9 +147,9 @@ test('evaluateHostFailover promotes lowest online seat when host disconnects > 1
     makeSlot(2, 'p2', 'Omar'),
   ];
 
-  // Original host offline > 12s, seat 1 online -> seat 1 promotes, seat 2 stands down
+  // Original host offline > 20s mobile grace, seat 1 online -> seat 1 promotes, seat 2 stands down
   const offlinePresence = {
-    'orig-admin': now - 15_000,
+    'orig-admin': now - (PLAYER_OFFLINE_THRESHOLD_MS + 3_000),
     p1: now - 1_500,
     p2: now - 1_200,
   };
@@ -227,7 +227,7 @@ test('isPlayerOnline & isTurnPlayerOffline detect offline human turn seats accur
   const now = 300_000;
   const p0 = makeSlot(0, 'p0', 'Host');
   const p1 = makeSlot(1, 'p1', 'Guest');
-  const presence = { p0: now - 2000, p1: now - 16_000 };
+  const presence = { p0: now - 2000, p1: now - (PLAYER_OFFLINE_THRESHOLD_MS + 4_000) };
 
   assert.equal(isPlayerOnline(p0, presence, now), true);
   assert.equal(isPlayerOnline(p1, presence, now), false);

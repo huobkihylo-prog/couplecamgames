@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { POOL_BALL_STYLES } from './PoolArtwork';
 import { playBallReturnClack } from '../../utils/poolAudio';
+import { getOptimalCanvasDpr } from '../../utils/mobileRuntime';
 
 interface PoolBallReturnTubeProps {
   /** Chronological list of pocketed numbered ball IDs (1–15). Cue ball 0 is automatically excluded. */
@@ -143,11 +144,12 @@ export function PoolBallReturnTube({
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = getOptimalCanvasDpr();
     canvas.width = Math.round(TUBE_W * dpr);
     canvas.height = Math.round(TUBE_H * dpr);
 
     let rafId = 0;
+    let isDisposed = false;
     let lastNow = performance.now();
 
     const drawTubeBall = (b: TubeBallAnim) => {
@@ -415,7 +417,11 @@ export function PoolBallReturnTube({
 
       const tubeSig = `${balls.length}:${balls.map((b) => b.ballId).join(',')}`;
       if (!anyMoving && tubeSig === lastTubeSig) {
-        rafId = requestAnimationFrame(stepAndRender);
+        if (!isDisposed && !document.hidden) {
+          rafId = requestAnimationFrame(stepAndRender);
+        } else {
+          rafId = 0;
+        }
         return;
       }
       lastTubeSig = anyMoving ? '' : tubeSig;
@@ -429,11 +435,39 @@ export function PoolBallReturnTube({
       }
       drawFrontGlassRailsOverlay();
 
+      if (!isDisposed && !document.hidden) {
+        rafId = requestAnimationFrame(stepAndRender);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    const scheduleTubeFrame = () => {
+      if (isDisposed || document.hidden || rafId !== 0) return;
+      lastNow = performance.now();
       rafId = requestAnimationFrame(stepAndRender);
     };
 
-    rafId = requestAnimationFrame(stepAndRender);
-    return () => cancelAnimationFrame(rafId);
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId !== 0) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        scheduleTubeFrame();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    scheduleTubeFrame();
+    return () => {
+      isDisposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+      }
+    };
   }, []);
 
   return (

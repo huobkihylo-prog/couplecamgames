@@ -216,18 +216,36 @@ test('Hot Msemen cooks on griddle in 4.5s, enters burning warning, burns, and ca
   assert.equal(trashed.state.heldItem, null);
 });
 
-test('Mint Tea brews in 4.0s, NEVER burns, and supports Way B plating onto clean plate on counter', () => {
+test('3-Ingredient Mint Tea (Fresh Mint + Tea Seeds + Sugar) brews in 4.0s, NEVER burns, and supports Way B plating', () => {
   let state = createInitialKitchenState(RIAD_KITCHEN_MAP);
-  const teaCrate = getTile(0, 6);
+  const mintCrate = getTile(0, 6);
+  const teaSeedsCrate = getTile(11, 0);
+  const sugarCrate = getTile(12, 0);
   const teaBurner = getTile(10, 0);
   const plateStack = getTile(KITCHEN_PLATE_STACK_TILE.col, KITCHEN_PLATE_STACK_TILE.row);
   const island = getTile(7, 4);
 
-  // Load mint tea directly into Berrad teapot on burner (needsChop: false)
-  state = interactPrimaryKitchen(state, teaCrate).state;
-  const added = interactPrimaryKitchen(state, teaBurner);
-  assert.equal(added.outcome, 'added_ingredient');
-  state = added.state;
+  // 1. Add Fresh Mint -> partial (1/3), does not start brewing yet
+  state = interactPrimaryKitchen(state, mintCrate).state;
+  const addMint = interactPrimaryKitchen(state, teaBurner);
+  assert.equal(addMint.outcome, 'added_ingredient');
+  state = addMint.state;
+  assert.deepEqual(state.surfaces[tileKey(10, 0)].item?.contents, ['mint_tea']);
+  assert.equal(state.surfaces[tileKey(10, 0)].item?.cookedDishId, null);
+
+  // 2. Add Sugar -> partial (2/3)
+  state = interactPrimaryKitchen(state, sugarCrate).state;
+  const addSugar = interactPrimaryKitchen(state, teaBurner);
+  assert.equal(addSugar.outcome, 'added_ingredient');
+  state = addSugar.state;
+  assert.equal(state.surfaces[tileKey(10, 0)].item?.cookedDishId, null);
+
+  // 3. Add Green Tea Seeds -> complete (3/3) -> begins brewing!
+  state = interactPrimaryKitchen(state, teaSeedsCrate).state;
+  const addSeeds = interactPrimaryKitchen(state, teaBurner);
+  assert.equal(addSeeds.outcome, 'added_ingredient');
+  state = addSeeds.state;
+  assert.equal(state.surfaces[tileKey(10, 0)].item?.cookedDishId, 'mint_tea');
 
   // Brew for 4.1s -> ready, then wait 30s -> STILL ready and NEVER burns!
   const brewed = advanceSim(state, 4.1);
@@ -333,4 +351,92 @@ test('Trash Bin empties burnt Tagine Pot without destroying the permanent cookwa
   assert.equal(emptied.state.heldItem?.kind, 'tagine_pot');
   assert.equal(emptied.state.heldItem?.burnt, undefined);
   assert.equal(emptied.state.heldItem?.cookedDishId, undefined);
+});
+
+test('Moroccan Tacos with Sauces assembles from dough + chopped chicken + sauce, grills on Maqla, and plates cleanly', () => {
+  let state = createInitialKitchenState(RIAD_KITCHEN_MAP);
+  const doughCrate = getTile(0, 5);
+  const chickenCrate = getTile(0, 2);
+  const sauceCrate = getTile(0, 7);
+  const board = getTile(6, 4);
+  const island = getTile(7, 4);
+  const griddle = getTile(8, 0);
+  const plateStack = getTile(KITCHEN_PLATE_STACK_TILE.col, KITCHEN_PLATE_STACK_TILE.row);
+
+  // Chop chicken first
+  state = interactPrimaryKitchen(state, chickenCrate).state;
+  state = interactPrimaryKitchen(state, board).state;
+  state = advanceSim(state, 2.0, true, board).state;
+  state = interactPrimaryKitchen(state, board).state; // hold chopped chicken
+  state = interactPrimaryKitchen(state, island).state; // place chopped chicken on island
+
+  // Combine dough + sauce on island with chopped chicken
+  state = interactPrimaryKitchen(state, doughCrate).state;
+  const addDough = interactPrimaryKitchen(state, island);
+  assert.equal(addDough.outcome, 'added_ingredient');
+  state = addDough.state;
+
+  state = interactPrimaryKitchen(state, sauceCrate).state;
+  const addSauce = interactPrimaryKitchen(state, island);
+  assert.equal(addSauce.outcome, 'added_ingredient');
+  state = addSauce.state;
+  assert.equal(state.surfaces[tileKey(7, 4)].item?.contents?.length, 3);
+
+  // Pick up assembled raw Tacos & place on Griddle (Maqla) -> starts grilling!
+  state = interactPrimaryKitchen(state, island).state;
+  const grilled = interactPrimaryKitchen(state, griddle);
+  assert.equal(grilled.outcome, 'placed_surface');
+  state = grilled.state;
+  assert.equal(state.surfaces[tileKey(8, 0)].item?.cookedDishId, 'moroccan_tacos');
+
+  // Grill for 5.6s -> Ready!
+  const done = advanceSim(state, 5.6);
+  state = done.state;
+  assert.ok(done.dishReady.includes('moroccan_tacos'));
+  assert.equal(state.surfaces[tileKey(8, 0)].item?.cookStatus, 'ready');
+
+  // Scoop straight onto clean plate (Way A)
+  state = interactPrimaryKitchen(state, plateStack).state;
+  const plated = interactPrimaryKitchen(state, griddle);
+  assert.equal(plated.outcome, 'plated_dish');
+  assert.equal(plated.state.heldItem?.platedDishId, 'moroccan_tacos');
+  assert.equal(plated.state.surfaces[tileKey(8, 0)].item, null);
+});
+
+test('Wood-Fired Pizza assembles directly inside Brick Pizza Oven (dough + sauce + cheese), bakes in 6s, and plates cleanly', () => {
+  let state = createInitialKitchenState(RIAD_KITCHEN_MAP);
+  const doughCrate = getTile(0, 5);
+  const sauceCrate = getTile(0, 7);
+  const cheeseCrate = getTile(0, 4);
+  const pizzaOven = getTile(1, 0);
+  const plateStack = getTile(KITCHEN_PLATE_STACK_TILE.col, KITCHEN_PLATE_STACK_TILE.row);
+
+  // Place dough -> sauce -> cheese directly into Brick Pizza Oven
+  state = interactPrimaryKitchen(state, doughCrate).state;
+  assert.equal(interactPrimaryKitchen(state, pizzaOven).outcome, 'placed_surface');
+  state = interactPrimaryKitchen(state, pizzaOven).state;
+
+  state = interactPrimaryKitchen(state, sauceCrate).state;
+  const addSauce = interactPrimaryKitchen(state, pizzaOven);
+  assert.equal(addSauce.outcome, 'added_ingredient');
+  state = addSauce.state;
+  assert.equal(state.surfaces[tileKey(1, 0)].item?.cookedDishId, null);
+
+  state = interactPrimaryKitchen(state, cheeseCrate).state;
+  const addCheese = interactPrimaryKitchen(state, pizzaOven);
+  assert.equal(addCheese.outcome, 'added_ingredient');
+  state = addCheese.state;
+  assert.equal(state.surfaces[tileKey(1, 0)].item?.cookedDishId, 'wood_pizza');
+
+  // Bake for 6.1s -> Ready!
+  const baked = advanceSim(state, 6.1);
+  state = baked.state;
+  assert.ok(baked.dishReady.includes('wood_pizza'));
+  assert.equal(state.surfaces[tileKey(1, 0)].item?.cookStatus, 'ready');
+
+  // Scoop onto clean plate (Way A)
+  state = interactPrimaryKitchen(state, plateStack).state;
+  const plated = interactPrimaryKitchen(state, pizzaOven);
+  assert.equal(plated.outcome, 'plated_dish');
+  assert.equal(plated.state.heldItem?.platedDishId, 'wood_pizza');
 });

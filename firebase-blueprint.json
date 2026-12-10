@@ -438,18 +438,46 @@
       "required": ["matchId", "playerId", "seat", "x", "z", "rotY", "isMoving", "isWorking", "interactSeq", "updatedAt"]
     },
     "UserProfile": {
-      "title": "Authenticated User Profile Progression",
-      "description": "Owner-only user profile document storing synced Kitchen star progression under kitchenProgression.",
+      "title": "Authenticated User Cloud Profile",
+      "description": "Owner-only user profile document storing synced identity, wallet coins, unlocked maps, Kitchen star progression, pool cues, avatar, chef gender, and cumulative stats.",
       "type": "object",
       "properties": {
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "email": { "type": ["string", "null"], "maxLength": 254 },
+        "photoURL": { "type": ["string", "null"], "maxLength": 1024 },
+        "provider": { "type": "string", "enum": ["google", "password", "anonymous"] },
+        "avatar": { "type": "string", "maxLength": 32 },
+        "chefGender": { "type": "string", "enum": ["boy", "girl"] },
+        "coins": { "type": "number", "minimum": 0, "maximum": 10000000 },
+        "unlockedMaps": {
+          "type": "object",
+          "properties": {
+            "kitchen": { "type": "array", "maxItems": 12 },
+            "onebody": { "type": "array", "maxItems": 12 }
+          }
+        },
         "kitchenProgression": {
           "type": "object",
           "properties": {
-            "completedMaps": { "type": "array" },
+            "completedMaps": { "type": "array", "maxItems": 10 },
             "bestStars": { "type": "object" }
           }
-        }
-      }
+        },
+        "unlockedCues": { "type": "array", "maxItems": 20 },
+        "selectedCue": { "type": "string", "maxLength": 32 },
+        "stats": {
+          "type": "object",
+          "properties": {
+            "gamesPlayed": { "type": "number", "minimum": 0, "maximum": 1000000 },
+            "wins": { "type": "number", "minimum": 0, "maximum": 1000000 },
+            "totalPoints": { "type": "number", "minimum": 0, "maximum": 10000000 }
+          }
+        },
+        "createdAt": { "type": "number" },
+        "updatedAt": { "type": "number" }
+      },
+      "required": ["uid", "displayName", "provider", "coins", "updatedAt"]
     }
   },
   "firestore": {

@@ -23,6 +23,7 @@ import {
   createInitialKitchenState,
   getBurningTileKeys,
   getKitchenWorkContext,
+  getOrderMaxPatienceSec,
   interactPrimaryKitchen,
   stepKitchenSimulation,
   type KitchenChefPose,
@@ -106,7 +107,7 @@ test('Step 3 shift starts in ready countdown (2.1s), seeds 2 gentle tickets, and
       ord.dishId === 'mint_tea' || ord.dishId === 'tagine_veggies' || ord.dishId === 'hot_msemen',
       `Opening ticket should be gentle dish, got ${ord.dishId}`,
     );
-    assert.equal(ord.patienceSec, ORDER_PATIENCE_STANDARD_SEC);
+    assert.equal(ord.patienceSec, getOrderMaxPatienceSec(ord.dishId));
   }
 
   // Primary interaction is blocked during ready countdown

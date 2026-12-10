@@ -119,6 +119,7 @@ class TitritAudioManager {
   private prefs: AudioPreferences = loadAudioPreferences();
   private listeners = new Set<AudioPrefsListener>();
   private unlockListenersBound = false;
+  private voiceSessionActive = false;
 
   constructor() {
     this.bindGlobalUnlockListeners();
@@ -142,6 +143,7 @@ class TitritAudioManager {
 
     window.addEventListener('pointerdown', handleGestureUnlock, { passive: true });
     window.addEventListener('touchstart', handleGestureUnlock, { passive: true });
+    window.addEventListener('click', handleGestureUnlock, { passive: true });
     window.addEventListener('keydown', handleGestureUnlock, { passive: true });
     document.addEventListener('visibilitychange', handleVisibilityChange);
   }
@@ -193,6 +195,14 @@ class TitritAudioManager {
   public isSfxAudible(localMuted = false): boolean {
     if (localMuted) return false;
     return computeEffectiveSfxGain(this.prefs.sfxVolume, this.prefs.sfxMuted) > 0;
+  }
+
+  public setVoiceSessionActive(active: boolean): void {
+    this.voiceSessionActive = Boolean(active);
+  }
+
+  public isVoiceSessionActive(): boolean {
+    return this.voiceSessionActive;
   }
 
   public updatePrefs(patch: Partial<AudioPreferences>): AudioPreferences {
@@ -377,6 +387,7 @@ class TitritAudioManager {
     this.compressor = null;
     this.masterGain = null;
     this.noiseBuffer = null;
+    this.voiceSessionActive = false;
     this.prefs = { ...DEFAULT_AUDIO_PREFS };
   }
 }

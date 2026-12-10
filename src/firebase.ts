@@ -1,15 +1,42 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, signInAnonymously } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  browserLocalPersistence,
+  getAuth,
+  GoogleAuthProvider,
+  setPersistence,
+  signInAnonymously,
+} from 'firebase/auth';
+import { doc, getDocFromServer, getFirestore, initializeFirestore } from 'firebase/firestore';
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
 /**
  * CRITICAL: Pass `firebaseConfig.firestoreDatabaseId` to target the provisioned named Firestore database.
+ * Uses `experimentalAutoDetectLongPolling: true` so 4G/5G carrier NATs and restrictive mobile proxies stay connected.
  */
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = (() => {
+  try {
+    return initializeFirestore(
+      app,
+      { experimentalAutoDetectLongPolling: true },
+      firebaseConfig.firestoreDatabaseId,
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
 export const auth = getAuth(app);
+
+// Keep signed-in sessions permanently across reloads, phone locks, and 4G/5G drops
+if (typeof window !== 'undefined') {
+  void setPersistence(auth, browserLocalPersistence).catch(() => {
+    // Fallback gracefully in restricted private-mode storage environments
+  });
+}
+
+export const googleProvider = new GoogleAuthProvider();
+googleProvider.setCustomParameters({ prompt: 'select_account' });
 
 const ANON_AUTH_UNAVAILABLE_KEY = 'couplecam_anon_auth_unavail_v1';
 const ANON_AUTH_TIMEOUT_MS = 1800;

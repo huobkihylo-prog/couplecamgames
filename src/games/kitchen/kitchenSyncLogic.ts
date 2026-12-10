@@ -22,7 +22,7 @@ import type { DishId } from './kitchenRecipes';
 
 export const KITCHEN_WORLD_HEARTBEAT_MS = 220;
 export const KITCHEN_WORLD_DISCRETE_DEBOUNCE_MS = 60;
-export const KITCHEN_CHEF_MOVE_THROTTLE_MS = 75; // ~13 Hz while moving, 0 writes when idle
+export const KITCHEN_CHEF_MOVE_THROTTLE_MS = 85; // ~11.7 Hz while moving, 0 writes when idle
 
 export type KitchenSharedEventType =
   | 'none'
@@ -497,8 +497,8 @@ export class KitchenMoveThrottle {
       return true;
     }
 
-    // Zero writes when standing idle!
-    const movedPos = Math.hypot(sample.x - this.lastX, sample.z - this.lastZ) > 0.015;
+    // Zero writes when standing idle or micro-jittering below 0.04 world units!
+    const movedPos = Math.hypot(sample.x - this.lastX, sample.z - this.lastZ) > 0.04;
     let dYaw = Math.abs(sample.rotY - this.lastRotY);
     if (dYaw > Math.PI) dYaw = Math.abs(Math.PI * 2 - dYaw);
     const turned = dYaw > 0.04;

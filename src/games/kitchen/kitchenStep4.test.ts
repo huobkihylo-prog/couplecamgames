@@ -319,26 +319,34 @@ test('Isolated liveSync gate, automatic Acting Host failover, smart write thrott
   );
   assert.equal(
     moveThrottle.shouldPublish(
+      { x: 0.02, z: 0.01, rotY: 0.01, isMoving: false, isWorking: 'none', interactSeq: 0 },
+      5100,
+    ),
+    false,
+    'Sub-threshold micro-jitter (<= 0.04) when standing still produces 0 writes',
+  );
+  assert.equal(
+    moveThrottle.shouldPublish(
       { x: 0.4, z: 0, rotY: 0.2, isMoving: true, isWorking: 'none', interactSeq: 0 },
-      1040,
+      1000 + Math.floor(KITCHEN_CHEF_MOVE_THROTTLE_MS / 2),
       KITCHEN_CHEF_MOVE_THROTTLE_MS,
     ),
     false,
-    'Moving faster than 75ms throttle is suppressed',
+    'Moving faster than throttle window is suppressed',
   );
   assert.equal(
     moveThrottle.shouldPublish(
       { x: 0.8, z: 0, rotY: 0.2, isMoving: true, isWorking: 'none', interactSeq: 0 },
-      1080,
+      1000 + KITCHEN_CHEF_MOVE_THROTTLE_MS + 5,
       KITCHEN_CHEF_MOVE_THROTTLE_MS,
     ),
     true,
-    'Moving after >=75ms publishes smoothly',
+    'Moving after throttle window publishes smoothly',
   );
   assert.equal(
     moveThrottle.shouldPublish(
       { x: 0.8, z: 0, rotY: 0.2, isMoving: true, isWorking: 'none', interactSeq: 1 },
-      1090,
+      1000 + KITCHEN_CHEF_MOVE_THROTTLE_MS + 15,
       KITCHEN_CHEF_MOVE_THROTTLE_MS,
     ),
     true,
@@ -347,7 +355,7 @@ test('Isolated liveSync gate, automatic Acting Host failover, smart write thrott
   assert.equal(
     moveThrottle.shouldPublish(
       { x: 0.8, z: 0, rotY: 0.2, isMoving: false, isWorking: 'chop', interactSeq: 1 },
-      1095,
+      1000 + KITCHEN_CHEF_MOVE_THROTTLE_MS + 20,
       KITCHEN_CHEF_MOVE_THROTTLE_MS,
     ),
     true,

@@ -11,11 +11,16 @@ export type KitchenTileKind =
   | 'couscous_pot'
   | 'griddle_pan'
   | 'tea_burner'
+  | 'pizza_oven'
   | 'crate_meat'
   | 'crate_chicken'
   | 'crate_veggies'
   | 'crate_dough'
   | 'crate_mint_tea'
+  | 'crate_tea_seeds'
+  | 'crate_sugar'
+  | 'crate_sauce'
+  | 'crate_cheese'
   | 'trash_bin'
   | 'serving_pass'
   | 'plate_stack'
@@ -159,6 +164,14 @@ export function crateIngredientForTile(kind: KitchenTileKind): IngredientId | nu
       return 'dough';
     case 'crate_mint_tea':
       return 'mint_tea';
+    case 'crate_tea_seeds':
+      return 'tea_seeds';
+    case 'crate_sugar':
+      return 'sugar';
+    case 'crate_sauce':
+      return 'sauce';
+    case 'crate_cheese':
+      return 'cheese';
     default:
       return null;
   }
@@ -175,9 +188,11 @@ function buildRiadKitchenTiles(): KitchenTileDef[] {
 
       // Perimeter walls/counters
       if (row === 0) {
-        // North Counter Wall: 2 Majmar Clay Stoves, 1 Couscous Steamer, 1 Flat Iron Griddle, 1 Tea Burner
+        // North Counter Wall: Pizza Oven (1), 2 Majmar Stoves (2,4), Couscous (6), Griddle (8), Tea Burner (10), Tea Seeds (11), Sugar (12)
         kind = 'counter';
-        if (col === 2) {
+        if (col === 1) {
+          kind = 'pizza_oven';
+        } else if (col === 2) {
           kind = 'majmar_stove';
           initialItem = { id: 'init-tagine-1', kind: 'tagine_pot' };
         } else if (col === 4) {
@@ -191,15 +206,21 @@ function buildRiadKitchenTiles(): KitchenTileDef[] {
         } else if (col === 10) {
           kind = 'tea_burner';
           initialItem = { id: 'init-berrad', kind: 'berrad_teapot' };
+        } else if (col === 11) {
+          kind = 'crate_tea_seeds';
+        } else if (col === 12) {
+          kind = 'crate_sugar';
         }
       } else if (col === 0 && row >= 1 && row <= 8) {
-        // West Counter Wall: 5 Raw Ingredient Crates + Trash Bin in SW corner
+        // West Counter Wall: Fresh Ingredient Crates (Meat, Chicken, Veggies, Cheese, Dough, Fresh Mint, Sauce Caddy) + Trash Bin
         kind = 'counter';
         if (row === 1) kind = 'crate_meat';
         else if (row === 2) kind = 'crate_chicken';
         else if (row === 3) kind = 'crate_veggies';
+        else if (row === 4) kind = 'crate_cheese';
         else if (row === 5) kind = 'crate_dough';
         else if (row === 6) kind = 'crate_mint_tea';
+        else if (row === 7) kind = 'crate_sauce';
         else if (row === 8) kind = 'trash_bin';
       } else if (col === KITCHEN_GRID_COLS - 1 && row >= 1 && row <= 8) {
         // East Counter Wall: Clean Plates Stack (4), 2-Tile Serving Pass Window, Ceramic Wash Sink
@@ -249,9 +270,11 @@ function buildJemaaNightTiles(): KitchenTileDef[] {
       let initialPlateCount: number | undefined;
 
       if (row === 0) {
-        // North Hot-Grill Bazaar Row: 2 Majmar Stoves (cols 3,5), Couscoussier (7), Griddle (9), Tea Burner (11)
+        // North Hot-Grill Bazaar Row: Pizza Oven (1), 2 Majmar Stoves (3,5), Couscoussier (7), Griddle (9), Tea Seeds (10), Tea Burner (11), Sugar (12)
         kind = 'counter';
-        if (col === 3) {
+        if (col === 1) {
+          kind = 'pizza_oven';
+        } else if (col === 3) {
           kind = 'majmar_stove';
           initialItem = { id: 'init-tagine-1', kind: 'tagine_pot' };
         } else if (col === 5) {
@@ -262,18 +285,23 @@ function buildJemaaNightTiles(): KitchenTileDef[] {
           initialItem = { id: 'init-couscoussier', kind: 'couscoussier' };
         } else if (col === 9) {
           kind = 'griddle_pan';
+        } else if (col === 10) {
+          kind = 'crate_tea_seeds';
         } else if (col === 11) {
           kind = 'tea_burner';
           initialItem = { id: 'init-berrad', kind: 'berrad_teapot' };
+        } else if (col === 12) {
+          kind = 'crate_sugar';
         }
       } else if (col === 0 && row >= 1 && row <= 8) {
-        // West Market Pantry: 5 Crates (rows 1..5), Cutting Board (row 7), Trash Bin (row 8)
+        // West Market Pantry: 6 Crates (rows 1..6), Cutting Board (row 7), Trash Bin (row 8)
         kind = 'counter';
         if (row === 1) kind = 'crate_meat';
         else if (row === 2) kind = 'crate_chicken';
         else if (row === 3) kind = 'crate_veggies';
         else if (row === 4) kind = 'crate_dough';
         else if (row === 5) kind = 'crate_mint_tea';
+        else if (row === 6) kind = 'crate_cheese';
         else if (row === 7) kind = 'cutting_board';
         else if (row === 8) kind = 'trash_bin';
       } else if (col === KITCHEN_GRID_COLS - 1 && row >= 1 && row <= 8) {
@@ -288,9 +316,11 @@ function buildJemaaNightTiles(): KitchenTileDef[] {
           kind = 'wash_sink';
         }
       } else if (row === KITCHEN_GRID_ROWS - 1) {
-        // South Street-Food Serving Edge: Open pass counters + CO2 Extinguisher at col 6
+        // South Street-Food Serving Edge: Sauce Caddy (col 4), CO2 Extinguisher (col 6)
         kind = 'counter';
-        if (col === 6) {
+        if (col === 4) {
+          kind = 'crate_sauce';
+        } else if (col === 6) {
           initialItem = { id: 'init-extinguisher', kind: 'fire_extinguisher' };
         }
       } else if (row === 3 && (col === 4 || col === 5)) {
@@ -324,10 +354,12 @@ function buildRoyalWeddingTiles(): KitchenTileDef[] {
       let initialPlateCount: number | undefined;
 
       if (row === 0) {
-        // North Banquet Wall: West Cutting Board (col 3), East Majmar Stoves (cols 7,9) & Couscoussier (col 11)
+        // North Banquet Wall: West Cutting Board (3), Pizza Oven (5), East Majmar Stoves (7,9) & Couscoussier (11)
         kind = 'counter';
         if (col === 3) {
           kind = 'cutting_board';
+        } else if (col === 5) {
+          kind = 'pizza_oven';
         } else if (col === 7) {
           kind = 'majmar_stove';
           initialItem = { id: 'init-tagine-1', kind: 'tagine_pot' };
@@ -339,13 +371,15 @@ function buildRoyalWeddingTiles(): KitchenTileDef[] {
           initialItem = { id: 'init-couscoussier', kind: 'couscoussier' };
         }
       } else if (col === 0 && row >= 1 && row <= 8) {
-        // West Prep & Pantry Wing: 5 Crates (rows 2..6) + Trash Bin (row 8)
+        // West Prep & Pantry Wing: Cheese (1), Crates (2..6), Sauce Caddy (7), Trash Bin (8)
         kind = 'counter';
-        if (row === 2) kind = 'crate_meat';
+        if (row === 1) kind = 'crate_cheese';
+        else if (row === 2) kind = 'crate_meat';
         else if (row === 3) kind = 'crate_chicken';
         else if (row === 4) kind = 'crate_veggies';
         else if (row === 5) kind = 'crate_dough';
         else if (row === 6) kind = 'crate_mint_tea';
+        else if (row === 7) kind = 'crate_sauce';
         else if (row === 8) kind = 'trash_bin';
       } else if (col === KITCHEN_GRID_COLS - 1 && row >= 1 && row <= 8) {
         // East Banquet Service Wing: Serving Pass (rows 3,4), Dirty Return (row 5), Plate Stack (row 6), Wash Sink (row 8)
@@ -359,15 +393,19 @@ function buildRoyalWeddingTiles(): KitchenTileDef[] {
           kind = 'wash_sink';
         }
       } else if (row === KITCHEN_GRID_ROWS - 1) {
-        // South Banquet Wall: West CO2 Extinguisher (col 4), East Griddle Pan (col 8) & Tea Burner (col 10)
+        // South Banquet Wall: Extinguisher (4), Griddle (8), Tea Seeds (9), Tea Burner (10), Sugar (11)
         kind = 'counter';
         if (col === 4) {
           initialItem = { id: 'init-extinguisher', kind: 'fire_extinguisher' };
         } else if (col === 8) {
           kind = 'griddle_pan';
+        } else if (col === 9) {
+          kind = 'crate_tea_seeds';
         } else if (col === 10) {
           kind = 'tea_burner';
           initialItem = { id: 'init-berrad', kind: 'berrad_teapot' };
+        } else if (col === 11) {
+          kind = 'crate_sugar';
         }
       } else if (col === 6 && row >= 3 && row <= 6) {
         // Central Vertical Marble Pass-Through Spine (col 6, rows 3..6)

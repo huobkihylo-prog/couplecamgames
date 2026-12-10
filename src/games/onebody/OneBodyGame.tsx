@@ -22,6 +22,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { useI18n } from '../../i18n/LanguageContext';
+import { getOptimalCanvasDpr, isMobileDevice } from '../../utils/mobileRuntime';
 import { ROOM_SEAT_COLOR_ORDER, type RoomPlayerSlot } from '../../types/duoplay';
 import {
   subscribeOneBodyAgentLive,
@@ -1111,11 +1112,10 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
     }
 
     // Adaptive mobile GPU budget (cap DPR at 1.5 + halved dust particles for steady 60fps on iOS/Android)
-    const isMobileGpu =
-      window.innerWidth < 768 ||
-      (typeof navigator !== 'undefined' &&
-        typeof navigator.hardwareConcurrency === 'number' &&
-        navigator.hardwareConcurrency <= 4);
+    const isMobileGpu = isMobileDevice();
+    let lastSyncedAgentX = Number.NaN;
+    let lastSyncedAgentZ = Number.NaN;
+    let lastSyncedAgentYaw = Number.NaN;
 
     const renderer = new THREE.WebGLRenderer({
       antialias: !isSoftwareGl,
@@ -1124,13 +1124,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
     });
 
     const gl = renderer.getContext();
-    renderer.setPixelRatio(
-      isSoftwareGl
-        ? 1
-        : isMobileGpu
-          ? Math.min(window.devicePixelRatio || 1, 1.5)
-          : Math.min(window.devicePixelRatio || 1, 2)
-    );
+    renderer.setPixelRatio(getOptimalCanvasDpr(isSoftwareGl));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.25;
@@ -1885,16 +1879,29 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
 
         frameSpeed = Math.hypot(agentState.vx, agentState.vz);
 
-        // Throttled ~12 Hz Live Agent Position Writes to isolated `liveSync/onebodyAgent` (ONLY while moving + stop/bump)
+        // Throttled ~12 Hz Live Agent Position Writes to isolated `liveSync/onebodyAgent` (ONLY while moving > 0.04u + stop/bump)
         if (!isSolo && mp && stillPlaying && isLocalLegsAuthority) {
           const isMovingNow = frameSpeed > 0.04;
           const shouldEmitStop = wasMovingLocallyRef.current && !isMovingNow;
           const shouldEmitBump = bumpedNowDir !== null;
+          const distDelta = Number.isFinite(lastSyncedAgentX)
+            ? Math.hypot(agentState.x - lastSyncedAgentX, agentState.z - lastSyncedAgentZ)
+            : Infinity;
+          let yawDelta = Number.isFinite(lastSyncedAgentYaw)
+            ? Math.abs(agentState.yaw - lastSyncedAgentYaw)
+            : Infinity;
+          if (yawDelta > Math.PI) yawDelta = Math.abs(Math.PI * 2 - yawDelta);
+          const movedMeaningfully = distDelta > 0.04 || yawDelta > 0.05;
           const shouldEmitTick =
-            isMovingNow && nowMs - lastAgentSyncSentMsRef.current >= ONE_BODY_AGENT_SYNC_INTERVAL_MS;
+            isMovingNow &&
+            movedMeaningfully &&
+            nowMs - lastAgentSyncSentMsRef.current >= ONE_BODY_AGENT_SYNC_INTERVAL_MS;
 
           if (shouldEmitBump || shouldEmitStop || shouldEmitTick) {
             lastAgentSyncSentMsRef.current = nowMs;
+            lastSyncedAgentX = agentState.x;
+            lastSyncedAgentZ = agentState.z;
+            lastSyncedAgentYaw = agentState.yaw;
             emitLiveAgentDoc(mp.matchId, isMovingNow, bumpedNowDir, bumpedNowEpoch);
           }
           wasMovingLocallyRef.current = isMovingNow;

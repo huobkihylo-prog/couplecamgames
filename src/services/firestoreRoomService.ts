@@ -1201,8 +1201,10 @@ export class FirestoreRoomService {
   /**
    * Auto-reconnect helper used after page refresh or brief mobile hiccup (`sessionStorage` / `localStorage`).
    * Uses `runTransaction` so rejoining never overwrites other players or active match state.
+   * Returns `'restored'` on success, `'closed'` ONLY when the room is confirmed missing/closed,
+   * and `'transient_error'` when offline or facing a temporary network hiccup (so caller preserves session).
    */
-  public async resumeSession(
+  public async resumeSessionWithStatus(
     code: string,
     role: RoomRole,
     playerName: string,
@@ -1212,11 +1214,11 @@ export class FirestoreRoomService {
     diceSkin: DiceSkin = 'simple',
     initialCoins = INITIAL_WALLET_COINS,
     playerId?: string,
-  ): Promise<boolean> {
+  ): Promise<'restored' | 'closed' | 'transient_error'> {
     this.destroy({ closeRemoteDoc: false });
     const gen = this.sessionGen;
     const cleanCode = normalizeRoomCode(code);
-    if (cleanCode.length !== 4) return false;
+    if (cleanCode.length !== 4) return 'closed';
 
     const assignedSeat: RoomSeatIndex = seatIndex ?? (role === 'host' ? 0 : 1);
     const cleanName = sanitizePlayerName(playerName, `Player ${assignedSeat + 1}`);
@@ -1244,12 +1246,12 @@ export class FirestoreRoomService {
       this.localPlayerId = presenceKey;
 
       type ResumeOutcome =
-        | { ok: false }
+        | { ok: false; reason: 'closed' }
         | { ok: true; restoredRoom: FirestoreRoomDoc; hadMultiplePlayers: boolean };
 
       const outcome = await this.executeRoomTransaction<ResumeOutcome>(cleanCode, (room) => {
         if (!room || room.status === 'closed') {
-          return { abort: true, result: { ok: false } };
+          return { abort: true, result: { ok: false, reason: 'closed' } };
         }
 
         const existingSlots = this.normalizePlayersFromDoc(room);
@@ -1257,16 +1259,24 @@ export class FirestoreRoomService {
         for (const slot of existingSlots) {
           nextPlayersMap[String(slot.seat)] = slot;
         }
+        const existingOwnSlot = nextPlayersMap[String(assignedSeat)];
         nextPlayersMap[String(assignedSeat)] = {
+          ...(existingOwnSlot ?? {}),
           seat: assignedSeat,
           name: cleanName,
           color: ROOM_SEAT_COLOR_ORDER[assignedSeat],
           hasAudio,
           micMuted,
           diceSkin,
+          chefGender: existingOwnSlot?.chefGender ?? this.chefGender,
           coins: safeCoins,
-          isHost: assignedSeat === 0,
-          ...(cleanPid ? { playerId: cleanPid } : {}),
+          isHost: existingOwnSlot?.isHost ?? assignedSeat === 0,
+          isOriginalHost: existingOwnSlot?.isOriginalHost ?? assignedSeat === 0,
+          isReady: existingOwnSlot?.isReady ?? false,
+          ...(typeof existingOwnSlot?.points === 'number'
+            ? { points: existingOwnSlot.points }
+            : {}),
+          ...(cleanPid ? { playerId: cleanPid } : existingOwnSlot?.playerId ? { playerId: existingOwnSlot.playerId } : {}),
           lastSeen: nowMs,
         };
 
@@ -1334,10 +1344,10 @@ export class FirestoreRoomService {
         };
       });
 
-      if (gen !== this.sessionGen) return false;
+      if (gen !== this.sessionGen) return 'transient_error';
       if (!outcome.ok) {
         this.destroy({ closeRemoteDoc: false });
-        return false;
+        return 'closed';
       }
 
       const { restoredRoom, hadMultiplePlayers } = outcome;
@@ -1353,12 +1363,37 @@ export class FirestoreRoomService {
         role === 'host' && !hadMultiplePlayers ? 'waiting' : 'connected',
       );
       this.attachRoomListener(cleanCode, gen);
-      return true;
+      return 'restored';
     } catch {
-      if (gen !== this.sessionGen) return false;
+      if (gen !== this.sessionGen) return 'transient_error';
       this.destroy({ closeRemoteDoc: false });
-      return false;
+      return 'transient_error';
     }
+  }
+
+  public async resumeSession(
+    code: string,
+    role: RoomRole,
+    playerName: string,
+    audioStream: MediaStream | null,
+    micMuted = false,
+    seatIndex?: RoomSeatIndex,
+    diceSkin: DiceSkin = 'simple',
+    initialCoins = INITIAL_WALLET_COINS,
+    playerId?: string,
+  ): Promise<boolean> {
+    const status = await this.resumeSessionWithStatus(
+      code,
+      role,
+      playerName,
+      audioStream,
+      micMuted,
+      seatIndex,
+      diceSkin,
+      initialCoins,
+      playerId,
+    );
+    return status === 'restored';
   }
 
   private enterRoomSession(

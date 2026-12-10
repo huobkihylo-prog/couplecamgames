@@ -2,14 +2,14 @@ import type { RoomPlayerSlot, RoomSeatIndex } from '../types/duoplay';
 
 /**
  * Pure, decoupled platform stability & multiplayer coordination helpers:
- * 1. Forgiving presence classification (`> 12s` = offline, NEVER kicks players)
+ * 1. Forgiving presence classification (`> 20s` = offline for mobile 4G/5G resilience, NEVER kicks players)
  * 2. Strict "All Players Ready" Salon gate (with Solo / 1-human+AI bypass)
  * 3. 8-Ball Pool mutual-agreement Precision Aiming Arrow (`2/2` required online)
  * 4. Dynamic Host Failover & Original Admin automatic restoration
  * 5. Idempotent single-writer cumulative session score awarding
  */
 
-export const PLAYER_OFFLINE_THRESHOLD_MS = 12_000;
+export const PLAYER_OFFLINE_THRESHOLD_MS = 20_000;
 export const MAX_SCORED_MATCH_IDS = 50;
 
 export type RawPresenceValue =

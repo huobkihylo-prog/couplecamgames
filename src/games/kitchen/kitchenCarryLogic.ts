@@ -64,6 +64,7 @@ function canPlaceOnTileKind(kind: KitchenTileKind, item: KitchenCarryItem): bool
     case 'couscous_pot':
       return item.kind === 'couscoussier' || item.kind === 'ingredient';
     case 'griddle_pan':
+    case 'pizza_oven':
       return item.kind === 'ingredient';
     case 'tea_burner':
       return item.kind === 'berrad_teapot' || item.kind === 'ingredient';

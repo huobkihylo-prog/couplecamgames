@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   CHAT_HEAD_BOTTOM_SAFE,
+  CHAT_HEAD_DISMISS_BOTTOM_OFFSET_PX,
+  CHAT_HEAD_DISMISS_RADIUS_PX,
   CHAT_HEAD_EDGE_MARGIN,
   CHAT_HEAD_SIZE,
   CHAT_HEAD_TOP_SAFE,
@@ -10,9 +12,11 @@ import {
   computeDrawerAnchor,
   detectVirtualKeyboardOpen,
   getDefaultChatHeadPosition,
+  getDismissZoneCenter,
   getInwardDirection,
   getSnappedX,
   isDragDistance,
+  isWithinDismissZone,
   snapToNearestEdge,
 } from './chatHeadPhysics';
 
@@ -53,10 +57,38 @@ test('getInwardDirection expands preview pills & drawers inward toward screen ce
   assert.equal(getInwardDirection('left'), 'right');
 });
 
-test('clampDragPoint keeps in-flight drag coordinates strictly inside safe bounds', () => {
+test('clampDragPoint keeps in-flight drag coordinates strictly inside safe bounds by default and allows bottom dismiss zone when requested', () => {
   const pt = clampDragPoint(-50, 2000, MOBILE_BOUNDS);
   assert.equal(pt.x, CHAT_HEAD_EDGE_MARGIN);
   assert.equal(pt.y, MOBILE_BOUNDS.viewportHeight - CHAT_HEAD_BOTTOM_SAFE - CHAT_HEAD_SIZE);
+
+  const dismissPt = clampDragPoint(170, 2000, MOBILE_BOUNDS, true);
+  assert.equal(dismissPt.y, MOBILE_BOUNDS.viewportHeight - 16 - CHAT_HEAD_SIZE);
+  assert.equal(isWithinDismissZone(dismissPt.x, dismissPt.y, MOBILE_BOUNDS), true);
+});
+
+test('getDismissZoneCenter and isWithinDismissZone detect magnetic bottom-center dismiss drops', () => {
+  const center = getDismissZoneCenter(MOBILE_BOUNDS);
+  assert.equal(center.x, Math.round(MOBILE_BOUNDS.viewportWidth / 2));
+  assert.equal(center.y, MOBILE_BOUNDS.viewportHeight - CHAT_HEAD_DISMISS_BOTTOM_OFFSET_PX);
+
+  // Head centered directly on target
+  const exactX = center.x - CHAT_HEAD_SIZE / 2;
+  const exactY = center.y - CHAT_HEAD_SIZE / 2;
+  assert.equal(isWithinDismissZone(exactX, exactY, MOBILE_BOUNDS), true);
+
+  // Just inside magnetic radius
+  assert.equal(
+    isWithinDismissZone(exactX + CHAT_HEAD_DISMISS_RADIUS_PX - 1, exactY, MOBILE_BOUNDS),
+    true,
+  );
+
+  // Outside magnetic radius
+  assert.equal(
+    isWithinDismissZone(exactX + CHAT_HEAD_DISMISS_RADIUS_PX + 2, exactY, MOBILE_BOUNDS),
+    false,
+  );
+  assert.equal(isWithinDismissZone(12, 200, MOBILE_BOUNDS), false);
 });
 
 test('computeDrawerAnchor keeps floating drawer inside viewport for both left & right edges', () => {

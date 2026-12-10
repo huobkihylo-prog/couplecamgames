@@ -32,6 +32,7 @@ import {
   type PoolContactChalkParticle,
 } from '../../game/poolCueStrike';
 import { getLocalPointerCoords, useLandscapeModeContext } from '../../hooks/useLandscapeMode';
+import { getOptimalCanvasDpr } from '../../utils/mobileRuntime';
 import { POOL_BALL_STYLES, POOL_SKIN_THEMES } from './PoolArtwork';
 import { createFeltGrainTile, paintHardwoodGrain } from './poolTextures';
 
@@ -90,6 +91,8 @@ interface PoolCanvasTableProps {
   onAimChange: (angle: number) => void;
   onCueBallMove: (x: number, y: number) => void;
   onCueBallCommit: (x: number, y: number) => void;
+  onBallInHandValidChange?: (valid: boolean) => void;
+  onCueBallConfirm?: () => void;
   onCallPocket?: (pocketIndex: number) => void;
   onDirectPowerChange?: (power: number) => void;
   onDirectPowerRelease?: (power: number) => void;
@@ -187,6 +190,8 @@ export function PoolCanvasTable({
   onAimChange,
   onCueBallMove,
   onCueBallCommit,
+  onBallInHandValidChange,
+  onCueBallConfirm,
   onCallPocket,
   onDirectPowerChange,
   onDirectPowerRelease,
@@ -238,6 +243,31 @@ export function PoolCanvasTable({
     fingerTableY: 0,
   });
 
+  const lastCueTapRef = useRef<{ time: number; x: number; y: number } | null>(null);
+  const placeStartRef = useRef<{
+    clientX: number;
+    clientY: number;
+    tappedOnCue: boolean;
+    moved: boolean;
+  } | null>(null);
+
+  const clampFeltCoords = (
+    x: number,
+    y: number,
+    behindHeadString: boolean,
+  ): { x: number; y: number } => {
+    const minX = POOL_BALL_RADIUS + 1.5;
+    const maxX = behindHeadString
+      ? POOL_HEAD_STRING_X - POOL_BALL_RADIUS
+      : POOL_TABLE_W - POOL_BALL_RADIUS - 1.5;
+    const minY = POOL_BALL_RADIUS + 1.5;
+    const maxY = POOL_TABLE_H - POOL_BALL_RADIUS - 1.5;
+    return {
+      x: Math.max(minX, Math.min(maxX, x)),
+      y: Math.max(minY, Math.min(maxY, y)),
+    };
+  };
+
   const clientToTableCoords = (
     clientX: number,
     clientY: number,
@@ -262,7 +292,7 @@ export function PoolCanvasTable({
       // Read unrotated logical clientWidth/clientHeight so CSS rotate(90deg) yields true widescreen dimensions
       const cssW = Math.max(220, Math.floor(container.clientWidth || container.getBoundingClientRect().width));
       const cssH = Math.max(220, Math.floor(container.clientHeight || container.getBoundingClientRect().height));
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const dpr = getOptimalCanvasDpr();
       if (canvas.width !== Math.floor(cssW * dpr) || canvas.height !== Math.floor(cssH * dpr)) {
         canvas.width = Math.floor(cssW * dpr);
         canvas.height = Math.floor(cssH * dpr);
@@ -276,6 +306,7 @@ export function PoolCanvasTable({
     ro.observe(container);
 
     let rafId = 0;
+    let isDisposed = false;
 
     // Shared procedural worsted wool grain tile (created once per mount)
     const feltGrainTile = createFeltGrainTile(144);
@@ -1705,13 +1736,38 @@ export function PoolCanvasTable({
       }
 
       ctx.restore();
+      if (!isDisposed && !document.hidden) {
+        rafId = requestAnimationFrame(renderFrame);
+      } else {
+        rafId = 0;
+      }
+    };
+
+    const scheduleFrame = () => {
+      if (isDisposed || document.hidden || rafId !== 0) return;
       rafId = requestAnimationFrame(renderFrame);
     };
 
-    rafId = requestAnimationFrame(renderFrame);
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        if (rafId !== 0) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+      } else {
+        scheduleFrame();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    scheduleFrame();
 
     return () => {
-      cancelAnimationFrame(rafId);
+      isDisposed = true;
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (rafId !== 0) {
+        cancelAnimationFrame(rafId);
+      }
       ro.disconnect();
     };
   }, [renderStateRef]);
@@ -1724,8 +1780,11 @@ export function PoolCanvasTable({
 
     const rawPt = clientToTableCoords(e.clientX, e.clientY, false);
 
+    const isPostFoulBallInHand = state.ballInHand && !state.ballInHandBehindHeadString;
+
     // Call 8-Ball Pocket: direct tap on any of the 6 pockets selects & highlights it cleanly
-    if (state.needsCallPocket && onCallPocket) {
+    // (strictly AFTER post-foul Ball-in-Hand placement is confirmed so placing is never blocked!)
+    if (state.needsCallPocket && !isPostFoulBallInHand && onCallPocket) {
       let bestPocketIdx = -1;
       let bestPocketDist = Infinity;
       for (let i = 0; i < POOL_POCKETS.length; i += 1) {
@@ -1749,12 +1808,19 @@ export function PoolCanvasTable({
     // Ball-in-Hand placement:
     // - Post-foul Ball-in-Hand: tap or drag ANYWHERE on the felt to position cleanly without firing!
     // - Pre-break kitchen placement: drag near the cue ball so tapping elsewhere aims the break directly.
-    const isPostFoulBallInHand = state.ballInHand && !state.ballInHandBehindHeadString;
     if (
       state.ballInHand &&
       (isPostFoulBallInHand || distToCue <= POOL_BALL_RADIUS * 4.2)
     ) {
       const liftedPt = clientToTableCoords(e.clientX, e.clientY, true);
+      const clampedPt = clampFeltCoords(liftedPt.x, liftedPt.y, state.ballInHandBehindHeadString);
+      const tappedOnCue = distToCue <= POOL_BALL_RADIUS * 2.8;
+      placeStartRef.current = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        tappedOnCue,
+        moved: false,
+      };
       pointerRef.current = {
         active: true,
         pointerId: e.pointerId,
@@ -1770,19 +1836,27 @@ export function PoolCanvasTable({
         fingerTableX: rawPt.x,
         fingerTableY: rawPt.y,
       };
+      if (tappedOnCue && isPostFoulBallInHand) {
+        // Keep current cue position steady on quick tap on the cue ball so double-tap confirms cleanly
+        const currentValid = isCueBallPlacementValid(state.balls, cueBall.x, cueBall.y, false);
+        state.ballInHandPlacementValid = currentValid;
+        onBallInHandValidChange?.(currentValid);
+        return;
+      }
       const rawValid = isCueBallPlacementValid(
         state.balls,
-        liftedPt.x,
-        liftedPt.y,
+        clampedPt.x,
+        clampedPt.y,
         state.ballInHandBehindHeadString,
       );
       state.ballInHandPlacementValid = rawValid;
+      onBallInHandValidChange?.(rawValid);
       const safe = rawValid
-        ? { x: Math.round(liftedPt.x * 100) / 100, y: Math.round(liftedPt.y * 100) / 100 }
+        ? { x: Math.round(clampedPt.x * 100) / 100, y: Math.round(clampedPt.y * 100) / 100 }
         : findSafeCueBallPlacement(
             state.balls,
-            liftedPt.x,
-            liftedPt.y,
+            clampedPt.x,
+            clampedPt.y,
             state.ballInHandBehindHeadString,
           );
       onCueBallMove(safe.x, safe.y);
@@ -1839,20 +1913,31 @@ export function PoolCanvasTable({
     ptr.fingerTableY = rawPt.y;
 
     if (ptr.mode === 'place') {
+      if (placeStartRef.current) {
+        const dragDistPx = Math.hypot(
+          e.clientX - placeStartRef.current.clientX,
+          e.clientY - placeStartRef.current.clientY,
+        );
+        if (dragDistPx > 8) {
+          placeStartRef.current.moved = true;
+        }
+      }
       const liftedPt = clientToTableCoords(e.clientX, e.clientY, true);
+      const clampedPt = clampFeltCoords(liftedPt.x, liftedPt.y, state.ballInHandBehindHeadString);
       const rawValid = isCueBallPlacementValid(
         state.balls,
-        liftedPt.x,
-        liftedPt.y,
+        clampedPt.x,
+        clampedPt.y,
         state.ballInHandBehindHeadString,
       );
       state.ballInHandPlacementValid = rawValid;
+      onBallInHandValidChange?.(rawValid);
       const safe = rawValid
-        ? { x: Math.round(liftedPt.x * 100) / 100, y: Math.round(liftedPt.y * 100) / 100 }
+        ? { x: Math.round(clampedPt.x * 100) / 100, y: Math.round(clampedPt.y * 100) / 100 }
         : findSafeCueBallPlacement(
             state.balls,
-            liftedPt.x,
-            liftedPt.y,
+            clampedPt.x,
+            clampedPt.y,
             state.ballInHandBehindHeadString,
           );
       onCueBallMove(safe.x, safe.y);
@@ -1916,8 +2001,39 @@ export function PoolCanvasTable({
     if (!ptr.active || ptr.pointerId !== e.pointerId) return;
     if (ptr.mode === 'place') {
       const state = renderStateRef.current;
-      state.ballInHandPlacementValid = true;
+      const isPostFoulBallInHand = state.ballInHand && !state.ballInHandBehindHeadString;
+      const placeStart = placeStartRef.current;
+      placeStartRef.current = null;
       const cueBall = state.balls.find((b) => b.id === 0);
+
+      if (
+        isPostFoulBallInHand &&
+        cueBall &&
+        placeStart &&
+        !placeStart.moved &&
+        placeStart.tappedOnCue &&
+        isCueBallPlacementValid(state.balls, cueBall.x, cueBall.y, false)
+      ) {
+        const now = performance.now();
+        const prevTap = lastCueTapRef.current;
+        if (
+          prevTap &&
+          now - prevTap.time <= 360 &&
+          Math.hypot(cueBall.x - prevTap.x, cueBall.y - prevTap.y) <= POOL_BALL_RADIUS * 2.5
+        ) {
+          lastCueTapRef.current = null;
+          ptr.active = false;
+          ptr.pointerId = -1;
+          onCueBallConfirm?.();
+          return;
+        }
+        lastCueTapRef.current = { time: now, x: cueBall.x, y: cueBall.y };
+      } else {
+        lastCueTapRef.current = null;
+      }
+
+      state.ballInHandPlacementValid = true;
+      onBallInHandValidChange?.(true);
       if (cueBall) {
         const safe = findSafeCueBallPlacement(
           state.balls,
@@ -1945,7 +2061,7 @@ export function PoolCanvasTable({
       ref={containerRef}
       dir="ltr"
       data-testid="pool-canvas-stage"
-      className="relative w-full h-full min-h-0 min-w-0 flex items-center justify-center overflow-hidden select-none touch-none"
+      className="game-surface-lock relative w-full h-full min-h-0 min-w-0 flex items-center justify-center overflow-hidden select-none touch-none"
     >
       <canvas
         ref={canvasRef}

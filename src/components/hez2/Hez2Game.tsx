@@ -19,6 +19,7 @@ import {
   type ThrowableItemId,
   type VoiceConnectionStatus,
 } from '../../types/duoplay';
+import { createActionTapGuard } from '../../utils/mobileRuntime';
 import type {
   Hez2Action,
   Hez2Card,
@@ -568,9 +569,18 @@ export function Hez2Game({
     return () => registerPeerHandler(null);
   }, [isHost, registerPeerHandler, applyAuthoritativeAction]);
 
+  const actionTapGuardRef = useRef(createActionTapGuard(260));
+
   // Dispatch local player's action (authoritative or sent to host)
   const dispatchLocalAction = useCallback(
     (action: Hez2Action) => {
+      if (
+        action.type === 'PLAY_CARD' ||
+        action.type === 'DRAW_CARD' ||
+        action.type === 'CHOOSE_SUIT'
+      ) {
+        if (!actionTapGuardRef.current.allow(action.type)) return;
+      }
       if (isAuthoritative) {
         applyAuthoritativeAction(localPlayerId, action);
       } else {

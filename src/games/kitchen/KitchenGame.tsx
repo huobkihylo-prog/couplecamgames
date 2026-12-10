@@ -4,6 +4,7 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { ArrowLeft, BookOpen, Volume2, VolumeX } from 'lucide-react';
 import type { KitchenChefGender, RoomPlayerSlot } from '../../types/duoplay';
 import { loadKitchenChefGender, sanitizeKitchenChefGender } from '../../utils/gearPrefs';
+import { getOptimalCanvasDpr, isMobileDevice } from '../../utils/mobileRuntime';
 import { remapJoystickDelta, useLandscapeModeContext } from '../../hooks/useLandscapeMode';
 import { useI18n } from '../../i18n/LanguageContext';
 import {
@@ -68,6 +69,8 @@ import type { CustomerBubbleDescriptor } from './kitchenCustomers';
 import {
   playBurnWarning,
   playBurntPoof,
+  playChefCalloutVocal,
+  playChefVocalScream,
   playChop,
   playComboServe,
   playDishReady,
@@ -85,8 +88,10 @@ import {
   playSizzleTick,
   playTrashDump,
   playWashScrub,
+  speakChefLineOptional,
   stopAllKitchenLoops,
 } from './kitchenAudio';
+import { ChefSpeechTracker, type ChefSpeechKind } from './kitchenSpeech';
 import {
   KitchenInteractDedupTracker,
   KitchenMoveThrottle,
@@ -161,11 +166,17 @@ interface ProjectedStationBadge {
     | 'burnt'
     | 'fire'
     | 'couscous_slots'
+    | 'tea_slots'
+    | 'assembly_slots'
     | 'wash'
     | 'dirty_stack';
   progress?: number;
   hasMeat?: boolean;
   hasVeggies?: boolean;
+  hasMint?: boolean;
+  hasTeaSeeds?: boolean;
+  hasSugar?: boolean;
+  assemblySlots?: Array<{ emoji: string; filled: boolean }>;
   dirtyCount?: number;
 }
 
@@ -175,6 +186,15 @@ interface ProjectedChefLabel {
   ringHex: string;
   pillBgCss: string;
   isLocal: boolean;
+  leftPct: number;
+  topPct: number;
+}
+
+interface ProjectedChefSpeechBubble {
+  id: string;
+  chefId: string;
+  text: string;
+  urgent: boolean;
   leftPct: number;
   topPct: number;
 }
@@ -229,11 +249,23 @@ function describeHeldItem(
         key: `ingredient:${item.ingredientId}:burnt`,
       };
     }
-    if (item.cookedDishId === 'hot_msemen' && (item.cookStatus === 'ready' || item.cookStatus === 'burning')) {
+    if (
+      item.cookedDishId &&
+      (item.cookStatus === 'ready' || item.cookStatus === 'burning')
+    ) {
       return {
-        emoji: KITCHEN_RECIPES.hot_msemen.emoji,
-        label: getDishLabel('hot_msemen', lang),
-        key: 'ingredient:dough:cooked',
+        emoji: KITCHEN_RECIPES[item.cookedDishId].emoji,
+        label: getDishLabel(item.cookedDishId, lang),
+        key: `ingredient:${item.cookedDishId}:cooked`,
+      };
+    }
+    if (item.contents && item.contents.length > 0) {
+      const isPizza = item.cookedDishId === 'wood_pizza' || item.contents.includes('cheese');
+      const dishKey: DishId = isPizza ? 'wood_pizza' : 'moroccan_tacos';
+      return {
+        emoji: KITCHEN_RECIPES[dishKey].emoji,
+        label: getDishLabel(dishKey, lang),
+        key: `ingredient:${dishKey}:${item.contents.join('+')}`,
       };
     }
     const baseName = getIngredientLabel(item.ingredientId, lang);
@@ -319,6 +351,14 @@ function describeStationKind(
       return `🫓 ${getIngredientLabel('dough', lang)}`;
     case 'crate_mint_tea':
       return `🌿 ${getIngredientLabel('mint_tea', lang)}`;
+    case 'crate_tea_seeds':
+      return `🌱 ${getIngredientLabel('tea_seeds', lang)}`;
+    case 'crate_sugar':
+      return `🧊 ${getIngredientLabel('sugar', lang)}`;
+    case 'crate_sauce':
+      return `🥫 ${getIngredientLabel('sauce', lang)}`;
+    case 'crate_cheese':
+      return `🧀 ${getIngredientLabel('cheese', lang)}`;
     case 'majmar_stove':
       return `🍲 ${t.kitchenStationMajmar}`;
     case 'couscous_pot':
@@ -327,6 +367,8 @@ function describeStationKind(
       return `🍳 ${t.kitchenStationGriddle}`;
     case 'tea_burner':
       return `🫖 ${t.kitchenStationTeaBurner}`;
+    case 'pizza_oven':
+      return `🔥 ${t.kitchenStationPizzaOven}`;
     case 'cutting_board':
       return `🔪 ${t.kitchenStationCuttingBoard}`;
     case 'serving_pass':
@@ -482,6 +524,7 @@ export function KitchenGame({
   const [alertToast, setAlertToast] = useState<AlertToastState | null>(null);
   const [stationBadges, setStationBadges] = useState<ProjectedStationBadge[]>([]);
   const [chefLabels, setChefLabels] = useState<ProjectedChefLabel[]>([]);
+  const [chefSpeechBubbles, setChefSpeechBubbles] = useState<ProjectedChefSpeechBubble[]>([]);
   const [customerBubbles, setCustomerBubbles] = useState<ProjectedCustomerBubble[]>([]);
   const [contextLost, setContextLost] = useState(false);
   const [webglRecoveryEpoch, setWebglRecoveryEpoch] = useState(0);
@@ -493,6 +536,7 @@ export function KitchenGame({
   );
   const reportedOutcomeMatchIdRef = useRef<string | null>(null);
   const [joyKnob, setJoyKnob] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  const [joyActive, setJoyActive] = useState(false);
   const [chefDebugPos, setChefDebugPos] = useState<{ x: number; z: number }>(() => {
     const sp = getKitchenSpawnForSlot(map, localSeat, playerCount);
     const start = tileToWorld(sp.col, sp.row, map.cols, map.rows, map.tileSize);
@@ -500,6 +544,11 @@ export function KitchenGame({
   });
 
   // Mutable simulation & sync refs decoupled from React 60Hz reconciliation
+  const langRef = useRef(lang);
+  langRef.current = lang;
+  const speechTrackerRef = useRef<ChefSpeechTracker>(new ChefSpeechTracker());
+  const elapsedSecRef = useRef(0);
+  const actionSpeechCounterRef = useRef(0);
   const localMutedRef = useRef(localMuted);
   localMutedRef.current = localMuted;
   const recipesOpenRef = useRef(recipesOpen);
@@ -646,10 +695,38 @@ export function KitchenGame({
     [],
   );
 
-  // Keep local mute synchronized with extinguisher loop
+  // Deterministic expressive chef speech & vocal scream trigger (ZERO Firestore writes!)
+  const triggerChefSpeech = useCallback((chefId: string, kind: ChefSpeechKind, seed?: number) => {
+    const bubble = speechTrackerRef.current.trigger(
+      chefId,
+      kind,
+      langRef.current,
+      elapsedSecRef.current,
+      { seed },
+    );
+    if (!bubble) return;
+    const muted = localMutedRef.current;
+    const chefInfo = seatedChefsRef.current.find((c) => c.id === chefId);
+    const slot = chefInfo?.seat ?? 0;
+    const vocalGender = chefInfo?.chefGender === 'girl' ? 'female' : 'male';
+    if (kind === 'fire_panic') {
+      playChefVocalScream(muted, slot, vocalGender);
+      speakChefLineOptional(muted, bubble.text, langRef.current, vocalGender);
+    } else if (kind === 'burn_warning' || kind === 'angry_customer') {
+      playChefCalloutVocal(muted, slot, vocalGender, 'hurry');
+      speakChefLineOptional(muted, bubble.text, langRef.current, vocalGender);
+    } else {
+      playChefCalloutVocal(muted, slot, vocalGender, 'happy');
+    }
+  }, []);
+
+  const triggerChefSpeechRef = useRef(triggerChefSpeech);
+  triggerChefSpeechRef.current = triggerChefSpeech;
+
+  // Keep local mute synchronized with extinguisher loop & speech synthesis
   useEffect(() => {
     if (localMuted) {
-      playExtinguisherSpray(true, false);
+      stopAllKitchenLoops();
     }
   }, [localMuted]);
 
@@ -684,6 +761,9 @@ export function KitchenGame({
     setWorkBtnPressed(false);
     joystickVecRef.current = { x: 0, z: 0 };
     setJoyKnob({ x: 0, y: 0 });
+    setJoyActive(false);
+    speechTrackerRef.current.reset();
+    setChefSpeechBubbles([]);
 
     interactDedupRef.current.reset();
     moveThrottleRef.current.reset();
@@ -885,6 +965,7 @@ export function KitchenGame({
         setComboStreak(result.state.comboStreak);
         setOrders(result.state.orders);
         showServeToastRef.current(result.servedDishId, basePoints, tipBonus, comboUsed, points);
+        triggerChefSpeechRef.current(actorPlayerId, 'served_combo', result.state.servedCount);
         recordSharedEvent('serve', {
           dishId: result.servedDishId,
           basePoints,
@@ -901,6 +982,23 @@ export function KitchenGame({
       ) {
         if (isLocalActor) playKitchenPickupPop(muted);
         worldPublishRef.current.markDiscrete();
+        // ~25% cheerful chef action callout when grabbing specialty Moroccan ingredients
+        if (result.outcome === 'picked_crate' && tile) {
+          actionSpeechCounterRef.current += 1;
+          if (actionSpeechCounterRef.current % 4 === 1) {
+            if (
+              tile.kind === 'crate_mint_tea' ||
+              tile.kind === 'crate_tea_seeds' ||
+              tile.kind === 'crate_sugar'
+            ) {
+              triggerChefSpeechRef.current(actorPlayerId, 'action_tea', actionSpeechCounterRef.current);
+            } else if (tile.kind === 'crate_sauce') {
+              triggerChefSpeechRef.current(actorPlayerId, 'action_tacos', actionSpeechCounterRef.current);
+            } else if (tile.kind === 'crate_cheese') {
+              triggerChefSpeechRef.current(actorPlayerId, 'action_pizza', actionSpeechCounterRef.current);
+            }
+          }
+        }
       } else if (
         result.outcome === 'placed_surface' ||
         result.outcome === 'returned_plate' ||
@@ -910,6 +1008,18 @@ export function KitchenGame({
       ) {
         if (isLocalActor) playKitchenPlacePop(muted);
         worldPublishRef.current.markDiscrete();
+        if (result.outcome === 'added_ingredient' && tile) {
+          actionSpeechCounterRef.current += 1;
+          if (actionSpeechCounterRef.current % 4 === 0) {
+            if (tile.kind === 'tea_burner') {
+              triggerChefSpeechRef.current(actorPlayerId, 'action_tea', actionSpeechCounterRef.current);
+            } else if (tile.kind === 'pizza_oven') {
+              triggerChefSpeechRef.current(actorPlayerId, 'action_pizza', actionSpeechCounterRef.current);
+            } else if (tile.kind === 'griddle_pan') {
+              triggerChefSpeechRef.current(actorPlayerId, 'action_tacos', actionSpeechCounterRef.current);
+            }
+          }
+        }
       } else if (result.outcome === 'trashed_item') {
         if (isLocalActor) playTrashDump(muted);
         worldPublishRef.current.markDiscrete();
@@ -1000,6 +1110,7 @@ export function KitchenGame({
               break;
             case 'order_expire':
               playOrderExpired(muted);
+              triggerChefSpeechRef.current(localPlayerIdRef.current, 'angry_customer');
               break;
             case 'serve':
               if (docData.lastEventPayload) {
@@ -1010,6 +1121,7 @@ export function KitchenGame({
                   primaryServeTile.row,
                 );
                 showServeToastRef.current(p.dishId, p.basePoints, p.tipBonus, p.comboUsed, p.points);
+                triggerChefSpeechRef.current(localPlayerIdRef.current, 'served_combo');
               }
               break;
             case 'wrong_dish':
@@ -1019,6 +1131,7 @@ export function KitchenGame({
               break;
             case 'fire_ignite':
               playFireAlarm(muted);
+              triggerChefSpeechRef.current(localPlayerIdRef.current, 'fire_panic');
               break;
             case 'fire_out':
               playFireOut(muted);
@@ -1313,7 +1426,7 @@ export function KitchenGame({
       const roomEnv = new RoomEnvironment();
       envTarget = pmremGenerator.fromScene(roomEnv, 0.04);
       scene.environment = envTarget.texture;
-      scene.environmentIntensity = map.theme === 'royal_wedding' ? 0.36 : 0.46;
+      scene.environmentIntensity = map.theme === 'royal_wedding' ? 0.58 : 0.68;
       roomEnv.dispose();
       pmremGenerator.dispose();
     } catch (err) {
@@ -1331,7 +1444,7 @@ export function KitchenGame({
     const keyLight = new THREE.DirectionalLight(atmosphere.keyColor, atmosphere.keyIntensity);
     keyLight.position.set(-7.2, 17.5, 9.8);
     if (!isSoftwareGl) {
-      const shadowRes = window.innerWidth < 768 ? 1024 : 2048;
+      const shadowRes = isMobileDevice() ? 1024 : 2048;
       keyLight.castShadow = true;
       keyLight.shadow.mapSize.set(shadowRes, shadowRes);
       keyLight.shadow.camera.near = 2;
@@ -1376,9 +1489,7 @@ export function KitchenGame({
 
     const camera = new THREE.PerspectiveCamera(34, 16 / 9, 0.2, 95);
 
-    const isLowPowerMobile =
-      window.innerWidth < 768 ||
-      (typeof navigator !== 'undefined' && (navigator.hardwareConcurrency || 8) <= 4);
+    const isLowPowerMobile = isMobileDevice();
 
     const updateCameraAndViewport = () => {
       const rawW = mountEl.clientWidth;
@@ -1388,9 +1499,8 @@ export function KitchenGame({
       const width = rawW >= 2 ? rawW : fallbackW;
       const height = rawH >= 2 ? rawH : fallbackH;
       const isNarrow = width < 768;
-      const dprCap = isSoftwareGl ? 1 : isNarrow || isLowPowerMobile ? 1.5 : 2;
 
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, dprCap));
+      renderer.setPixelRatio(getOptimalCanvasDpr(isSoftwareGl));
       renderer.setSize(width, height, false);
 
       const rawAspect = width / height;
@@ -1398,24 +1508,24 @@ export function KitchenGame({
       camera.aspect = aspect;
       camera.updateProjectionMatrix();
 
-      // True 48° 3D Miniature Diorama Camera framing both the 14×10 interior and East Customer Terrace
+      // True 48° 3D Miniature Diorama Camera framing 100% of the 14×10 interior + East Customer Terrace + ~6% outer margin
       const tiltRad = THREE.MathUtils.degToRad(48);
       const vFovRad = THREE.MathUtils.degToRad(camera.fov);
       const hFovRad = 2 * Math.atan(Math.tan(vFovRad / 2) * aspect);
 
       const terraceW = 2.6 * map.tileSize;
-      const kitchenSpanW = map.cols * map.tileSize + terraceW + 1.65;
-      const kitchenSpanD = map.rows * map.tileSize + 2.1;
-      const projectedV = kitchenSpanD * Math.sin(tiltRad) + 3.1 * Math.cos(tiltRad);
+      const kitchenSpanW = map.cols * map.tileSize + terraceW + 2.05;
+      const kitchenSpanD = map.rows * map.tileSize + 2.35;
+      const projectedV = kitchenSpanD * Math.sin(tiltRad) + 3.25 * Math.cos(tiltRad);
       const distForHeight = projectedV / (2 * Math.tan(vFovRad / 2));
       const distForWidth = kitchenSpanW / (2 * Math.tan(hFovRad / 2));
-      const computedDist = Math.max(distForHeight, distForWidth) * (isNarrow ? 1.06 : 1.03);
+      const computedDist = Math.max(distForHeight, distForWidth) * (isNarrow ? 1.07 : 1.055);
       const dist = Number.isFinite(computedDist) && computedDist > 2 && computedDist < 120 ? computedDist : 26;
 
       const lookX = terraceW * 0.5;
-      const lookZ = isNarrow ? 0.35 : 0.14;
+      const lookZ = isNarrow ? 0.28 : 0.12;
       camera.position.set(lookX, dist * Math.sin(tiltRad), lookZ + dist * Math.cos(tiltRad));
-      camera.lookAt(lookX, 0.42, lookZ);
+      camera.lookAt(lookX, 0.36, lookZ);
       camera.updateMatrixWorld();
     };
 
@@ -1489,6 +1599,7 @@ export function KitchenGame({
     let lastHudSyncMs = 0;
     let lastBadgeHash = '';
     let lastLabelHash = '';
+    let lastSpeechHash = '';
     let lastCustomerBubbleHash = '';
     let lastPhaseSynced: KitchenMatchPhase = worldStateRef.current.matchPhase;
     let lastCountdownStepSynced: number = 3;
@@ -1509,6 +1620,10 @@ export function KitchenGame({
         let progress = 0;
         let hasMeat = false;
         let hasVeggies = false;
+        let hasMint = false;
+        let hasTeaSeeds = false;
+        let hasSugar = false;
+        let assemblySlots: Array<{ emoji: string; filled: boolean }> | undefined;
         let dirtyCount = 0;
 
         if (surf.fireIntensity > 0) {
@@ -1542,6 +1657,48 @@ export function KitchenGame({
           badgeKind = 'couscous_slots';
           hasMeat = c.includes('meat');
           hasVeggies = c.includes('veggies');
+        } else if (
+          surf.item?.kind === 'berrad_teapot' &&
+          !surf.item.burnt &&
+          surf.item.cookStatus !== 'cooking' &&
+          surf.item.cookStatus !== 'ready' &&
+          surf.item.cookStatus !== 'burning' &&
+          surf.item.contents &&
+          surf.item.contents.length > 0 &&
+          surf.item.contents.length < 3
+        ) {
+          const c = surf.item.contents;
+          badgeKind = 'tea_slots';
+          hasMint = c.includes('mint_tea');
+          hasTeaSeeds = c.includes('tea_seeds');
+          hasSugar = c.includes('sugar');
+        } else if (
+          surf.item?.kind === 'ingredient' &&
+          !surf.item.burnt &&
+          surf.item.cookStatus !== 'cooking' &&
+          surf.item.cookStatus !== 'ready' &&
+          surf.item.cookStatus !== 'burning' &&
+          surf.item.contents &&
+          surf.item.contents.length > 0 &&
+          surf.item.contents.length < 3
+        ) {
+          const c = surf.item.contents;
+          badgeKind = 'assembly_slots';
+          const isPizzaPath = c.includes('cheese') || tile.kind === 'pizza_oven';
+          if (isPizzaPath) {
+            assemblySlots = [
+              { emoji: '🫓', filled: c.includes('dough') },
+              { emoji: '🥫', filled: c.includes('sauce') },
+              { emoji: '🧀', filled: c.includes('cheese') },
+            ];
+          } else {
+            const proteinEmoji = c.includes('chicken') ? '🍗' : '🥩';
+            assemblySlots = [
+              { emoji: '🫓', filled: c.includes('dough') },
+              { emoji: proteinEmoji, filled: c.includes('meat') || c.includes('chicken') },
+              { emoji: '🥫', filled: c.includes('sauce') },
+            ];
+          }
         } else if (surf.item && (surf.item.burnt || surf.item.cookedDishId)) {
           const item = surf.item;
           if (item.burnt || item.cookStatus === 'burnt') {
@@ -1566,9 +1723,12 @@ export function KitchenGame({
 
         const { x, z } = tileToWorld(tile.col, tile.row, map.cols, map.rows, map.tileSize);
         const yLift =
-          badgeKind === 'couscous_slots' || badgeKind === 'fire'
-            ? KITCHEN_COUNTER_HEIGHT + 1.38
-            : KITCHEN_COUNTER_HEIGHT + 1.18;
+          badgeKind === 'couscous_slots' ||
+          badgeKind === 'tea_slots' ||
+          badgeKind === 'assembly_slots' ||
+          badgeKind === 'fire'
+            ? KITCHEN_COUNTER_HEIGHT + 1.32
+            : KITCHEN_COUNTER_HEIGHT + 1.12;
         projVec.set(x, yLift, z).project(camera);
         if (projVec.z > 1) continue;
 
@@ -1582,6 +1742,10 @@ export function KitchenGame({
           progress: Math.round(progress * 100) / 100,
           hasMeat,
           hasVeggies,
+          hasMint,
+          hasTeaSeeds,
+          hasSugar,
+          assemblySlots,
           dirtyCount,
         });
       }
@@ -1610,6 +1774,29 @@ export function KitchenGame({
         });
       }
       return labels;
+    };
+
+    const computeProjectedChefSpeechBubbles = (): ProjectedChefSpeechBubble[] => {
+      const active = speechTrackerRef.current.getActiveBubbles(elapsedSecRef.current);
+      if (active.length === 0) return [];
+      const out: ProjectedChefSpeechBubble[] = [];
+      for (const b of active) {
+        const rig = chefRigsMapRef.current.get(b.chefId);
+        if (!rig) continue;
+        projVec.set(rig.root.position.x, 2.52, rig.root.position.z).project(camera);
+        if (projVec.z > 1) continue;
+        const leftPct = Math.max(8, Math.min(92, Math.round((projVec.x * 0.5 + 0.5) * 1000) / 10));
+        const topPct = Math.max(8, Math.min(88, Math.round((-projVec.y * 0.5 + 0.5) * 1000) / 10));
+        out.push({
+          id: b.id,
+          chefId: b.chefId,
+          text: b.text,
+          urgent: b.urgent,
+          leftPct,
+          topPct,
+        });
+      }
+      return out;
     };
 
     const computeProjectedCustomerBubbles = (): ProjectedCustomerBubble[] => {
@@ -1667,6 +1854,7 @@ export function KitchenGame({
       lastTimeMs = nowMs;
       const dt = Math.min(Math.max(rawDt, 0.001), 0.05);
       elapsedSec += dt;
+      elapsedSecRef.current = elapsedSec;
 
       const isSyncingOnline = liveSyncActiveRef.current && Boolean(roomCodeRef.current);
       const isHostSim = isActingHostRef.current;
@@ -1910,6 +2098,7 @@ export function KitchenGame({
         }
         if (ev.orderExpired) {
           playOrderExpired(muted);
+          triggerChefSpeechRef.current(localPid, 'angry_customer');
           recordSharedEvent('order_expire', null);
         }
         if (ev.chopTick) {
@@ -1944,6 +2133,7 @@ export function KitchenGame({
         }
         if (ev.burnWarning) {
           playBurnWarning(muted);
+          triggerChefSpeechRef.current(localPid, 'burn_warning');
         }
         if (ev.dishBurnt.length > 0) {
           playBurntPoof(muted);
@@ -1951,6 +2141,7 @@ export function KitchenGame({
         }
         if (ev.fireIgnited.length > 0 || ev.fireSpread.length > 0) {
           playFireAlarm(muted);
+          triggerChefSpeechRef.current(localPid, 'fire_panic');
           recordSharedEvent('fire_ignite', null);
         }
         if (ev.fireCrackleTick) {
@@ -2121,10 +2312,23 @@ export function KitchenGame({
         }
       }
 
-      const fireCountNow = getBurningTileKeys(worldNow).length;
+      const burningKeysNow = getBurningTileKeys(worldNow);
+      const fireCountNow = burningKeysNow.length;
       if (fireCountNow !== lastFireCountSynced) {
         lastFireCountSynced = fireCountNow;
         setActiveFireCount(fireCountNow);
+      }
+
+      // If any chef runs near active flames, trigger urgent 🔥 Fire Panic scream (strictly cooldown-gated!)
+      if (fireCountNow > 0 && worldNow.matchPhase === 'playing') {
+        for (const fKey of burningKeysNow) {
+          const [fc, fr] = fKey.split(',');
+          const fw = tileToWorld(Number(fc), Number(fr), map.cols, map.rows, map.tileSize);
+          if (Math.hypot(chef.x - fw.x, chef.z - fw.z) < 2.2) {
+            triggerChefSpeechRef.current(localPid, 'fire_panic');
+            break;
+          }
+        }
       }
 
       const nextTargetKey = targeted ? `${targeted.col},${targeted.row}` : '';
@@ -2163,7 +2367,7 @@ export function KitchenGame({
         const hash = projected
           .map(
             (b) =>
-              `${b.key}:${b.kind}:${b.progress ?? 0}:${b.hasMeat ? 1 : 0}${b.hasVeggies ? 1 : 0}:${b.dirtyCount ?? 0}:${b.leftPct},${b.topPct}`,
+              `${b.key}:${b.kind}:${b.progress ?? 0}:${b.hasMeat ? 1 : 0}${b.hasVeggies ? 1 : 0}${b.hasMint ? 1 : 0}${b.hasTeaSeeds ? 1 : 0}${b.hasSugar ? 1 : 0}:${b.assemblySlots?.map((s) => `${s.emoji}${s.filled ? 1 : 0}`).join('') ?? ''}:${b.dirtyCount ?? 0}:${b.leftPct},${b.topPct}`,
           )
           .join(';');
         if (hash !== lastBadgeHash) {
@@ -2179,9 +2383,12 @@ export function KitchenGame({
           lastCustomerBubbleHash = cHash;
           setCustomerBubbles(cBubbles);
         }
+        if (cBubbles.some((c) => c.kind === 'furious')) {
+          triggerChefSpeechRef.current(localPid, 'angry_customer');
+        }
       }
 
-      // Throttled floating overhead Chef Name Pills (~15Hz when changed)
+      // Throttled floating overhead Chef Name Pills + Chef Speech Bubbles (~15Hz when changed)
       if (nowMs - lastLabelBroadcastMs >= 65) {
         lastLabelBroadcastMs = nowMs;
         const labels = computeProjectedChefLabels();
@@ -2191,6 +2398,15 @@ export function KitchenGame({
         if (lHash !== lastLabelHash) {
           lastLabelHash = lHash;
           setChefLabels(labels);
+        }
+
+        const speeches = computeProjectedChefSpeechBubbles();
+        const sHash = speeches
+          .map((s) => `${s.id}:${s.leftPct},${s.topPct}`)
+          .join('|');
+        if (sHash !== lastSpeechHash) {
+          lastSpeechHash = sHash;
+          setChefSpeechBubbles(speeches);
         }
       }
 
@@ -2289,6 +2505,7 @@ export function KitchenGame({
   const handleJoystickPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     activeJoystickPointerRef.current = e.pointerId;
+    setJoyActive(true);
     e.currentTarget.setPointerCapture(e.pointerId);
     updateJoystickFromClient(e.clientX, e.clientY);
   };
@@ -2302,6 +2519,7 @@ export function KitchenGame({
   const handleJoystickPointerEnd = (e: React.PointerEvent<HTMLDivElement>) => {
     if (activeJoystickPointerRef.current !== e.pointerId) return;
     activeJoystickPointerRef.current = null;
+    setJoyActive(false);
     joystickVecRef.current = { x: 0, z: 0 };
     setJoyKnob({ x: 0, y: 0 });
   };
@@ -2476,12 +2694,14 @@ export function KitchenGame({
                   >
                     {recipe.ingredients.map((ingId, idx) => {
                       const ing = KITCHEN_INGREDIENTS[ingId];
+                      const showTacosAlt = recipe.id === 'moroccan_tacos' && ingId === 'meat';
                       return (
                         <span key={ingId} className="inline-flex items-center">
                           {idx > 0 && (
                             <span className="text-[#D4A23C]/85 font-black mx-0.5 text-[8px]">+</span>
                           )}
                           <span>{ing.emoji}</span>
+                          {showTacosAlt && <span className="text-[8px]">/🍗</span>}
                           {ing.needsChop && <span className="text-[8px]">🔪</span>}
                         </span>
                       );
@@ -2645,6 +2865,46 @@ export function KitchenGame({
           ))}
         </div>
 
+        {/* Projected Expressive Chef Speech & Fire-Panic Scream Bubbles (ZERO Firestore Writes!) */}
+        <div
+          dir="ltr"
+          data-testid="kitchen-chef-speech-bubbles"
+          className="pointer-events-none absolute inset-0 z-20 overflow-hidden"
+        >
+          {chefSpeechBubbles.map((sb) => (
+            <div
+              key={sb.id}
+              data-testid={`kitchen-chef-speech-${sb.chefId}`}
+              data-speech-urgent={sb.urgent ? 'true' : 'false'}
+              style={{
+                left: `${sb.leftPct}%`,
+                top: `${sb.topPct}%`,
+                transform: 'translate(-50%, -100%)',
+              }}
+              className="absolute flex flex-col items-center"
+            >
+              <div
+                dir={lang === 'ar' ? 'rtl' : 'ltr'}
+                className={`px-2.5 py-1 rounded-2xl border-2 text-[11px] sm:text-xs font-black whitespace-nowrap shadow-[0_6px_18px_rgba(0,0,0,0.55)] ${
+                  sb.urgent
+                    ? 'bg-[#B91C1C]/95 border-[#FDE047] text-[#FFFDF9] animate-bounce'
+                    : 'bg-[#FFFDF7]/95 border-[#D4A23C] text-[#24160E]'
+                }`}
+              >
+                {sb.text}
+              </div>
+              <span
+                className={`w-2 h-2 rotate-45 -mt-1 border-r-2 border-b-2 ${
+                  sb.urgent
+                    ? 'bg-[#B91C1C] border-[#FDE047]'
+                    : 'bg-[#FFFDF7] border-[#D4A23C]'
+                }`}
+                aria-hidden="true"
+              />
+            </div>
+          ))}
+        </div>
+
         {/* Projected Compact Animated Customer Emotion / Order Mini-Bubbles */}
         <div
           dir="ltr"
@@ -2795,6 +3055,56 @@ export function KitchenGame({
                   </div>
                 )}
 
+                {badge.kind === 'tea_slots' && (
+                  <div className="px-1.5 py-0.5 rounded-full bg-[#23140B]/95 border border-[#F5E2B8]/75 shadow-md flex items-center gap-1 text-[10px] font-black">
+                    <span
+                      className={`px-1 rounded-full ${
+                        badge.hasMint
+                          ? 'bg-[#059669] text-[#FFFDF9]'
+                          : 'bg-[#3A2316] text-[#E2CCB0]/85'
+                      }`}
+                    >
+                      🌿{badge.hasMint ? '✓' : ''}
+                    </span>
+                    <span
+                      className={`px-1 rounded-full ${
+                        badge.hasTeaSeeds
+                          ? 'bg-[#059669] text-[#FFFDF9]'
+                          : 'bg-[#3A2316] text-[#E2CCB0]/85'
+                      }`}
+                    >
+                      🌱{badge.hasTeaSeeds ? '✓' : ''}
+                    </span>
+                    <span
+                      className={`px-1 rounded-full ${
+                        badge.hasSugar
+                          ? 'bg-[#059669] text-[#FFFDF9]'
+                          : 'bg-[#3A2316] text-[#E2CCB0]/85'
+                      }`}
+                    >
+                      🧊{badge.hasSugar ? '✓' : ''}
+                    </span>
+                  </div>
+                )}
+
+                {badge.kind === 'assembly_slots' && badge.assemblySlots && (
+                  <div className="px-1.5 py-0.5 rounded-full bg-[#23140B]/95 border border-[#F5E2B8]/75 shadow-md flex items-center gap-1 text-[10px] font-black">
+                    {badge.assemblySlots.map((slot, sIdx) => (
+                      <span
+                        key={`${slot.emoji}-${sIdx}`}
+                        className={`px-1 rounded-full ${
+                          slot.filled
+                            ? 'bg-[#059669] text-[#FFFDF9]'
+                            : 'bg-[#3A2316] text-[#E2CCB0]/85'
+                        }`}
+                      >
+                        {slot.emoji}
+                        {slot.filled ? '✓' : ''}
+                      </span>
+                    ))}
+                  </div>
+                )}
+
                 {badge.kind === 'wash' && (
                   <div className="flex items-center gap-1">
                     {(badge.progress ?? 0) > 0 ? (
@@ -2897,23 +3207,32 @@ export function KitchenGame({
           dir="ltr"
           className="pointer-events-none absolute bottom-0 inset-x-0 z-20 flex items-end justify-between gap-2 px-3 sm:px-4 pb-[max(10px,env(safe-area-inset-bottom))]"
         >
-          {/* Bottom-Left: Responsive Virtual Analog Joystick */}
+          {/* Bottom-Left: Transparent Virtual Analog Joystick (Zero Kitchen Occlusion!) */}
           <div
             ref={joystickBaseRef}
             dir="ltr"
             data-testid="kitchen-joystick"
+            data-joy-active={joyActive ? 'true' : 'false'}
             onPointerDown={handleJoystickPointerDown}
             onPointerMove={handleJoystickPointerMove}
             onPointerUp={handleJoystickPointerEnd}
             onPointerCancel={handleJoystickPointerEnd}
             onContextMenu={(e) => e.preventDefault()}
             style={{ touchAction: 'none' }}
-            className="pointer-events-auto relative w-[92px] h-[92px] sm:w-[104px] sm:h-[104px] rounded-full bg-[#24160E]/82 border-2 border-[#D4A23C]/55 shadow-[0_8px_22px_rgba(0,0,0,0.5)] flex items-center justify-center shrink-0"
+            className={`pointer-events-auto relative w-[92px] h-[92px] sm:w-[104px] sm:h-[104px] rounded-full border-2 flex items-center justify-center shrink-0 transition-[background-color,border-color] duration-150 ${
+              joyActive
+                ? 'bg-black/28 border-white/55 shadow-[0_6px_18px_rgba(0,0,0,0.35)]'
+                : 'bg-black/15 border-white/30 shadow-[0_4px_12px_rgba(0,0,0,0.22)]'
+            }`}
             aria-label={t.kitchenJoystickAria}
           >
-            <div className="w-12 h-12 rounded-full border border-[#D4A23C]/25 pointer-events-none" />
+            <div className="w-12 h-12 rounded-full border border-white/25 pointer-events-none" />
             <div
-              className="absolute w-10 h-10 rounded-full bg-[#D4A23C] border-2 border-[#FFF7E8] shadow-[0_4px_10px_rgba(0,0,0,0.5)] pointer-events-none transition-transform duration-75"
+              className={`absolute w-10 h-10 rounded-full border-2 pointer-events-none transition-[transform,background-color,border-color] duration-75 ${
+                joyActive
+                  ? 'bg-amber-300/55 border-amber-100/90 shadow-[0_2px_10px_rgba(251,191,36,0.38)]'
+                  : 'bg-amber-300/35 border-amber-200/65 shadow-[0_2px_8px_rgba(0,0,0,0.24)]'
+              }`}
               style={{
                 transform: `translate3d(${joyKnob.x}px, ${joyKnob.y}px, 0)`,
               }}
@@ -2971,16 +3290,16 @@ export function KitchenGame({
                 onPointerCancel={handleWorkPointerEnd}
                 onContextMenu={(e) => e.preventDefault()}
                 style={{ touchAction: 'none' }}
-                className={`min-h-[60px] min-w-[60px] sm:min-h-[64px] sm:min-w-[64px] px-2.5 py-1.5 rounded-2xl border-2 text-[10px] sm:text-[11px] font-black shadow-[0_8px_22px_rgba(0,0,0,0.5)] transition-transform flex flex-col items-center justify-center gap-0.5 cursor-pointer select-none ${
-                  workBtnPressed ? 'scale-95' : ''
+                className={`min-h-[60px] min-w-[60px] sm:min-h-[64px] sm:min-w-[64px] px-2.5 py-1.5 rounded-2xl border-2 text-[10px] sm:text-[11px] font-black shadow-[0_6px_16px_rgba(0,0,0,0.35)] transition-[transform,opacity,background-color] flex flex-col items-center justify-center gap-0.5 cursor-pointer select-none ${
+                  workBtnPressed ? 'scale-95 opacity-100' : ''
                 } ${
                   workContext === 'extinguish'
-                    ? 'bg-[#0284C7] hover:bg-[#0369A1] border-[#E0F2FE] text-[#FFFDF9] shadow-[0_0_20px_rgba(56,189,248,0.65)]'
+                    ? 'bg-[#0284C7]/90 hover:bg-[#0369A1] border-[#E0F2FE] text-[#FFFDF9] shadow-[0_0_20px_rgba(56,189,248,0.65)]'
                     : workContext === 'chop'
-                      ? 'bg-[#059669] hover:bg-[#047857] border-[#FCE588] text-[#FFFDF9] shadow-[0_0_18px_rgba(16,185,129,0.5)]'
+                      ? 'bg-[#059669]/90 hover:bg-[#047857] border-[#FCE588] text-[#FFFDF9] shadow-[0_0_18px_rgba(16,185,129,0.5)]'
                       : workContext === 'wash'
-                        ? 'bg-[#0D9488] hover:bg-[#0F766E] border-[#99F6E4] text-[#FFFDF9] shadow-[0_0_18px_rgba(45,212,191,0.5)]'
-                        : 'bg-[#2B1A10]/92 border-[#D4A23C]/40 text-[#E2CCB0]/85'
+                        ? 'bg-[#0D9488]/90 hover:bg-[#0F766E] border-[#99F6E4] text-[#FFFDF9] shadow-[0_0_18px_rgba(45,212,191,0.5)]'
+                        : 'bg-[#2B1A10]/60 border-white/30 text-[#FAF3E6]/85 hover:bg-[#2B1A10]/85'
                 }`}
               >
                 <span className="text-lg sm:text-xl leading-none" aria-hidden="true">
@@ -2999,10 +3318,10 @@ export function KitchenGame({
                 }}
                 onContextMenu={(e) => e.preventDefault()}
                 style={{ touchAction: 'none' }}
-                className={`min-h-[60px] min-w-[60px] sm:min-h-[64px] sm:min-w-[64px] px-3 py-1.5 rounded-2xl border-2 text-[10px] sm:text-[11px] font-black shadow-[0_8px_22px_rgba(0,0,0,0.5)] active:scale-95 transition-transform flex flex-col items-center justify-center gap-0.5 cursor-pointer select-none ${
+                className={`min-h-[60px] min-w-[60px] sm:min-h-[64px] sm:min-w-[64px] px-3 py-1.5 rounded-2xl border-2 text-[10px] sm:text-[11px] font-black shadow-[0_6px_16px_rgba(0,0,0,0.35)] active:scale-95 transition-[transform,opacity,background-color] flex flex-col items-center justify-center gap-0.5 cursor-pointer select-none ${
                   targetTile
-                    ? 'bg-[#C2410C] hover:bg-[#9A3412] border-[#FCE588] text-[#FFFDF9]'
-                    : 'bg-[#3A2316]/92 border-[#D4A23C]/45 text-[#E2CCB0]'
+                    ? 'bg-[#C2410C]/88 hover:bg-[#9A3412] border-[#FCE588] text-[#FFFDF9]'
+                    : 'bg-[#3A2316]/60 border-white/30 text-[#FAF3E6]/85 hover:bg-[#3A2316]/85'
                 }`}
               >
                 <span className="text-lg sm:text-xl leading-none" aria-hidden="true">

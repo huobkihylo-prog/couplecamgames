@@ -150,6 +150,8 @@ export function savePersistedRoomSession(
     seatIndex?: RoomSeatIndex;
     playerName: string;
     avatar?: DiceSkin;
+    chefGender?: 'boy' | 'girl';
+    lastJoinedAt?: number;
   },
   storage?: StorageLike | null,
 ): void {
@@ -166,12 +168,15 @@ export function savePersistedRoomSession(
         ? 1
         : 0;
   const resolvedName = resolvePlayerNameForSeat(session.playerName, seatIndex, 'en');
+  const now = typeof session.lastJoinedAt === 'number' && Number.isFinite(session.lastJoinedAt)
+    ? session.lastJoinedAt
+    : Date.now();
   const payload: PersistedRoomSession = {
     roomCode: cleanCode,
     role,
     seatIndex,
     playerName: resolvedName,
-    savedAt: Date.now(),
+    savedAt: now,
   };
   if (effectiveStorage) {
     try {
@@ -186,7 +191,9 @@ export function savePersistedRoomSession(
       role,
       seatIndex,
       playerName: resolvedName,
+      lastJoinedAt: now,
       ...(session.avatar ? { avatar: session.avatar } : {}),
+      ...(session.chefGender ? { chefGender: session.chefGender } : {}),
     });
   }
 }

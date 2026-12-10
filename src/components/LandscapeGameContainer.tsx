@@ -60,8 +60,8 @@ export function LandscapeGameContainer({
         data-landscape-active={isLandscapeBigScreen ? 'true' : 'false'}
         className={
           isCssRotated90
-            ? 'fixed inset-0 z-30 overflow-hidden'
-            : 'relative flex-1 min-h-0 w-full h-full flex flex-col overflow-hidden'
+            ? 'fixed inset-0 z-30 overflow-hidden game-surface-lock'
+            : 'relative flex-1 min-h-0 w-full h-full flex flex-col overflow-hidden game-surface-lock'
         }
         style={isCssRotated90 ? { backgroundColor: backdropColor } : undefined}
       >
@@ -69,8 +69,8 @@ export function LandscapeGameContainer({
           data-testid={`landscape-stage-${gameId}`}
           className={
             isCssRotated90
-              ? 'flex flex-col overflow-hidden'
-              : 'relative flex-1 min-h-0 w-full h-full flex flex-col overflow-hidden'
+              ? 'flex flex-col overflow-hidden game-surface-lock'
+              : 'relative flex-1 min-h-0 w-full h-full flex flex-col overflow-hidden game-surface-lock pwa-safe-x'
           }
           style={
             isCssRotated90
@@ -83,6 +83,10 @@ export function LandscapeGameContainer({
                   transform: 'translate(-50%, -50%) rotate(90deg)',
                   transformOrigin: 'center center',
                   overflow: 'hidden',
+                  paddingLeft: 'env(safe-area-inset-top, 0px)',
+                  paddingRight: 'env(safe-area-inset-bottom, 0px)',
+                  paddingTop: 'env(safe-area-inset-right, 0px)',
+                  paddingBottom: 'env(safe-area-inset-left, 0px)',
                 }
               : undefined
           }
@@ -96,7 +100,7 @@ export function LandscapeGameContainer({
               onClick={() => void toggleLandscapeMode()}
               aria-label={toggleLabel}
               title={toggleLabel}
-              className="absolute top-2.5 right-2.5 z-[38] w-9 h-9 rounded-full bg-[#0F1D2F]/88 hover:bg-[#172A42] active:scale-95 border border-[#D4A43C]/65 text-[#F8E2A6] shadow-[0_6px_18px_rgba(4,10,18,0.45)] inline-flex items-center justify-center cursor-pointer transition-transform touch-manipulation"
+              className="absolute top-2.5 right-2.5 z-[38] min-w-[40px] min-h-[40px] w-10 h-10 rounded-full bg-[#0F1D2F]/88 hover:bg-[#172A42] active:scale-95 border border-[#D4A43C]/65 text-[#F8E2A6] shadow-[0_6px_18px_rgba(4,10,18,0.45)] inline-flex items-center justify-center cursor-pointer transition-transform touch-manipulation"
             >
               {isMobilePortraitViewport ? (
                 <RotateCw

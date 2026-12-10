@@ -207,8 +207,8 @@ export function createCarryItemMesh(
 
     const plateMat = new THREE.MeshStandardMaterial({
       color: isBurnt ? 0x26211e : isDirty ? 0xd9cbb6 : 0xfbf7ef,
-      roughness: isDirty ? 0.58 : 0.18,
-      metalness: 0.04,
+      roughness: isDirty ? 0.58 : 0.16,
+      metalness: 0.05,
     });
     const plateBase = markShadow(
       new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.23, 0.046, 20), plateMat),
@@ -435,6 +435,101 @@ export function createCarryItemMesh(
           leaf.position.set(gx, 0.164, gz);
           g.add(leaf);
         }
+      } else if (dish === 'moroccan_tacos') {
+        // Golden toasted folded Moroccan rectangular Tacos wrap with diagonal grill marks + sauce dip cup
+        const wrapMat = new THREE.MeshStandardMaterial({ color: 0xdfa24e, roughness: 0.56 });
+        const searMat = new THREE.MeshStandardMaterial({ color: 0x5c2c12, roughness: 0.72 });
+        const wrap = markShadow(new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.095, 0.2), wrapMat));
+        wrap.position.set(-0.02, 0.095, -0.02);
+        wrap.rotation.y = 0.14;
+        g.add(wrap);
+
+        // Diagonal golden-brown panini grill sear stripes across top
+        for (let s = -2; s <= 2; s++) {
+          const sear = new THREE.Mesh(new THREE.BoxGeometry(0.018, 0.008, 0.185), searMat);
+          sear.position.set(-0.02 + s * 0.056, 0.146, -0.02);
+          sear.rotation.y = 0.42;
+          g.add(sear);
+        }
+
+        // Oozing melted cheese & Algérienne sauce peeking from folded ends
+        const oozeMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.25 });
+        for (const side of [-1, 1]) {
+          const ooze = new THREE.Mesh(new THREE.SphereGeometry(0.038, 8, 6), oozeMat);
+          ooze.scale.set(0.65, 0.55, 1.45);
+          ooze.position.set(-0.02 + side * 0.155, 0.088, -0.02 - side * 0.02);
+          g.add(ooze);
+        }
+
+        // Tiny ceramic side ramekin of creamy spiced sauce
+        const cup = markShadow(
+          new THREE.Mesh(
+            new THREE.CylinderGeometry(0.052, 0.042, 0.055, 12),
+            new THREE.MeshStandardMaterial({ color: 0xf8f4ec, roughness: 0.2 }),
+          ),
+        );
+        cup.position.set(0.14, 0.075, 0.13);
+        g.add(cup);
+        const dip = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.044, 0.044, 0.014, 12),
+          new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.22 }),
+        );
+        dip.position.set(0.14, 0.102, 0.13);
+        g.add(dip);
+      } else if (dish === 'wood_pizza') {
+        // Wood-fired artisan Pizza: blistered golden crust, crimson tomato sauce, melted mozzarella & fresh basil
+        const crustMat = new THREE.MeshStandardMaterial({ color: 0xdca04c, roughness: 0.62 });
+        const blisterMat = new THREE.MeshStandardMaterial({ color: 0x6b3214, roughness: 0.78 });
+        const sauceMat = new THREE.MeshStandardMaterial({ color: 0xc82820, roughness: 0.3 });
+        const cheeseMat = new THREE.MeshStandardMaterial({ color: 0xfef3c7, roughness: 0.28 });
+        const basilMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.45 });
+
+        const crustBase = markShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.24, 0.028, 22), crustMat));
+        crustBase.position.y = 0.064;
+        g.add(crustBase);
+
+        const crustRim = markShadow(new THREE.Mesh(new THREE.TorusGeometry(0.225, 0.028, 8, 24), crustMat));
+        crustRim.rotation.x = Math.PI / 2;
+        crustRim.position.y = 0.076;
+        g.add(crustRim);
+
+        // Authentic wood-fired char blisters around rim
+        for (let b = 0; b < 5; b++) {
+          const ang = b * 1.26 + 0.3;
+          const spot = new THREE.Mesh(new THREE.SphereGeometry(0.018, 6, 6), blisterMat);
+          spot.scale.set(1.2, 0.5, 1.2);
+          spot.position.set(Math.cos(ang) * 0.224, 0.098, Math.sin(ang) * 0.224);
+          g.add(spot);
+        }
+
+        const sauceDisc = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.012, 20), sauceMat);
+        sauceDisc.position.y = 0.081;
+        g.add(sauceDisc);
+
+        // Melted mozzarella puddles
+        const cheeseSpots: Array<[number, number, number]> = [
+          [-0.08, -0.05, 0.056],
+          [0.08, -0.06, 0.054],
+          [0.01, 0.09, 0.058],
+          [-0.09, 0.07, 0.044],
+          [0.1, 0.05, 0.045],
+          [0.0, -0.01, 0.05],
+        ];
+        for (const [cx, cz, cr] of cheeseSpots) {
+          const pool = new THREE.Mesh(new THREE.CylinderGeometry(cr, cr * 1.05, 0.012, 12), cheeseMat);
+          pool.position.set(cx, 0.09, cz);
+          g.add(pool);
+        }
+
+        // Fresh emerald basil leaves
+        for (let l = 0; l < 4; l++) {
+          const a = l * 1.55 + 0.5;
+          const leaf = new THREE.Mesh(new THREE.SphereGeometry(0.026, 7, 6), basilMat);
+          leaf.scale.set(1.35, 0.35, 0.8);
+          leaf.position.set(Math.cos(a) * 0.095, 0.1, Math.sin(a) * 0.095);
+          leaf.rotation.y = a;
+          g.add(leaf);
+        }
       }
     }
     return g;
@@ -608,7 +703,7 @@ export function createCarryItemMesh(
     // Polished silver Moroccan Berrad teapot (`berrad_teapot`)
     const silverMat = new THREE.MeshStandardMaterial({
       color: isBurnt ? 0x2a2623 : 0xedf2f7,
-      roughness: isBurnt ? 0.85 : 0.15,
+      roughness: isBurnt ? 0.85 : 0.14,
       metalness: isBurnt ? 0.2 : 0.92,
     });
     const foot = markShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.155, 0.06, 16), silverMat));
@@ -655,8 +750,144 @@ export function createCarryItemMesh(
     return g;
   }
 
-  // Raw, chopped, or sizzling/cooked ingredients (including Msemen cooked directly on the iron griddle!)
+  // Raw, chopped, assembled, or sizzling/baking ingredients (Msemen, Moroccan Tacos, Wood-Fired Pizza!)
   const isChopped = item.chopped === true;
+  const contents = item.contents ?? [];
+  const hasContents = contents.length > 0;
+  const isBurntItem = item.burnt === true || item.cookStatus === 'burnt';
+
+  // Assembled or cooking Wood-Fired Pizza (`dough` + `sauce` + `cheese` or partial pizza assembly)
+  const isPizzaAssembly =
+    item.cookedDishId === 'wood_pizza' ||
+    (hasContents && contents.includes('cheese'));
+
+  if (isPizzaAssembly) {
+    const isCooked = item.cookStatus === 'ready' || item.cookStatus === 'burning';
+    const isBaking = item.cookStatus === 'cooking';
+    const doughHex = isBurntItem ? 0x1d1917 : isCooked ? 0xdca04c : isBaking ? 0xebd197 : 0xf7e8c8;
+    const crustMat = new THREE.MeshStandardMaterial({ color: doughHex, roughness: isBurntItem ? 0.96 : 0.65 });
+    const disc = markShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.31, 0.036, 22), crustMat));
+    disc.position.y = 0.022;
+    g.add(disc);
+    const rim = markShadow(new THREE.Mesh(new THREE.TorusGeometry(0.295, 0.034, 8, 24), crustMat));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.036;
+    g.add(rim);
+
+    if (contents.includes('sauce') || item.cookedDishId === 'wood_pizza') {
+      const sauce = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.265, 0.265, 0.012, 20),
+        new THREE.MeshStandardMaterial({ color: isBurntItem ? 0x261a18 : 0xc82820, roughness: 0.32 }),
+      );
+      sauce.position.y = 0.044;
+      g.add(sauce);
+    }
+    if (contents.includes('cheese') || item.cookedDishId === 'wood_pizza') {
+      const chMat = new THREE.MeshStandardMaterial({
+        color: isBurntItem ? 0x241e1a : isCooked ? 0xfef08a : 0xfffbeb,
+        roughness: isCooked ? 0.26 : 0.55,
+      });
+      const spots: Array<[number, number, number]> = [
+        [-0.1, -0.06, 0.07],
+        [0.11, -0.07, 0.068],
+        [0.01, 0.11, 0.074],
+        [-0.11, 0.08, 0.056],
+        [0.12, 0.06, 0.058],
+      ];
+      for (const [cx, cz, cr] of spots) {
+        const pool = new THREE.Mesh(new THREE.CylinderGeometry(cr, cr * 1.04, 0.014, 12), chMat);
+        pool.position.set(cx, 0.054, cz);
+        g.add(pool);
+      }
+      if (isCooked && !isBurntItem) {
+        const basilMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.45 });
+        for (let i = 0; i < 4; i++) {
+          const a = i * 1.55 + 0.4;
+          const lf = new THREE.Mesh(new THREE.SphereGeometry(0.032, 7, 6), basilMat);
+          lf.scale.set(1.3, 0.35, 0.85);
+          lf.position.set(Math.cos(a) * 0.12, 0.068, Math.sin(a) * 0.12);
+          g.add(lf);
+        }
+      }
+    }
+    return g;
+  }
+
+  // Assembled or grilling Moroccan Tacos (`dough` + `meat`/`chicken` + `sauce`, or partial 2-item assembly)
+  const isTacosAssembly =
+    item.cookedDishId === 'moroccan_tacos' ||
+    (hasContents &&
+      (contents.includes('meat') ||
+        contents.includes('chicken') ||
+        (contents.includes('dough') && contents.includes('sauce'))));
+
+  if (isTacosAssembly) {
+    const isCooked = item.cookStatus === 'ready' || item.cookStatus === 'burning';
+    const isGrilling = item.cookStatus === 'cooking';
+    const isCompleteWrap = contents.length >= 3 || item.cookedDishId === 'moroccan_tacos';
+
+    if (isCompleteWrap || isGrilling || isCooked || isBurntItem) {
+      const wrapHex = isBurntItem ? 0x1d1917 : isCooked ? 0xdfa24e : isGrilling ? 0xebd197 : 0xf6e6c6;
+      const wrapMat = new THREE.MeshStandardMaterial({ color: wrapHex, roughness: isBurntItem ? 0.96 : 0.58 });
+      const wrap = markShadow(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.115, 0.24), wrapMat));
+      wrap.position.y = 0.062;
+      wrap.rotation.y = 0.08;
+      g.add(wrap);
+
+      if (isCooked || isGrilling || isBurntItem) {
+        const searMat = new THREE.MeshStandardMaterial({
+          color: isBurntItem ? 0x0b0908 : isCooked ? 0x5c2c12 : 0xa36c36,
+          roughness: 0.72,
+        });
+        for (let s = -2; s <= 2; s++) {
+          const sear = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.01, 0.22), searMat);
+          sear.position.set(s * 0.068, 0.122, 0);
+          sear.rotation.y = 0.36;
+          g.add(sear);
+        }
+      }
+      if (!isBurntItem) {
+        const oozeMat = new THREE.MeshStandardMaterial({ color: 0xf59e0b, roughness: 0.26 });
+        for (const side of [-1, 1]) {
+          const ooze = new THREE.Mesh(new THREE.SphereGeometry(0.044, 8, 6), oozeMat);
+          ooze.scale.set(0.65, 0.55, 1.45);
+          ooze.position.set(side * 0.185, 0.06, 0);
+          g.add(ooze);
+        }
+      }
+    } else {
+      // Partial open tortilla/dough prep with visible fillings inside!
+      const flatDough = markShadow(
+        new THREE.Mesh(
+          new THREE.CylinderGeometry(0.28, 0.28, 0.026, 18),
+          new THREE.MeshStandardMaterial({ color: 0xf6e6c6, roughness: 0.72 }),
+        ),
+      );
+      flatDough.position.y = 0.016;
+      g.add(flatDough);
+
+      if (contents.includes('meat') || contents.includes('chicken')) {
+        const fillHex = contents.includes('meat') ? 0x8f2820 : 0xe0a564;
+        const fillMat = new THREE.MeshStandardMaterial({ color: fillHex, roughness: 0.48 });
+        for (let i = 0; i < 4; i++) {
+          const chunk = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.055, 0.075), fillMat);
+          chunk.position.set((i - 1.5) * 0.07, 0.052, (i % 2 === 0 ? 1 : -1) * 0.045);
+          chunk.rotation.y = i * 0.5;
+          g.add(chunk);
+        }
+      }
+      if (contents.includes('sauce')) {
+        const drizzle = new THREE.Mesh(
+          new THREE.TorusGeometry(0.11, 0.02, 7, 16),
+          new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.25 }),
+        );
+        drizzle.rotation.x = Math.PI / 2;
+        drizzle.position.y = 0.052;
+        g.add(drizzle);
+      }
+    }
+    return g;
+  }
 
   if (item.ingredientId === 'veggies') {
     g.scale.setScalar(1.32);
@@ -823,6 +1054,103 @@ export function createCarryItemMesh(
     ball.scale.set(1.16, 0.72, 1.14);
     ball.position.y = 0.11;
     g.add(ball);
+    return g;
+  }
+
+  if (item.ingredientId === 'tea_seeds') {
+    // Ornate emerald-and-gold Moroccan gunpowder tea tin + mound of rolled green tea pearls
+    g.scale.setScalar(1.28);
+    const tinMat = new THREE.MeshStandardMaterial({ color: 0x0f6b4b, roughness: 0.34, metalness: 0.35 });
+    const goldMat = new THREE.MeshStandardMaterial({ color: 0xd9a63f, roughness: 0.24, metalness: 0.85 });
+    const tin = markShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.22, 16), tinMat));
+    tin.position.y = 0.115;
+    g.add(tin);
+    const band = new THREE.Mesh(new THREE.TorusGeometry(0.136, 0.012, 6, 18), goldMat);
+    band.rotation.x = Math.PI / 2;
+    band.position.y = 0.19;
+    g.add(band);
+    const pearlMat = new THREE.MeshStandardMaterial({ color: 0x2f5e35, roughness: 0.65 });
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      const pearl = new THREE.Mesh(new THREE.SphereGeometry(0.036, 7, 6), pearlMat);
+      pearl.position.set(Math.cos(a) * 0.055, 0.23, Math.sin(a) * 0.055);
+      g.add(pearl);
+    }
+    const centerPearl = new THREE.Mesh(new THREE.SphereGeometry(0.044, 7, 6), pearlMat);
+    centerPearl.position.y = 0.248;
+    g.add(centerPearl);
+    return g;
+  }
+
+  if (item.ingredientId === 'sugar') {
+    // Authentic Moroccan white sugar cone (`Qaleb Sokkar`) + sparkling white sugar cubes
+    g.scale.setScalar(1.26);
+    const sugarMat = new THREE.MeshStandardMaterial({ color: 0xfefefe, roughness: 0.42, metalness: 0.04 });
+    const cone = markShadow(new THREE.Mesh(new THREE.ConeGeometry(0.125, 0.3, 16), sugarMat));
+    cone.position.set(-0.04, 0.15, 0);
+    g.add(cone);
+    const blueWrap = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.116, 0.128, 0.075, 16),
+      new THREE.MeshStandardMaterial({ color: 0x1d4ed8, roughness: 0.62 }),
+    );
+    blueWrap.position.set(-0.04, 0.045, 0);
+    g.add(blueWrap);
+    const cubeOffsets: Array<[number, number, number]> = [
+      [0.12, 0.042, 0.06],
+      [0.14, 0.042, -0.05],
+      [0.13, 0.105, 0.01],
+    ];
+    for (const [cx, cy, cz] of cubeOffsets) {
+      const cube = markShadow(new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.072, 0.072), sugarMat));
+      cube.position.set(cx, cy, cz);
+      cube.rotation.y = cx * 4;
+      g.add(cube);
+    }
+    return g;
+  }
+
+  if (item.ingredientId === 'sauce') {
+    // Moroccan Tacos Squeeze-Bottle Sauce Trio (Algérienne gold, Fromagère cream, Andalouse crimson)
+    g.scale.setScalar(1.22);
+    const bottleSpecs: Array<[number, number, number]> = [
+      [-0.085, -0.02, 0xf59e0b],
+      [0.085, -0.02, 0xdc2626],
+      [0.0, 0.08, 0xfef3c7],
+    ];
+    const capMat = new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.35 });
+    for (const [bx, bz, hex] of bottleSpecs) {
+      const bMat = new THREE.MeshStandardMaterial({ color: hex, roughness: 0.26, metalness: 0.05 });
+      const body = markShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.058, 0.19, 12), bMat));
+      body.position.set(bx, 0.1, bz);
+      g.add(body);
+      const nozzle = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.085, 10), capMat);
+      nozzle.position.set(bx, 0.235, bz);
+      g.add(nozzle);
+    }
+    return g;
+  }
+
+  if (item.ingredientId === 'cheese') {
+    // Artisan golden-ivory mozzarella & emmental cheese wedge + grated curls
+    g.scale.setScalar(1.3);
+    const cheeseMat = new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.42 });
+    const rindMat = new THREE.MeshStandardMaterial({ color: 0xca8a04, roughness: 0.56 });
+    const wedge = markShadow(new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.13, 3), cheeseMat));
+    wedge.position.set(-0.02, 0.07, 0);
+    wedge.rotation.y = 0.45;
+    g.add(wedge);
+    const creamBall = markShadow(
+      new THREE.Mesh(
+        new THREE.SphereGeometry(0.095, 12, 10),
+        new THREE.MeshStandardMaterial({ color: 0xfffbeb, roughness: 0.34 }),
+      ),
+    );
+    creamBall.scale.set(1.1, 0.78, 1.0);
+    creamBall.position.set(0.11, 0.072, 0.08);
+    g.add(creamBall);
+    const hole = new THREE.Mesh(new THREE.SphereGeometry(0.028, 7, 6), rindMat);
+    hole.position.set(-0.03, 0.125, 0.04);
+    g.add(hole);
     return g;
   }
 
@@ -1412,9 +1740,9 @@ export function buildKitchenChefRig(
   chopKnifeGroup.visible = false;
   rightArm.add(chopKnifeGroup);
 
-  // Carry anchor in front of outstretched hands
+  // Raised & gently tilted carry anchor so held items stay 100% visible above 0.82 counters even when facing North
   const carryAnchor = new THREE.Group();
-  carryAnchor.position.set(0, 0.56, 0.43);
+  carryAnchor.position.set(0, 0.78, 0.44);
   bodyGroup.add(carryAnchor);
 
   // Pooled tiny fluffy white footstep dust puffs (zero per-frame allocations!)
@@ -1447,7 +1775,7 @@ export function buildKitchenChefRig(
           item.chopped ? 1 : 0,
           item.cookedDishId ?? '',
           item.cookStatus ?? '',
-          item.contents?.length ?? 0,
+          item.contents?.join(',') ?? '',
           item.platedDishId ?? '',
           item.dirty ? 1 : 0,
           item.burnt ? 1 : 0,
@@ -1462,7 +1790,8 @@ export function buildKitchenChefRig(
     }
     if (item) {
       currentHeldMesh = createCarryItemMesh(item, enableShadows, taginePatternMap);
-      currentHeldMesh.scale.setScalar(0.88);
+      currentHeldMesh.scale.setScalar(0.92);
+      currentHeldMesh.rotation.x = -0.22;
       carryAnchor.add(currentHeldMesh);
     }
   };

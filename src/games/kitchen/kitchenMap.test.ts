@@ -24,18 +24,24 @@ test('Riad Kitchen is an exact 14x10 tile grid with all required stations and in
   const countKind = (kind: string) =>
     RIAD_KITCHEN_MAP.tiles.filter((t) => t.kind === kind).length;
 
-  // North wall cooking appliances
+  // North wall cooking appliances (including Brick Wood-Fired Pizza Oven strictly on Row 0)
+  assert.equal(countKind('pizza_oven'), 1);
+  assert.equal(RIAD_KITCHEN_MAP.tiles.find((t) => t.kind === 'pizza_oven')?.row, 0);
   assert.equal(countKind('majmar_stove'), 2);
   assert.equal(countKind('couscous_pot'), 1);
   assert.equal(countKind('griddle_pan'), 1);
   assert.equal(countKind('tea_burner'), 1);
 
-  // West wall 5 ingredient crates + Trash Bin
+  // Ingredient crates (9 total) + Trash Bin
   assert.equal(countKind('crate_meat'), 1);
   assert.equal(countKind('crate_chicken'), 1);
   assert.equal(countKind('crate_veggies'), 1);
   assert.equal(countKind('crate_dough'), 1);
   assert.equal(countKind('crate_mint_tea'), 1);
+  assert.equal(countKind('crate_tea_seeds'), 1);
+  assert.equal(countKind('crate_sugar'), 1);
+  assert.equal(countKind('crate_sauce'), 1);
+  assert.equal(countKind('crate_cheese'), 1);
   assert.equal(countKind('trash_bin'), 1);
 
   // East wall 2-tile serving pass, clean plate stack (4 plates), wash sink

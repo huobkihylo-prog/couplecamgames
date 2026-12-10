@@ -28,6 +28,8 @@ export const CHAT_HEAD_BOTTOM_SAFE = 92;
 export const CHAT_HEAD_DRAG_THRESHOLD_PX = 6;
 export const CHAT_HEAD_STORAGE_KEY = 'titritgames_chat_head_pos_v1';
 export const VIRTUAL_KEYBOARD_THRESHOLD_PX = 110;
+export const CHAT_HEAD_DISMISS_RADIUS_PX = 68;
+export const CHAT_HEAD_DISMISS_BOTTOM_OFFSET_PX = 56;
 
 /**
  * Pure detector for an open mobile virtual keyboard based on the delta
@@ -77,19 +79,57 @@ export function getSnappedX(edge: ChatHeadEdge, bounds: ChatHeadBounds): number 
 }
 
 /**
+ * Center coordinates (px) of the Messenger-style bottom-center circular ✕ dismiss zone.
+ */
+export function getDismissZoneCenter(bounds: ChatHeadBounds): { x: number; y: number } {
+  const topMin = bounds.topSafeMargin ?? CHAT_HEAD_TOP_SAFE;
+  return {
+    x: Math.round(bounds.viewportWidth / 2),
+    y: Math.round(Math.max(topMin, bounds.viewportHeight - CHAT_HEAD_DISMISS_BOTTOM_OFFSET_PX)),
+  };
+}
+
+/**
+ * Returns true when the dragged chat head's center is within the magnetic dismiss radius
+ * of the bottom-center circular ✕ drop target.
+ */
+export function isWithinDismissZone(
+  headX: number,
+  headY: number,
+  bounds: ChatHeadBounds,
+  radiusPx = CHAT_HEAD_DISMISS_RADIUS_PX,
+): boolean {
+  const size = bounds.headSize ?? CHAT_HEAD_SIZE;
+  const headCenterX = headX + size / 2;
+  const headCenterY = headY + size / 2;
+  const target = getDismissZoneCenter(bounds);
+  return Math.hypot(headCenterX - target.x, headCenterY - target.y) <= radiusPx;
+}
+
+/**
  * Clamps an arbitrary in-flight drag coordinate within safe screen margins.
+ * When `allowBottomDismissZone` is true, relaxes the bottom Y clamp so the user
+ * can comfortably drag the bubble down into the bottom-center circular ✕ dismiss target.
  */
 export function clampDragPoint(
   x: number,
   y: number,
   bounds: ChatHeadBounds,
+  allowBottomDismissZone = false,
 ): { x: number; y: number } {
   const size = bounds.headSize ?? CHAT_HEAD_SIZE;
   const margin = bounds.edgeMargin ?? CHAT_HEAD_EDGE_MARGIN;
   const maxX = Math.max(margin, bounds.viewportWidth - margin - size);
+  const clampedY = allowBottomDismissZone
+    ? (() => {
+        const topMin = bounds.topSafeMargin ?? CHAT_HEAD_TOP_SAFE;
+        const maxY = Math.max(topMin, bounds.viewportHeight - 16 - size);
+        return Number.isFinite(y) ? Math.round(Math.min(maxY, Math.max(topMin, y))) : Math.round(maxY);
+      })()
+    : clampChatHeadY(y, bounds);
   return {
     x: Math.round(Math.min(maxX, Math.max(margin, x))),
-    y: clampChatHeadY(y, bounds),
+    y: clampedY,
   };
 }
 

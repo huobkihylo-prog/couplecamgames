@@ -44,6 +44,7 @@ test('saveTitritSessionPatch preserves playerId while saving activeRoomCode, nam
     {
       playerName: '  Amine  ',
       avatar: 'golden',
+      chefGender: 'girl',
       activeRoomCode: 'k7m2',
       role: 'guest',
       seatIndex: 2,
@@ -54,20 +55,23 @@ test('saveTitritSessionPatch preserves playerId while saving activeRoomCode, nam
   assert.equal(updated.playerId, initial.playerId);
   assert.equal(updated.playerName, 'Amine');
   assert.equal(updated.avatar, 'golden');
+  assert.equal(updated.chefGender, 'girl');
   assert.equal(updated.activeRoomCode, 'K7M2');
   assert.equal(updated.role, 'guest');
   assert.equal(updated.seatIndex, 2);
+  assert.ok(updated.lastJoinedAt > 0);
 
-  // Explicit Leave Room clears ONLY activeRoomCode while keeping playerId, name, and avatar
+  // Explicit Leave Room clears ONLY activeRoomCode while keeping playerId, name, avatar, and chefGender
   const afterLeave = clearActiveRoomInSession(storage);
   assert.equal(afterLeave.playerId, initial.playerId);
   assert.equal(afterLeave.playerName, 'Amine');
   assert.equal(afterLeave.avatar, 'golden');
+  assert.equal(afterLeave.chefGender, 'girl');
   assert.equal(afterLeave.activeRoomCode, '');
 });
 
 test('isSeatBrieflyReconnecting detects 25s..60s hiccups without kicking fresh or missing timestamps', () => {
-  assert.equal(PRESENCE_HEARTBEAT_INTERVAL_MS, 15_000);
+  assert.equal(PRESENCE_HEARTBEAT_INTERVAL_MS, 5_000);
   const now = 1_000_000;
 
   assert.equal(isSeatBrieflyReconnecting(undefined, now), false);

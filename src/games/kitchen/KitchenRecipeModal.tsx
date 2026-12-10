@@ -89,6 +89,7 @@ export function KitchenRecipeModal({ open, onClose }: KitchenRecipeModalProps) {
                 <div className="flex flex-wrap items-center gap-1.5 text-xs text-[#F5EFE6]">
                   {recipe.ingredients.map((ingId) => {
                     const ing = KITCHEN_INGREDIENTS[ingId];
+                    const isTacosProtein = recipe.id === 'moroccan_tacos' && ingId === 'meat';
                     return (
                       <span
                         key={ingId}
@@ -96,6 +97,15 @@ export function KitchenRecipeModal({ open, onClose }: KitchenRecipeModalProps) {
                       >
                         <span aria-hidden="true">{ing.emoji}</span>
                         <span>{getIngredientLabel(ingId, lang)}</span>
+                        {isTacosProtein && (
+                          <>
+                            <span className="text-[10px] text-[#D4A23C] font-extrabold">
+                              {t.kitchenRecipeOrLabel}
+                            </span>
+                            <span aria-hidden="true">{KITCHEN_INGREDIENTS.chicken.emoji}</span>
+                            <span>{getIngredientLabel('chicken', lang)}</span>
+                          </>
+                        )}
                         {ing.needsChop && (
                           <span className="text-[10px] text-[#F59E0B] font-extrabold">
                             · 🔪 {t.kitchenRecipeChopTag}

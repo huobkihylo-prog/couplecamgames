@@ -1,15 +1,15 @@
-import type { DiceSkin, RoomRole, RoomSeatIndex } from '../types/duoplay';
+import type { DiceSkin, KitchenChefGender, RoomRole, RoomSeatIndex } from '../types/duoplay';
 import { normalizeRoomCode } from './roomCode';
 
 /**
  * Zero-Logout Persistent Session & Forgiving Presence helpers for TitritGames.
  *
  * - Persists stable `playerId` UUID (generated once), `playerName`, `avatar` (diceSkin),
- *   `activeRoomCode`, `role`, and `seatIndex` in `localStorage` under `titrit_session_v1`.
+ *   `chefGender`, `activeRoomCode`, `role`, `seatIndex`, and `lastJoinedAt` in `localStorage` under `titrit_session_v1`.
  * - NEVER clears `activeRoomCode` on transient disconnects, tab switches, or page reloads.
  * - Only clears `activeRoomCode` on explicit Leave Room or confirmed missing/closed room.
- * - Forgiving presence: `15s` heartbeat; slots with `lastSeen` between 25s and 60s old
- *   render a subtle non-destructive "Reconnecting…" indicator and are NEVER kicked.
+ * - Forgiving presence: `5s` heartbeat with `20s` mobile offline grace window; slots with `lastSeen`
+ *   between 25s and 60s old render a subtle non-destructive "Reconnecting…" indicator and are NEVER kicked.
  */
 
 export const TITRIT_SESSION_STORAGE_KEY = 'titrit_session_v1';
@@ -27,9 +27,11 @@ export interface TitritSessionData {
   playerId: string;
   playerName: string;
   avatar: DiceSkin;
+  chefGender: KitchenChefGender;
   activeRoomCode: string;
   role: RoomRole;
   seatIndex: RoomSeatIndex;
+  lastJoinedAt: number;
   savedAt: number;
 }
 
@@ -61,6 +63,10 @@ function sanitizeAvatar(raw: unknown): DiceSkin {
   return raw === 'girly' || raw === 'golden' ? raw : 'simple';
 }
 
+function sanitizeChefGender(raw: unknown): KitchenChefGender {
+  return raw === 'girl' ? 'girl' : 'boy';
+}
+
 function sanitizeSeat(raw: unknown, role: RoomRole): RoomSeatIndex {
   if (raw === 0 || raw === 1 || raw === 2 || raw === 3) return raw;
   return role === 'guest' ? 1 : 0;
@@ -69,14 +75,17 @@ function sanitizeSeat(raw: unknown, role: RoomRole): RoomSeatIndex {
 export function loadTitritSession(
   storage: SessionStorageLike | null = getDefaultLocalStorage(),
 ): TitritSessionData {
+  const now = Date.now();
   const fallback: TitritSessionData = {
     playerId: generateStablePlayerId(),
     playerName: '',
     avatar: 'simple',
+    chefGender: 'boy',
     activeRoomCode: '',
     role: 'host',
     seatIndex: 0,
-    savedAt: Date.now(),
+    lastJoinedAt: 0,
+    savedAt: now,
   };
 
   if (!storage) return fallback;
@@ -99,12 +108,19 @@ export function loadTitritSession(
       playerName:
         typeof parsed.playerName === 'string' ? parsed.playerName.trim().slice(0, 32) : '',
       avatar: sanitizeAvatar(parsed.avatar),
+      chefGender: sanitizeChefGender(parsed.chefGender),
       activeRoomCode: cleanCode.length === 4 ? cleanCode : '',
       role,
       seatIndex: sanitizeSeat(parsed.seatIndex, role),
+      lastJoinedAt:
+        typeof parsed.lastJoinedAt === 'number' && Number.isFinite(parsed.lastJoinedAt)
+          ? parsed.lastJoinedAt
+          : cleanCode.length === 4 && typeof parsed.savedAt === 'number'
+            ? parsed.savedAt
+            : 0,
       savedAt: typeof parsed.savedAt === 'number' && Number.isFinite(parsed.savedAt)
         ? parsed.savedAt
-        : Date.now(),
+        : now,
     };
     if (playerId !== parsed.playerId) {
       storage.setItem(TITRIT_SESSION_STORAGE_KEY, JSON.stringify(session));
@@ -131,6 +147,7 @@ export function saveTitritSessionPatch(
   storage: SessionStorageLike | null = getDefaultLocalStorage(),
 ): TitritSessionData {
   const current = loadTitritSession(storage);
+  const now = Date.now();
   const nextRole: RoomRole =
     patch.role === 'guest' ? 'guest' : patch.role === 'host' ? 'host' : current.role;
   const nextRoomCode =
@@ -140,6 +157,12 @@ export function saveTitritSessionPatch(
           return clean.length === 4 ? clean : '';
         })()
       : current.activeRoomCode;
+  const nextLastJoinedAt =
+    patch.lastJoinedAt !== undefined
+      ? patch.lastJoinedAt
+      : nextRoomCode.length === 4 && patch.activeRoomCode !== undefined
+        ? now
+        : current.lastJoinedAt;
   const next: TitritSessionData = {
     playerId: current.playerId,
     playerName:
@@ -147,13 +170,16 @@ export function saveTitritSessionPatch(
         ? patch.playerName.trim().slice(0, 32)
         : current.playerName,
     avatar: patch.avatar !== undefined ? sanitizeAvatar(patch.avatar) : current.avatar,
+    chefGender:
+      patch.chefGender !== undefined ? sanitizeChefGender(patch.chefGender) : current.chefGender,
     activeRoomCode: nextRoomCode,
     role: nextRole,
     seatIndex:
       patch.seatIndex !== undefined
         ? sanitizeSeat(patch.seatIndex, nextRole)
         : current.seatIndex,
-    savedAt: Date.now(),
+    lastJoinedAt: nextLastJoinedAt,
+    savedAt: now,
   };
 
   if (storage) {
@@ -167,7 +193,7 @@ export function saveTitritSessionPatch(
 }
 
 /**
- * Clears ONLY `activeRoomCode` while preserving stable `playerId`, `playerName`, and `avatar`.
+ * Clears ONLY `activeRoomCode` while preserving stable `playerId`, `playerName`, `avatar`, and `chefGender`.
  * Must ONLY be called when the user explicitly clicks Leave Room or when the room is confirmed
  * deleted / closed in Firestore.
  */

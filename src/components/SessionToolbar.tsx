@@ -122,7 +122,7 @@ export function SessionToolbar({
     return (
       <header
         data-testid="in-game-top-bar"
-        className="pwa-safe-top sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/95 backdrop-blur-xl px-2 sm:px-4 py-1"
+        className="pwa-safe-top pwa-safe-x sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/95 backdrop-blur-xl px-2 sm:px-4 py-1"
       >
         <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
           {/* LEFT: Compact "← Lobby" button + Live Pot Indicator when playing for coins */}
@@ -133,7 +133,7 @@ export function SessionToolbar({
               onClick={isHostOrAi ? onReturnToRoomMenu : onRequestLeaveRoom}
               title={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
               aria-label={isHostOrAi ? t.backToRoomMenu : t.leaveRoom}
-              className="min-h-[32px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold bg-white text-[#1F242D] border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] hover:bg-[#FFFDF9] hover:border-[#FF6B57]/40 transition-all whitespace-nowrap cursor-pointer shrink-0"
+              className="min-h-[38px] min-w-[40px] inline-flex items-center justify-center gap-1 px-2.5 py-1 rounded-full text-xs font-extrabold bg-white text-[#1F242D] border border-[#EAE4DC] border-b-2 border-b-[#DDD3C5] hover:bg-[#FFFDF9] hover:border-[#FF6B57]/40 transition-all whitespace-nowrap cursor-pointer shrink-0 touch-manipulation"
             >
               <ArrowLeft className="w-3.5 h-3.5 text-[#FF6B57] shrink-0 rtl:rotate-180" />
               <span>{t.lobbyShort}</span>
@@ -269,7 +269,7 @@ export function SessionToolbar({
 
   // ROOM MENU HEADER: TitritGames 3D logo, room code pill, FR|EN|AR switcher, voice, mic & settings
   return (
-    <header className="pwa-safe-top sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/94 backdrop-blur-xl shadow-[0_2px_12px_rgba(31,36,45,0.04)] px-2.5 sm:px-6 py-1.5 sm:py-2">
+    <header className="pwa-safe-top pwa-safe-x sticky top-0 z-30 shrink-0 w-full border-b border-[#EAE4DC] bg-[#FAF7F2]/94 backdrop-blur-xl shadow-[0_2px_12px_rgba(31,36,45,0.04)] px-2.5 sm:px-6 py-1.5 sm:py-2">
       <div className="max-w-7xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
         {/* Left: 3D TitritGames Logo + Room Code Pill */}
         <div className="flex items-center gap-2 min-w-0">
@@ -332,7 +332,7 @@ export function SessionToolbar({
             title={micMuted ? t.micMuted : t.micActive}
             aria-label={micMuted ? t.micMuted : t.micActive}
             aria-pressed={micMuted}
-            className={`h-9 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-full border transition-all shrink-0 shadow-2xs cursor-pointer touch-manipulation ${
+            className={`min-w-[40px] min-h-[40px] h-10 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-full border transition-all shrink-0 shadow-2xs cursor-pointer touch-manipulation ${
               micMuted
                 ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5]'
                 : localAudioLevel > 0.12
@@ -355,7 +355,7 @@ export function SessionToolbar({
               title={t.toolbarSettingsLabel}
               aria-label={t.toolbarSettingsLabel}
               aria-expanded={settingsOpen}
-              className={`w-9 h-9 inline-flex items-center justify-center rounded-full border transition-all shrink-0 shadow-2xs cursor-pointer ${
+              className={`min-w-[40px] min-h-[40px] w-10 h-10 inline-flex items-center justify-center rounded-full border transition-all shrink-0 shadow-2xs cursor-pointer touch-manipulation ${
                 settingsOpen
                   ? 'bg-[#FF6B57] text-white border-[#FF6B57]'
                   : 'bg-white text-[#1F242D] border-[#EAE4DC] hover:bg-[#FFFDF9]'

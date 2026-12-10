@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { MotionConfig, motion } from 'motion/react';
 import type { PeerMessage, ScreenView } from './types/duoplay';
@@ -8,15 +8,7 @@ import { clearRoomQueryParamInBrowser } from './utils/pwaUtils';
 import { LobbyView } from './components/LobbyView';
 import { SessionToolbar } from './components/SessionToolbar';
 import { RoomMenuView } from './components/RoomMenuView';
-import { ParchisiDuoGameView } from './components/ParchisiDuoGameView';
-import { MonopolyGameView } from './components/monopoly/MonopolyGameView';
-import { MirageGame } from './components/mirage/MirageGame';
-import { PoolGameView } from './components/pool/PoolGameView';
 import { LandscapeGameContainer } from './components/LandscapeGameContainer';
-import { Hez2Game } from './components/hez2/Hez2Game';
-import { ImpostorGame } from './components/impostor/ImpostorGame';
-import { OneBodyGame } from './games/onebody/OneBodyGame';
-import { KitchenGame } from './games/kitchen/KitchenGame';
 import { getKitchenSeatKey } from './games/kitchen/kitchenSyncLogic';
 import { isValidKitchenMapId, type KitchenMapChoice } from './games/kitchen/kitchenMap';
 import {
@@ -40,15 +32,46 @@ import { SplashScreen } from './components/SplashScreen';
 import { LanguageProvider, useI18n } from './i18n/LanguageContext';
 import { getMirageQuickBluffChips } from './i18n/i18n';
 import { RoomProvider, useRoom } from './context/RoomContext';
+import { AuthProvider, useAuth } from './hooks/useAuth';
+import { AuthModal } from './components/AuthModal';
+import { ProfileModal } from './components/ProfileModal';
 import { useGameFullscreen } from './hooks/useGameFullscreen';
+import { useMatchWakeLock } from './hooks/useMatchWakeLock';
 import { CasinoChipOverlay } from './components/CasinoBettingUI';
+
+const ParchisiDuoGameView = lazy(() =>
+  import('./components/ParchisiDuoGameView').then((m) => ({ default: m.ParchisiDuoGameView })),
+);
+const MonopolyGameView = lazy(() =>
+  import('./components/monopoly/MonopolyGameView').then((m) => ({ default: m.MonopolyGameView })),
+);
+const MirageGame = lazy(() =>
+  import('./components/mirage/MirageGame').then((m) => ({ default: m.MirageGame })),
+);
+const PoolGameView = lazy(() =>
+  import('./components/pool/PoolGameView').then((m) => ({ default: m.PoolGameView })),
+);
+const Hez2Game = lazy(() =>
+  import('./components/hez2/Hez2Game').then((m) => ({ default: m.Hez2Game })),
+);
+const ImpostorGame = lazy(() =>
+  import('./components/impostor/ImpostorGame').then((m) => ({ default: m.ImpostorGame })),
+);
+const OneBodyGame = lazy(() =>
+  import('./games/onebody/OneBodyGame').then((m) => ({ default: m.OneBodyGame })),
+);
+const KitchenGame = lazy(() =>
+  import('./games/kitchen/KitchenGame').then((m) => ({ default: m.KitchenGame })),
+);
 
 export default function App() {
   return (
     <LanguageProvider>
-      <RoomProvider>
-        <TitritGamesApp />
-      </RoomProvider>
+      <AuthProvider>
+        <RoomProvider>
+          <TitritGamesApp />
+        </RoomProvider>
+      </AuthProvider>
     </LanguageProvider>
   );
 }
@@ -193,9 +216,17 @@ function TitritGamesApp() {
     dismissCasinoAnimEvent,
   } = useRoom();
 
-  const [initialJoinCode] = useState<string>(() =>
-    typeof window !== 'undefined' ? extractRoomCodeFromSearch(window.location.search) : '',
-  );
+  const {
+    pendingInviteCode,
+    isSignedIn,
+    syncLocalProgressToCloud,
+  } = useAuth();
+
+  const [initialJoinCode] = useState<string>(() => {
+    const fromUrl =
+      typeof window !== 'undefined' ? extractRoomCodeFromSearch(window.location.search) : '';
+    return fromUrl || pendingInviteCode;
+  });
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
   const [rulesOpen, setRulesOpen] = useState(false);
   const [tradeOpen, setTradeOpen] = useState(false);
@@ -256,6 +287,9 @@ function TitritGamesApp() {
       active: isBoardGameScreen,
     });
 
+  // Keep mobile screens awake during ANY active Solo or Multiplayer match across all 8 games
+  useMatchWakeLock(screen !== 'lobby' && screen !== 'room-menu');
+
   const handleToggleBoardFullscreen = useCallback(() => {
     void toggleBoardFullscreen();
   }, [toggleBoardFullscreen]);
@@ -269,6 +303,30 @@ function TitritGamesApp() {
       document.body.dataset.state = 'room-menu';
     }
   }, [screen]);
+
+  // Debounced cross-device cloud profile sync when signed in (never interrupts rooms/matches)
+  useEffect(() => {
+    if (!isSignedIn) return;
+    syncLocalProgressToCloud({
+      coins: walletCoins,
+      displayName: playerName,
+      avatar: diceSkin,
+      chefGender: kitchenChefGender,
+    });
+  }, [
+    isSignedIn,
+    walletCoins,
+    playerName,
+    diceSkin,
+    kitchenChefGender,
+    parcheesiWins,
+    monopolyWins,
+    mirageWins,
+    poolWins,
+    hez2Wins,
+    impostorWins,
+    syncLocalProgressToCloud,
+  ]);
 
   const prevPlayerCountRef = useRef(roomPlayers.length);
   useEffect(() => {
@@ -706,6 +764,19 @@ function TitritGamesApp() {
             </div>
           )}
 
+          <Suspense
+            fallback={
+              <div
+                data-testid="game-chunk-loader"
+                className="flex-1 min-h-0 flex items-center justify-center bg-[#FAF7F2] px-4"
+              >
+                <div className="rounded-2xl bg-white/95 border border-[#E5B53B]/55 shadow-[0_14px_36px_rgba(20,61,59,0.12)] px-6 py-4 flex items-center gap-3">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#FF5E4D] shrink-0" />
+                  <span className="text-sm font-extrabold text-[#143D3B]">{t.syncingMatch}</span>
+                </div>
+              </div>
+            }
+          >
           {screen === 'parcheesi' && !isMultiplayerMatchSyncing && (
             <GameErrorBoundary
               resetKey={`${roomCode}-${screen}`}
@@ -1150,6 +1221,7 @@ function TitritGamesApp() {
               </div>
             </GameErrorBoundary>
           )}
+          </Suspense>
 
           {/* Magnetic Draggable Messenger Chat Head (Room Lobby, Parcheesi, Monopoly & MIRAGE) */}
           <FloatingChatHead
@@ -1171,6 +1243,7 @@ function TitritGamesApp() {
               screen === 'room-menu' ? 164 : screen === 'parcheesi' ? 112 : undefined
             }
             anchorBottomLeft={screen === 'pool'}
+            isInSalon={screen === 'room-menu'}
           />
 
           {/* Non-Blocking Playful Reactions Overlay (Throwables, Trails & Soundboard) */}
@@ -1222,6 +1295,16 @@ function TitritGamesApp() {
         open={leaveModalOpen}
         onCancel={() => setLeaveModalOpen(false)}
         onConfirm={handleConfirmLeaveRoom}
+      />
+
+      <AuthModal onNotify={pushToast} />
+
+      <ProfileModal
+        playerName={playerName}
+        walletCoins={walletCoins}
+        isInActiveMatch={screen !== 'lobby' && screen !== 'room-menu'}
+        onPlayerNameChange={setPlayerName}
+        onNotify={pushToast}
       />
 
       <ToastStack toasts={toasts} />

@@ -46,6 +46,7 @@ import {
   computeAiPoolShot,
   computeNextChallengerRotation,
   computePlayerAccuracyPct,
+  confirmPoolBallInHandPlacement,
   isLegalPoolTargetBall,
   createInitialPoolState,
   evaluatePoolShotOutcome,
@@ -1729,7 +1730,9 @@ test('multi-turn switching alternates cleanly between players and never locks on
 
 test('new pool foul, re-spot, and Ball-in-Hand confirmation translations are pure FR/EN/AR with zero Latin leakage in AR', () => {
   const newKeys = [
+    'poolBallInHandHint',
     'poolPlaceConfirm',
+    'poolPlaceInvalid',
     'poolFoulNoHit',
     'poolFoulWrongBall',
     'poolFoulNoRail',
@@ -1745,4 +1748,110 @@ test('new pool foul, re-spot, and Ball-in-Hand confirmation translations are pur
     assert.ok(/[\u0600-\u06FF]/.test(TRANSLATIONS.ar[key]), `AR key ${key} must contain Arabic script`);
     assert.equal(/[A-Za-z]/.test(TRANSLATIONS.ar[key]), false, `AR key ${key} must have ZERO Latin letters: ${TRANSLATIONS.ar[key]}`);
   }
+});
+
+test('Ball-in-Hand placement rejects pockets & active object balls, confirms cleanly even on the 8-Ball, and unlocks aiming', () => {
+  const base = createInitialPoolState(
+    [
+      { seat: 0, name: 'Chef', isAi: false },
+      { seat: 1, name: 'Camille IA', isAi: true },
+    ],
+    { guideEnabled: true, tableSkin: 'classic', callPocketEnabled: true, rackSeed: 8888 },
+    1000,
+  );
+
+  // Simulate end-game: Human (seat 0, solids) cleared all 7 solids and is on the 8-Ball;
+  // Camille IA (seat 1, stripes) commits a scratch foul on its turn!
+  const endGameBalls = base.balls.map((b) => {
+    if (b.id === 0) return { ...b, x: 240, y: 230, pocketed: true };
+    if (b.id === 8) return { ...b, x: 560, y: 230, pocketed: false };
+    if (b.id === 12) return { ...b, x: 640, y: 150, pocketed: false };
+    return { ...b, pocketed: true };
+  });
+
+  const beforeAiFoul: PoolState = {
+    ...base,
+    isBreakShot: false,
+    ballInHand: false,
+    ballInHandBehindHeadString: false,
+    turnSeat: 1,
+    groups: { '0': 'solids', '1': 'stripes' },
+    balls: endGameBalls,
+    shotCount: 14,
+  };
+
+  const afterAiScratch = evaluatePoolShotOutcome(
+    beforeAiFoul,
+    {
+      firstHitBallId: 12,
+      cushionContactAfterFirstHit: true,
+      cushionTouchedBallIds: [12],
+      pocketedBallIds: [0],
+      pocketedDetails: [],
+    },
+    endGameBalls,
+    5000,
+  );
+
+  assert.equal(afterAiScratch.turnSeat, 0, 'AI scratch must immediately pass turn to human');
+  assert.equal(afterAiScratch.phase, 'BALL_IN_HAND');
+  assert.equal(afterAiScratch.ballInHand, true);
+  assert.equal(afterAiScratch.ballInHandBehindHeadString, false);
+  assert.equal(isPlayerShootingForEight(afterAiScratch, 0), true);
+  const restoredCue = afterAiScratch.balls.find((b) => b.id === 0);
+  assert.ok(restoredCue && !restoredCue.pocketed, 'Scratched cue ball must be restored on table');
+
+  // Invalid spots: overlapping the 8-Ball OR inside a corner pocket MUST be rejected!
+  assert.equal(isCueBallPlacementValid(afterAiScratch.balls, 560, 230, false), false);
+  assert.equal(
+    isCueBallPlacementValid(afterAiScratch.balls, POOL_POCKETS[0].x + 2, POOL_POCKETS[0].y + 2, false),
+    false,
+  );
+  assert.equal(
+    confirmPoolBallInHandPlacement(afterAiScratch, 0, 560, 230, 0, 5100),
+    null,
+    'Must refuse confirming an overlapping cue ball position',
+  );
+  assert.equal(
+    confirmPoolBallInHandPlacement(afterAiScratch, 1, 300, 230, 0, 5100),
+    null,
+    'Opponent cannot confirm active player Ball-in-Hand',
+  );
+
+  // Confirming on a clear felt spot immediately unlocks aiming & locks coordinates!
+  const confirmed = confirmPoolBallInHandPlacement(afterAiScratch, 0, 340, 210, 0.15, 5200);
+  assert.ok(confirmed, 'Valid Ball-in-Hand confirmation on 8-Ball must succeed');
+  assert.equal(confirmed.phase, 'AIMING');
+  assert.equal(confirmed.ballInHand, false);
+  assert.equal(confirmed.ballInHandBehindHeadString, false);
+  assert.equal(confirmed.turnSeat, 0);
+  assert.equal(confirmed.stateVersion, afterAiScratch.stateVersion + 1);
+  const placedCue = confirmed.balls.find((b) => b.id === 0);
+  assert.equal(placedCue?.x, 340);
+  assert.equal(placedCue?.y, 210);
+  assert.equal(placedCue?.pocketed, false);
+
+  // Conversely: if human fouls against Camille IA, AI receives Ball-in-Hand and auto-computes a legal placement & shot!
+  const afterHumanFoul = evaluatePoolShotOutcome(
+    confirmed,
+    {
+      firstHitBallId: null,
+      cushionContactAfterFirstHit: false,
+      cushionTouchedBallIds: [],
+      pocketedBallIds: [],
+      pocketedDetails: [],
+    },
+    confirmed.balls,
+    5500,
+  );
+  assert.equal(afterHumanFoul.turnSeat, 1);
+  assert.equal(afterHumanFoul.ballInHand, true);
+  assert.equal(afterHumanFoul.phase, 'BALL_IN_HAND');
+  const aiShot = computeAiPoolShot(afterHumanFoul, 5600);
+  assert.equal(aiShot.shooterSeat, 1);
+  assert.equal(
+    isCueBallPlacementValid(afterHumanFoul.balls, aiShot.cueX, aiShot.cueY, false),
+    true,
+    'Camille IA must automatically choose a legal non-overlapping Ball-in-Hand spot',
+  );
 });

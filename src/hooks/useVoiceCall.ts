@@ -8,6 +8,7 @@ import {
   type Unsubscribe,
 } from 'firebase/firestore';
 import { db } from '../firebase';
+import { audioManager } from '../utils/audioManager';
 import type { RoomRole, RoomSeatIndex, VoiceConnectionStatus } from '../types/duoplay';
 import {
   aggregateMeshVoiceStatus,
@@ -352,6 +353,7 @@ export function useVoiceCall({
    * (Create Room, Join Room, Mic click, or "Tap to enable voice").
    */
   const unlockRemoteAudio = useCallback(async (): Promise<void> => {
+    audioManager.resumeIfNeeded();
     const elements = getAllAudioElements();
     if (elements.length === 0) {
       setAudioAutoplayBlocked(false);
@@ -500,10 +502,12 @@ export function useVoiceCall({
     };
     window.addEventListener('pointerdown', onUserGesture, { passive: true });
     window.addEventListener('touchstart', onUserGesture, { passive: true });
+    window.addEventListener('click', onUserGesture, { passive: true });
     window.addEventListener('keydown', onUserGesture, { passive: true });
     return () => {
       window.removeEventListener('pointerdown', onUserGesture);
       window.removeEventListener('touchstart', onUserGesture);
+      window.removeEventListener('click', onUserGesture);
       window.removeEventListener('keydown', onUserGesture);
     };
   }, [effectiveVoiceEnabled, audioAutoplayBlocked, getAllAudioElements, unlockRemoteAudio]);
@@ -541,6 +545,7 @@ export function useVoiceCall({
 
     const recoverOnNetworkOrForeground = async (reason: string) => {
       if (!active || !voiceEnabledRef.current) return;
+      audioManager.resumeIfNeeded();
 
       const currentStream = localStreamHolderRef.current.current;
       const hadTrackThatEnded =
@@ -979,6 +984,13 @@ export function useVoiceCall({
           entry.seenCandidates.clear();
         }
 
+        if (iceRestart) {
+          try {
+            (pc as RTCPeerConnection & { restartIce?: () => void }).restartIce?.();
+          } catch {
+            // Safe fallback when browser handles ICE restart via createOffer options only
+          }
+        }
         const offer = await pc.createOffer(iceRestart ? { iceRestart: true } : undefined);
         if (cancelled || entry.pc !== pc || !offer.sdp) return;
 

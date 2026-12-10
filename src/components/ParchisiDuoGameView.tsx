@@ -29,6 +29,7 @@ import {
 import { getDefaultAiName, getDefaultPlayerName } from '../i18n/i18n';
 import { useI18n } from '../i18n/LanguageContext';
 import { soundFx } from '../utils/soundFx';
+import { createActionTapGuard } from '../utils/mobileRuntime';
 import { ParchisiBoardSvg, type FloatingReactionItem } from './ParchisiBoardSvg';
 import { PARCHISI_DICE_ROLL_MS, ParchisiDice3D } from './ParchisiDice3D';
 import { ParchisiRulesModal } from './ParchisiRulesModal';
@@ -569,10 +570,13 @@ export function ParchisiDuoGameView({
     }, 3500);
   }, []);
 
+  const actionTapGuardRef = useRef(createActionTapGuard(260));
+
   const handleRollDice = useCallback(() => {
     const st = stateRef.current;
     if (st.phase !== 'WAIT_ROLL' || st.turn !== localColor) return;
     if (isRollingAnim || isMoveAnimating || actionInFlightRef.current) return;
+    if (!actionTapGuardRef.current.allow('roll')) return;
 
     if (isHost) {
       commitHostState(rollParchisiDice(st));
@@ -596,6 +600,7 @@ export function ParchisiDuoGameView({
       const st = stateRef.current;
       if (st.phase !== 'WAIT_MOVE' || st.turn !== localColor) return;
       if (isRollingAnim || isMoveAnimating || actionInFlightRef.current) return;
+      if (!actionTapGuardRef.current.allow('move')) return;
 
       setSelectedTokenId(null);
       setHoveredTokenId(null);

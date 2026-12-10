@@ -87,7 +87,17 @@ test('All 3 Moroccan kitchens are registered with valid 14x10 grids and complete
     assert.equal(countTileKind(map, 'crate_veggies'), 1, `${map.id} crate_veggies`);
     assert.equal(countTileKind(map, 'crate_dough'), 1, `${map.id} crate_dough`);
     assert.equal(countTileKind(map, 'crate_mint_tea'), 1, `${map.id} crate_mint_tea`);
+    assert.equal(countTileKind(map, 'crate_tea_seeds'), 1, `${map.id} crate_tea_seeds`);
+    assert.equal(countTileKind(map, 'crate_sugar'), 1, `${map.id} crate_sugar`);
+    assert.equal(countTileKind(map, 'crate_sauce'), 1, `${map.id} crate_sauce`);
+    assert.equal(countTileKind(map, 'crate_cheese'), 1, `${map.id} crate_cheese`);
     assert.ok(countTileKind(map, 'cutting_board') >= 2, `${map.id} cutting_board >= 2`);
+    assert.equal(countTileKind(map, 'pizza_oven'), 1, `${map.id} pizza_oven`);
+    assert.equal(
+      map.tiles.find((t) => t.kind === 'pizza_oven')?.row,
+      0,
+      `${map.id} pizza_oven strictly on North Row 0`,
+    );
     assert.equal(countTileKind(map, 'majmar_stove'), 2, `${map.id} majmar_stove`);
     assert.equal(countTileKind(map, 'couscous_pot'), 1, `${map.id} couscous_pot`);
     assert.equal(countTileKind(map, 'griddle_pan'), 1, `${map.id} griddle_pan`);
@@ -149,20 +159,25 @@ test('Dynamic serve -> dirty plate return -> wash sink -> clean plate stack loop
     assert.equal(world.surfaces[extKey]?.item?.kind, 'fire_extinguisher', `${mapId} extinguisher spawn`);
 
     const mintCrate = map.tiles.find((t) => t.kind === 'crate_mint_tea')!;
+    const seedsCrate = map.tiles.find((t) => t.kind === 'crate_tea_seeds')!;
+    const sugarCrate = map.tiles.find((t) => t.kind === 'crate_sugar')!;
     const teaBurner = map.tiles.find((t) => t.kind === 'tea_burner')!;
     const plateStack = getTileAt(map, map.plateStackTile.col, map.plateStackTile.row)!;
     const servePass = map.tiles.find((t) => t.kind === 'serving_pass')!;
     const dirtyReturn = getTileAt(map, map.dirtyReturnTile.col, map.dirtyReturnTile.row)!;
     const washSink = getTileAt(map, map.washSinkTile.col, map.washSinkTile.row)!;
 
-    // 1. Grab mint_tea and load directly into Berrad teapot on tea_burner
-    let res = interactPrimaryKitchen(world, mintCrate, map);
-    assert.equal(res.outcome, 'picked_crate');
-    world = res.state;
+    // 1. Grab Fresh Mint + Tea Seeds + Sugar and load into Berrad teapot on tea_burner
+    let res;
+    for (const crate of [mintCrate, seedsCrate, sugarCrate]) {
+      res = interactPrimaryKitchen(world, crate, map);
+      assert.equal(res.outcome, 'picked_crate');
+      world = res.state;
 
-    res = interactPrimaryKitchen(world, teaBurner, map);
-    assert.equal(res.outcome, 'added_ingredient');
-    world = res.state;
+      res = interactPrimaryKitchen(world, teaBurner, map);
+      assert.equal(res.outcome, 'added_ingredient');
+      world = res.state;
+    }
 
     // 2. Sim brew timer until tea is ready (5s)
     let elapsed = 0;

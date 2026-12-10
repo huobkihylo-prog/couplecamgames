@@ -19,6 +19,7 @@ import {
   buildMonopolyMoveTimeline,
   MONOPOLY_DICE_ROLL_MS,
 } from '../../game/monopolyAnimation';
+import { createActionTapGuard } from '../../utils/mobileRuntime';
 import {
   applyMonopolyAction,
   calculatePlayerNetWorth,
@@ -491,8 +492,19 @@ export function MonopolyGameView({
     syncDisplayCashWithDeltas,
   ]);
 
+  const actionTapGuardRef = useRef(createActionTapGuard(260));
+
   const dispatchAction = useCallback(
     (action: MonopolyAction, explicitActor?: MonopolyPlayerId) => {
+      if (
+        !explicitActor &&
+        (action.type === 'ROLL_DICE' ||
+          action.type === 'END_TURN' ||
+          action.type === 'BUY_PROPERTY' ||
+          action.type === 'DECLINE_PROPERTY')
+      ) {
+        if (!actionTapGuardRef.current.allow(action.type)) return;
+      }
       const actor = explicitActor ?? localPlayerId;
       if (isHost) {
         const current = stateRef.current;

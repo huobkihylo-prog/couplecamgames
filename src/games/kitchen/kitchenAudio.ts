@@ -1,4 +1,5 @@
 import { audioManager } from '../../utils/audioManager';
+import { isIosDevice } from '../../utils/mobileRuntime';
 
 /**
  * Procedural Kitchen SFX strictly routed through the unified Master SFX bus
@@ -277,8 +278,160 @@ export function playExtinguisherSpray(muted: boolean, active: boolean): void {
   }
 }
 
+let lastSpeechSynthMs = 0;
+
+function cancelChefSpeechSynthesis(): void {
+  try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis) {
+      window.speechSynthesis.cancel();
+    }
+  } catch {
+    // Ignore browser speechSynthesis errors
+  }
+}
+
 export function stopAllKitchenLoops(): void {
   playExtinguisherSpray(true, false);
+  cancelChefSpeechSynthesis();
+}
+
+/**
+ * Playful cartoon Web Audio vocal scream / gasp for kitchen fire panic & burn warnings.
+ * Distinct pitch profile per chef slot (0..3) plus brighter higher pitch for Girl Chef (`female`).
+ * Strictly routed through `audioManager.getBus(muted)` — NEVER touches `useVoiceCall.ts`.
+ */
+export function playChefVocalScream(
+  muted: boolean,
+  chefSlot: number,
+  gender: 'male' | 'female' = 'male',
+  intensity: 'panic' | 'warning' = 'panic',
+): void {
+  const bus = audioManager.getBus(muted);
+  if (!bus) return;
+  const { ctx, destination } = bus;
+
+  try {
+    const slotOffsets = [1.0, 1.12, 0.91, 1.21];
+    const slotScale = slotOffsets[Math.abs(Math.trunc(chefSlot)) % slotOffsets.length];
+    const genderScale = gender === 'female' ? 1.38 : 1.0;
+    const baseHz = (intensity === 'panic' ? 380 : 320) * slotScale * genderScale;
+    const peakHz = baseHz * (intensity === 'panic' ? 1.62 : 1.34);
+    const dur = intensity === 'panic' ? 0.34 : 0.2;
+
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    osc.type = 'sawtooth';
+    osc.frequency.setValueAtTime(baseHz, now);
+    osc.frequency.exponentialRampToValueAtTime(peakHz, now + dur * 0.35);
+    osc.frequency.exponentialRampToValueAtTime(baseHz * 1.18, now + dur * 0.72);
+    osc.frequency.exponentialRampToValueAtTime(baseHz * 0.86, now + dur);
+
+    // Subtle cartoon vibrato
+    const lfo = ctx.createOscillator();
+    const lfoGain = ctx.createGain();
+    lfo.frequency.setValueAtTime(intensity === 'panic' ? 18 : 12, now);
+    lfoGain.gain.setValueAtTime(intensity === 'panic' ? 24 : 10, now);
+    lfo.connect(lfoGain);
+    lfoGain.connect(osc.frequency);
+
+    // Dual vocal formant bandpass filters ("AAAH!" / "OH!")
+    const f1 = ctx.createBiquadFilter();
+    f1.type = 'bandpass';
+    f1.frequency.setValueAtTime(gender === 'female' ? 1050 : 780, now);
+    f1.Q.setValueAtTime(4.2, now);
+
+    const f2 = ctx.createBiquadFilter();
+    f2.type = 'bandpass';
+    f2.frequency.setValueAtTime(gender === 'female' ? 2300 : 1750, now);
+    f2.Q.setValueAtTime(5.0, now);
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.linearRampToValueAtTime(intensity === 'panic' ? 0.2 : 0.14, now + 0.025);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+
+    osc.connect(f1);
+    osc.connect(f2);
+    f1.connect(gain);
+    f2.connect(gain);
+    gain.connect(destination);
+
+    osc.start(now);
+    lfo.start(now);
+    osc.stop(now + dur + 0.03);
+    lfo.stop(now + dur + 0.03);
+
+    // Smoke-alarm chirp accent on fire panic!
+    if (intensity === 'panic') {
+      playTone(muted, 2650, 2650, 0.075, 0.11, 'square', 0.04);
+      playTone(muted, 2650, 2650, 0.075, 0.11, 'square', 0.16);
+    }
+  } catch {
+    // Ignore audio errors
+  }
+}
+
+/**
+ * Cheerful short vocal chirp for served dishes or playful cooking callouts.
+ */
+export function playChefCalloutVocal(
+  muted: boolean,
+  chefSlot: number,
+  gender: 'male' | 'female' = 'male',
+  mood: 'happy' | 'hurry' = 'happy',
+): void {
+  const slotOffsets = [1.0, 1.1, 0.92, 1.18];
+  const scale =
+    slotOffsets[Math.abs(Math.trunc(chefSlot)) % slotOffsets.length] *
+    (gender === 'female' ? 1.32 : 1.0);
+  if (mood === 'happy') {
+    playTone(muted, 340 * scale, 510 * scale, 0.11, 0.11, 'triangle', 0);
+    playTone(muted, 480 * scale, 640 * scale, 0.12, 0.1, 'sine', 0.08);
+  } else {
+    playTone(muted, 420 * scale, 310 * scale, 0.11, 0.11, 'triangle', 0);
+  }
+}
+
+/**
+ * Optional, heavily rate-limited native browser SpeechSynthesis callout (max 1 line / 3.8s).
+ * Strips emojis so voices pronounce cleanly in FR / EN / AR, cancels on mute, never touches WebRTC.
+ */
+export function speakChefLineOptional(
+  muted: boolean,
+  rawText: string,
+  lang: 'fr' | 'en' | 'ar',
+  gender: 'male' | 'female' = 'male',
+  urgent: boolean = false,
+): void {
+  if (muted || (audioManager.isVoiceSessionActive() && isIosDevice())) {
+    cancelChefSpeechSynthesis();
+    return;
+  }
+  if (typeof window === 'undefined' || !('speechSynthesis' in window) || !window.speechSynthesis) {
+    return;
+  }
+  const nowMs = Date.now();
+  const minInterval = urgent ? 3200 : 4800;
+  if (nowMs - lastSpeechSynthMs < minInterval) return;
+
+  const cleanText = rawText.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '').trim();
+  if (!cleanText) return;
+
+  try {
+    const synth = window.speechSynthesis;
+    if (synth.speaking && !urgent) return;
+    if (urgent) synth.cancel();
+
+    const utter = new SpeechSynthesisUtterance(cleanText);
+    utter.lang = lang === 'ar' ? 'ar-SA' : lang === 'en' ? 'en-US' : 'fr-FR';
+    utter.rate = urgent ? 1.22 : 1.1;
+    utter.pitch = gender === 'female' ? (urgent ? 1.48 : 1.28) : urgent ? 1.18 : 0.98;
+    utter.volume = urgent ? 0.55 : 0.4;
+    lastSpeechSynthMs = nowMs;
+    synth.speak(utter);
+  } catch {
+    // Graceful no-op on restricted browsers
+  }
 }
 
 export function playFireOut(muted: boolean): void {

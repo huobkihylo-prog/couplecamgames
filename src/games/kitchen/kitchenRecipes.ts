@@ -1,6 +1,15 @@
 import type { Language } from '../../types/duoplay';
 
-export type IngredientId = 'meat' | 'chicken' | 'veggies' | 'dough' | 'mint_tea';
+export type IngredientId =
+  | 'meat'
+  | 'chicken'
+  | 'veggies'
+  | 'dough'
+  | 'mint_tea'
+  | 'tea_seeds'
+  | 'sugar'
+  | 'sauce'
+  | 'cheese';
 
 export type DishId =
   | 'tagine_meat'
@@ -8,13 +17,16 @@ export type DishId =
   | 'tagine_veggies'
   | 'royal_couscous'
   | 'hot_msemen'
-  | 'mint_tea';
+  | 'mint_tea'
+  | 'moroccan_tacos'
+  | 'wood_pizza';
 
 export type ApplianceId =
   | 'majmar_stove'
   | 'couscous_pot'
   | 'griddle_pan'
-  | 'tea_burner';
+  | 'tea_burner'
+  | 'pizza_oven';
 
 export interface LocalizedText {
   fr: string;
@@ -34,6 +46,8 @@ export interface DishRecipeDef {
   id: DishId;
   emoji: string;
   ingredients: readonly IngredientId[];
+  /** Optional alternate valid ingredient sets (e.g., Moroccan Tacos with chicken instead of meat). */
+  alternateIngredientSets?: readonly (readonly IngredientId[])[];
   appliance: ApplianceId;
   cookDurationSec: number;
   /** Seconds after finishing before the dish burns; null means it never burns. */
@@ -94,9 +108,53 @@ export const KITCHEN_INGREDIENTS: Record<IngredientId, IngredientDef> = {
     needsChop: false,
     accentHex: '#15803D',
     name: {
-      fr: 'Menthe & Thé',
-      en: 'Mint & Tea',
-      ar: 'نعناع وشاي',
+      fr: 'Menthe Fraîche',
+      en: 'Fresh Mint',
+      ar: 'نعناع طازج',
+    },
+  },
+  tea_seeds: {
+    id: 'tea_seeds',
+    emoji: '🌱',
+    needsChop: false,
+    accentHex: '#4D7C0F',
+    name: {
+      fr: 'Graines de Thé',
+      en: 'Tea Seeds',
+      ar: 'حبوب الشاي',
+    },
+  },
+  sugar: {
+    id: 'sugar',
+    emoji: '🧊',
+    needsChop: false,
+    accentHex: '#CBD5E1',
+    name: {
+      fr: 'Sucre',
+      en: 'Sugar',
+      ar: 'سكر',
+    },
+  },
+  sauce: {
+    id: 'sauce',
+    emoji: '🥫',
+    needsChop: false,
+    accentHex: '#EA580C',
+    name: {
+      fr: 'Sauces',
+      en: 'Sauces',
+      ar: 'صلصات',
+    },
+  },
+  cheese: {
+    id: 'cheese',
+    emoji: '🧀',
+    needsChop: false,
+    accentHex: '#F59E0B',
+    name: {
+      fr: 'Fromage',
+      en: 'Cheese',
+      ar: 'جبن',
     },
   },
 };
@@ -107,6 +165,10 @@ export const KITCHEN_INGREDIENT_LIST: readonly IngredientDef[] = [
   KITCHEN_INGREDIENTS.veggies,
   KITCHEN_INGREDIENTS.dough,
   KITCHEN_INGREDIENTS.mint_tea,
+  KITCHEN_INGREDIENTS.tea_seeds,
+  KITCHEN_INGREDIENTS.sugar,
+  KITCHEN_INGREDIENTS.sauce,
+  KITCHEN_INGREDIENTS.cheese,
 ];
 
 export const KITCHEN_APPLIANCE_LABELS: Record<ApplianceId, { emoji: string; name: LocalizedText }> = {
@@ -140,6 +202,14 @@ export const KITCHEN_APPLIANCE_LABELS: Record<ApplianceId, { emoji: string; name
       fr: 'Réchaud Berrad',
       en: 'Tea Burner',
       ar: 'كانون الأتاي',
+    },
+  },
+  pizza_oven: {
+    emoji: '🔥',
+    name: {
+      fr: 'Four à Bois',
+      en: 'Wood-Fired Oven',
+      ar: 'فرن الحطب',
     },
   },
 };
@@ -223,16 +293,47 @@ export const KITCHEN_RECIPES: Record<DishId, DishRecipeDef> = {
   mint_tea: {
     id: 'mint_tea',
     emoji: '🫖',
-    ingredients: ['mint_tea'],
+    ingredients: ['mint_tea', 'tea_seeds', 'sugar'],
     appliance: 'tea_burner',
     cookDurationSec: 4,
     burnGraceSec: null,
-    basePoints: 70,
+    basePoints: 110,
     accentHex: '#0F766E',
     name: {
       fr: 'Thé à la Menthe',
       en: 'Mint Tea',
       ar: 'أتاي بالنعناع',
+    },
+  },
+  moroccan_tacos: {
+    id: 'moroccan_tacos',
+    emoji: '🌮',
+    ingredients: ['dough', 'meat', 'sauce'],
+    alternateIngredientSets: [['dough', 'chicken', 'sauce']],
+    appliance: 'griddle_pan',
+    cookDurationSec: 5.5,
+    burnGraceSec: 6.5,
+    basePoints: 160,
+    accentHex: '#D97706',
+    name: {
+      fr: 'Tacos Marocain',
+      en: 'Moroccan Tacos',
+      ar: 'طاكوس مغربي',
+    },
+  },
+  wood_pizza: {
+    id: 'wood_pizza',
+    emoji: '🍕',
+    ingredients: ['dough', 'sauce', 'cheese'],
+    appliance: 'pizza_oven',
+    cookDurationSec: 6,
+    burnGraceSec: 6.5,
+    basePoints: 170,
+    accentHex: '#DC2626',
+    name: {
+      fr: 'Pizza Feu de Bois',
+      en: 'Wood-Fired Pizza',
+      ar: 'بيتزا فرن الحطب',
     },
   },
 };
@@ -244,6 +345,8 @@ export const KITCHEN_RECIPE_LIST: readonly DishRecipeDef[] = [
   KITCHEN_RECIPES.royal_couscous,
   KITCHEN_RECIPES.hot_msemen,
   KITCHEN_RECIPES.mint_tea,
+  KITCHEN_RECIPES.moroccan_tacos,
+  KITCHEN_RECIPES.wood_pizza,
 ];
 
 export function getIngredientLabel(id: IngredientId, lang: Language): string {
@@ -262,9 +365,18 @@ export function ingredientNeedsChop(id: IngredientId): boolean {
   return KITCHEN_INGREDIENTS[id].needsChop;
 }
 
+function ingredientSetMatches(
+  sortedInput: readonly IngredientId[],
+  candidateSet: readonly IngredientId[],
+): boolean {
+  if (candidateSet.length !== sortedInput.length) return false;
+  const sortedCandidate = [...candidateSet].sort();
+  return sortedCandidate.every((ing, idx) => ing === sortedInput[idx]);
+}
+
 /**
  * Matches a set of prepared ingredients + appliance to a valid Moroccan dish recipe,
- * ready for cooking steps in Steps 2-4.
+ * including order-independent multi-ingredient dishes and Tacos meat/chicken variants.
  */
 export function matchDishRecipe(
   appliance: ApplianceId,
@@ -273,10 +385,15 @@ export function matchDishRecipe(
   const sortedInput = [...ingredients].sort();
   for (const recipe of KITCHEN_RECIPE_LIST) {
     if (recipe.appliance !== appliance) continue;
-    if (recipe.ingredients.length !== sortedInput.length) continue;
-    const sortedRecipe = [...recipe.ingredients].sort();
-    if (sortedRecipe.every((ing, idx) => ing === sortedInput[idx])) {
+    if (ingredientSetMatches(sortedInput, recipe.ingredients)) {
       return recipe;
+    }
+    if (recipe.alternateIngredientSets) {
+      for (const alt of recipe.alternateIngredientSets) {
+        if (ingredientSetMatches(sortedInput, alt)) {
+          return recipe;
+        }
+      }
     }
   }
   return null;

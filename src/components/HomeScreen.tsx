@@ -14,8 +14,11 @@ import { TitritLogo } from './TitritLogo';
 import { HomeBackdrop3D, HomeMobilePiecesShelf } from './HomeBackdrop3D';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { InstallAppBanner } from './InstallAppBanner';
-import { WalletBadge } from './CasinoBettingUI';
+import { RewardSmartlinkButton, WalletBadge } from './CasinoBettingUI';
 import { AudioSettingsPopover, MicControlButton } from './AudioSettingsPopover';
+import { AccountHeaderPill } from './AccountHeaderPill';
+import { useAuth } from '../hooks/useAuth';
+import { soundFx } from '../utils/soundFx';
 
 export interface HomeScreenProps {
   playerName: string;
@@ -59,6 +62,7 @@ export function HomeScreen({
   onClaimFreeRefill,
 }: HomeScreenProps) {
   const { lang, t } = useI18n();
+  const { openProfileModal } = useAuth();
   const [joinCodeInput, setJoinCodeInput] = useState(() => normalizeRoomCode(initialJoinCode));
   const [formError, setFormError] = useState<string | null>(null);
 
@@ -102,19 +106,23 @@ export function HomeScreen({
       <HomeBackdrop3D />
 
       {/* 1. Minimal Single-Row Top Utility Bar */}
-      <header className="pwa-safe-top relative z-20 w-full">
-        <div className="max-w-5xl mx-auto px-3.5 sm:px-6 py-3 sm:py-4 flex items-center justify-between gap-2">
-          <WalletBadge
-            coins={walletCoins}
-            onClaimRefill={onClaimFreeRefill}
-            compact
-            testIdPrefix="lobby-wallet"
-          />
+      <header className="pwa-safe-top pwa-safe-x relative z-20 w-full">
+        <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-4 flex items-center justify-between gap-1.5 sm:gap-2">
+          <div className="min-w-0 shrink-0">
+            <WalletBadge
+              coins={walletCoins}
+              onClaimRefill={onClaimFreeRefill}
+              compact
+              hideRefillBelowSm
+              testIdPrefix="lobby-wallet"
+            />
+          </div>
 
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <LanguageSwitcher />
-            <MicControlButton testId="lobby-mic-btn" size="md" />
-            <AudioSettingsPopover triggerTestId="lobby-sfx-btn" size="md" />
+          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
+            <AccountHeaderPill playerName={playerName} compactMobile testId="home-account-pill" />
+            <LanguageSwitcher compactMobile />
+            <MicControlButton testId="lobby-mic-btn" size="sm" />
+            <AudioSettingsPopover triggerTestId="lobby-sfx-btn" size="sm" />
           </div>
         </div>
       </header>
@@ -149,11 +157,20 @@ export function HomeScreen({
 
           {/* Compact Player Avatar + Name Input Row */}
           <div className="flex items-center gap-3">
-            <div className="relative shrink-0">
+            <button
+              type="button"
+              data-testid="home-player-avatar-btn"
+              onClick={() => {
+                soundFx.click();
+                openProfileModal();
+              }}
+              aria-label={t.profileTitle}
+              className="relative shrink-0 cursor-pointer group focus:outline-none"
+            >
               <div
                 data-testid="home-player-avatar"
                 aria-hidden="true"
-                className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#1C5752] to-[#143D3B] border border-[#E5B53B]/65 shadow-[0_8px_18px_rgba(20,61,59,0.22)] flex items-center justify-center text-[15px] font-black tracking-wide text-[#FFE082]"
+                className="w-12 h-12 rounded-2xl bg-gradient-to-br from-[#1C5752] to-[#143D3B] border border-[#E5B53B]/65 group-hover:border-[#E5B53B] shadow-[0_8px_18px_rgba(20,61,59,0.22)] flex items-center justify-center text-[15px] font-black tracking-wide text-[#FFE082] transition-transform group-hover:scale-[1.03]"
               >
                 {initials}
               </div>
@@ -163,7 +180,7 @@ export function HomeScreen({
               >
                 <Crown className="w-2.5 h-2.5" />
               </span>
-            </div>
+            </button>
 
             <div className="flex-1 min-w-0">
               <label htmlFor="titrit-player-name" className="sr-only">
@@ -398,6 +415,16 @@ export function HomeScreen({
             <p className="text-[11.5px] text-center text-[#5E6E6B] leading-snug">{micHint}</p>
           )}
         </section>
+
+        {/* Mobile-only +100 Gratuit Smartlink pill (keeps single-row top utility bar 100% overlap-free on 390px) */}
+        <div className="sm:hidden flex justify-center">
+          <RewardSmartlinkButton
+            onClaimRefill={onClaimFreeRefill}
+            compact
+            visibility="belowSm"
+            testId="home-mobile-wallet-refill-btn"
+          />
+        </div>
 
         {/* Mobile-Only Curated 3D Game Pieces & Botanical Shelf Strictly Below Action Card */}
         <HomeMobilePiecesShelf />

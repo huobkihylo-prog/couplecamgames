@@ -1838,6 +1838,13 @@ export function findSafeCueBallPlacement(
 
   const isClear = (x: number, y: number): boolean => {
     if (x < minX || x > maxX || y < minY || y > maxY) return false;
+    for (let i = 0; i < POOL_POCKETS.length; i += 1) {
+      const pocket = POOL_POCKETS[i];
+      const pdx = x - pocket.x;
+      const pdy = y - pocket.y;
+      const pClear = pocket.radius + POOL_BALL_RADIUS * 0.45;
+      if (pdx * pdx + pdy * pdy < pClear * pClear) return false;
+    }
     for (let i = 0; i < balls.length; i += 1) {
       const b = balls[i];
       if (b.id === 0 || b.pocketed) continue;
@@ -1872,8 +1879,8 @@ export function findSafeCueBallPlacement(
 
 /**
  * Checks whether placing the cue ball at `(x, y)` is strictly legal:
- * inside playable felt margins (and behind head string when required) and non-overlapping
- * with every active object ball (`>= 2 * R + 1.5px` clearance).
+ * inside playable felt margins (and behind head string when required), clear of all 6 pockets,
+ * and non-overlapping with every active object ball (`>= 2 * R + 1.5px` clearance).
  */
 export function isCueBallPlacementValid(
   balls: readonly { id: number; x: number; y: number; pocketed: boolean }[],
@@ -1890,6 +1897,14 @@ export function isCueBallPlacementValid(
 
   if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
   if (x < minX || x > maxX || y < minY || y > maxY) return false;
+
+  for (let i = 0; i < POOL_POCKETS.length; i += 1) {
+    const pocket = POOL_POCKETS[i];
+    const pdx = x - pocket.x;
+    const pdy = y - pocket.y;
+    const pClear = pocket.radius + POOL_BALL_RADIUS * 0.45;
+    if (pdx * pdx + pdy * pdy < pClear * pClear) return false;
+  }
 
   const minClear = POOL_BALL_RADIUS * 2 + 1.5;
   const minClearSq = minClear * minClear;

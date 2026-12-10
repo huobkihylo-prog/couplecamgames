@@ -6,6 +6,7 @@ import {
   POOL_POCKETS,
   createLegalRackBalls,
   findSafeCueBallPlacement,
+  isCueBallPlacementValid,
   respotPoolBall,
   type PoolShotTelemetry,
 } from './poolPhysics';
@@ -351,20 +352,20 @@ export function evaluatePoolShotOutcome(
     }
   }
 
-  // Deep copy resting balls and restore cue ball cleanly if scratched
+  // Deep copy resting balls and restore cue ball cleanly if scratched or still pocketed
   const nextBalls = restingBalls.map((b) => ({ ...b }));
-  if (pocketedCue) {
+  const cueSnap = nextBalls.find((b) => b.id === 0);
+  if (pocketedCue || cueSnap?.pocketed) {
     const safePos = findSafeCueBallPlacement(
       nextBalls,
       POOL_HEAD_STRING_X - 18,
       POOL_FOOT_SPOT_Y,
       false,
     );
-    const cue = nextBalls.find((b) => b.id === 0);
-    if (cue) {
-      cue.pocketed = false;
-      cue.x = safePos.x;
-      cue.y = safePos.y;
+    if (cueSnap) {
+      cueSnap.pocketed = false;
+      cueSnap.x = safePos.x;
+      cueSnap.y = safePos.y;
     }
   }
 
@@ -992,5 +993,59 @@ export function computeAiPoolShot(
     cueY,
     timestamp: nowMs,
     calledPocketId: fallbackPocketId,
+  };
+}
+
+/**
+ * Pure post-foul Ball-in-Hand placement confirmation.
+ * Validates the target `(cueX, cueY)` against cushions, pockets, and all active object balls,
+ * locks the cue ball coordinates, clears `ballInHand`, and switches cleanly to `'AIMING'`
+ * (works identically on open table, assigned groups, and when only the 8-Ball remains).
+ * Returns `null` if placement is illegal or not the actor's Ball-in-Hand turn.
+ */
+export function confirmPoolBallInHandPlacement(
+  state: PoolState,
+  actorSeat: RoomSeatIndex,
+  cueX: number,
+  cueY: number,
+  aimAngle: number,
+  nowMs = Date.now(),
+): PoolState | null {
+  if (
+    !state.ballInHand ||
+    state.isBreakShot ||
+    state.turnSeat !== actorSeat ||
+    state.phase === 'GAME_OVER' ||
+    state.phase === 'SHOOTING'
+  ) {
+    return null;
+  }
+
+  const rx = Math.round(cueX * 100) / 100;
+  const ry = Math.round(cueY * 100) / 100;
+  if (!isCueBallPlacementValid(state.balls, rx, ry, false)) {
+    return null;
+  }
+
+  const updatedBalls = state.balls.map((b) =>
+    b.id === 0 ? { ...b, x: rx, y: ry, pocketed: false } : b,
+  );
+
+  return {
+    ...state,
+    stateVersion: state.stateVersion + 1,
+    phase: 'AIMING',
+    ballInHand: false,
+    ballInHandBehindHeadString: false,
+    balls: updatedBalls,
+    aim: {
+      seat: actorSeat,
+      angle: Number.isFinite(aimAngle) ? aimAngle : 0,
+      power: 0,
+      cueX: rx,
+      cueY: ry,
+      updatedAt: nowMs,
+    },
+    updatedAt: nowMs,
   };
 }

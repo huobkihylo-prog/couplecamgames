@@ -19,6 +19,8 @@ export interface KitchenTexturePack {
   counterTopMap: THREE.CanvasTexture;
   counterTopBump: THREE.CanvasTexture;
   taginePatternMap: THREE.CanvasTexture;
+  brickOvenMap: THREE.CanvasTexture;
+  brickOvenBump: THREE.CanvasTexture;
   contactShadowMap: THREE.CanvasTexture;
   lanternHaloMap: THREE.CanvasTexture;
   disposeAll: () => void;
@@ -825,6 +827,78 @@ function buildPaintedTagineTexture(maxAnisotropy: number): THREE.CanvasTexture {
 }
 
 /**
+ * 512x512 Hand-laid Artisan Terracotta Brick & Mortar Texture (diffuse + bump)
+ * for the Moroccan Wood-Fired Brick Pizza Oven dome and hearth.
+ */
+function buildBrickOvenTextures(maxAnisotropy: number): {
+  map: THREE.CanvasTexture;
+  bump: THREE.CanvasTexture;
+} {
+  const size = 512;
+  const { canvas: cCol, ctx } = makeCanvas(size);
+  const { canvas: cBmp, ctx: bctx } = makeCanvas(size);
+
+  if (ctx && bctx) {
+    // Warm sand-lime mortar base
+    ctx.fillStyle = '#C9B59A';
+    ctx.fillRect(0, 0, size, size);
+    bctx.fillStyle = '#3D3D3D';
+    bctx.fillRect(0, 0, size, size);
+
+    const brickPalette = ['#A84A2D', '#963E24', '#B85636', '#8B371F', '#B25232', '#9D4328'];
+    const rows = 8;
+    const cols = 4;
+    const rowH = size / rows;
+    const colW = size / cols;
+    const mortar = 6;
+
+    for (let r = 0; r < rows; r++) {
+      const offset = r % 2 === 0 ? 0 : colW * 0.5;
+      for (let c = -1; c <= cols; c++) {
+        const bx = c * colW + offset;
+        const by = r * rowH;
+        const seed = r * 23 + ((c + cols) % cols) * 11 + 5;
+        const hex = brickPalette[Math.floor(hash2d(seed, 4.7) * brickPalette.length)];
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(bx + mortar * 0.5, by + mortar * 0.5, colW - mortar, rowH - mortar, 5);
+        const grad = ctx.createLinearGradient(bx, by, bx, by + rowH);
+        grad.addColorStop(0, hex);
+        grad.addColorStop(1, '#6C2816');
+        ctx.fillStyle = grad;
+        ctx.fill();
+
+        // Subtle kiln-baked clay mineral variation & light soot patina
+        ctx.clip();
+        for (let k = 0; k < 14; k++) {
+          const sx = bx + hash2d(seed + k, 2.1) * colW;
+          const sy = by + hash2d(seed + k, 8.3) * rowH;
+          ctx.fillStyle = k % 3 === 0 ? 'rgba(255, 210, 170, 0.12)' : 'rgba(28, 12, 6, 0.16)';
+          ctx.fillRect(sx, sy, 5, 4);
+        }
+        ctx.restore();
+
+        bctx.save();
+        bctx.beginPath();
+        bctx.roundRect(bx + mortar * 0.5, by + mortar * 0.5, colW - mortar, rowH - mortar, 5);
+        bctx.fillStyle = '#D8D8D8';
+        bctx.fill();
+        bctx.strokeStyle = '#7A7A7A';
+        bctx.lineWidth = 2.5;
+        bctx.stroke();
+        bctx.restore();
+      }
+    }
+  }
+
+  return {
+    map: finalizeTexture(cCol, true, maxAnisotropy, 2.2, 1.8),
+    bump: finalizeTexture(cBmp, false, maxAnisotropy, 2.2, 1.8),
+  };
+}
+
+/**
  * Soft Ambient Occlusion Overlay baked dynamically for each map's exact solid counter layout,
  * giving warm contact grounding shadows right around perimeter toe-kicks and central islands!
  */
@@ -920,6 +994,7 @@ export function createKitchenTexturePack(map: KitchenMapDef, maxAnisotropy: numb
   const cabinet = buildCabinetWoodTextures(maxAnisotropy, map.theme);
   const counterTop = buildCounterTopTextures(maxAnisotropy, map.theme);
   const taginePatternMap = buildPaintedTagineTexture(maxAnisotropy);
+  const brickOven = buildBrickOvenTextures(maxAnisotropy);
   const floorAoMap = buildFloorAoOverlayTexture(map, maxAnisotropy);
   const contactShadowMap = buildSoftContactShadowTexture();
   const lanternHaloMap = buildLanternHaloTexture();
@@ -936,6 +1011,8 @@ export function createKitchenTexturePack(map: KitchenMapDef, maxAnisotropy: numb
     counterTop.map,
     counterTop.bump,
     taginePatternMap,
+    brickOven.map,
+    brickOven.bump,
     contactShadowMap,
     lanternHaloMap,
   ];
@@ -952,6 +1029,8 @@ export function createKitchenTexturePack(map: KitchenMapDef, maxAnisotropy: numb
     counterTopMap: counterTop.map,
     counterTopBump: counterTop.bump,
     taginePatternMap,
+    brickOvenMap: brickOven.map,
+    brickOvenBump: brickOven.bump,
     contactShadowMap,
     lanternHaloMap,
     disposeAll: () => {

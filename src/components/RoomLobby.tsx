@@ -67,6 +67,7 @@ import { getDefaultAiName, getLocalizedTokenName } from '../i18n/i18n';
 import { TitritLogo } from './TitritLogo';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { AudioSettingsPopover, MicControlButton } from './AudioSettingsPopover';
+import { AccountHeaderPill } from './AccountHeaderPill';
 import { VoiceStatusBadge } from './VoiceStatusBadge';
 import { InstallAppBanner } from './InstallAppBanner';
 import { AdsterraIframeBanner } from './AdBanner';
@@ -973,6 +974,13 @@ export function RoomLobby({
               <Trophy className="w-3.5 h-3.5 text-[#B98512] shrink-0" />
               <span className="hidden md:inline">{t.rankingBtnLabel}</span>
             </button>
+
+            <AccountHeaderPill
+              playerName={roomPlayers.find((p) => p.seat === localSeat)?.name || 'J1'}
+              compactMobile
+              hideLabelBelowSm
+              testId="room-lobby-account-pill"
+            />
 
             <LanguageSwitcher compactMobile />
 

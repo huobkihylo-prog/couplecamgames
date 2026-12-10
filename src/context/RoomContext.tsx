@@ -144,6 +144,10 @@ import {
   saveKitchenChefGender,
 } from '../utils/gearPrefs';
 import {
+  CLOUD_PROFILE_SYNC_EVENT,
+  type UserCloudProfile,
+} from '../utils/userProfileSync';
+import {
   loadScoreboardStore,
   recordMatchScoreboardResult,
   saveScoreboardStore,
@@ -625,9 +629,43 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   const setKitchenChefGender = useCallback((gender: KitchenChefGender) => {
     const safe = saveKitchenChefGender(gender);
     setKitchenChefGenderState(safe);
+    saveTitritSessionPatch({ chefGender: safe });
     if (connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest') {
       serviceRef.current?.syncChefGender(safe);
     }
+  }, []);
+
+  // Live-hydrate merged cloud profile (coins, displayName, avatar, chefGender) without disturbing active rooms
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onCloudSynced = (evt: Event) => {
+      const detail = (evt as CustomEvent<Partial<UserCloudProfile>>).detail;
+      if (!detail || typeof detail !== 'object') return;
+      if (typeof detail.coins === 'number' && Number.isFinite(detail.coins)) {
+        const mergedCoins = Math.max(walletStateRef.current.coins, Math.round(detail.coins));
+        if (mergedCoins !== walletStateRef.current.coins) {
+          const nextWallet = { ...walletStateRef.current, coins: mergedCoins };
+          walletStateRef.current = nextWallet;
+          setWalletState(nextWallet);
+        }
+      }
+      if (typeof detail.displayName === 'string' && detail.displayName.trim()) {
+        const clean = detail.displayName.trim();
+        if (clean !== playerNameRef.current) {
+          playerNameRef.current = clean;
+          setPlayerNameState(clean);
+        }
+      }
+      if (detail.avatar && detail.avatar !== diceSkinRef.current) {
+        diceSkinRef.current = detail.avatar;
+        setDiceSkinState(detail.avatar);
+      }
+      if (detail.chefGender) {
+        setKitchenChefGenderState(detail.chefGender);
+      }
+    };
+    window.addEventListener(CLOUD_PROFILE_SYNC_EVENT, onCloudSynced);
+    return () => window.removeEventListener(CLOUD_PROFILE_SYNC_EVENT, onCloudSynced);
   }, []);
 
   // Subscribe to unified audioManager prefs so all sound engines stay synchronized
@@ -1257,6 +1295,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
     if (audioRequestPromiseRef.current) return audioRequestPromiseRef.current;
 
+    if (typeof window !== 'undefined' && window.isSecureContext === false) {
+      setMicStatus('unavailable');
+      setMicHint(tRef.current.micHttpsRequiredHint);
+      return null;
+    }
+
     if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
       setMicStatus('unavailable');
       setMicHint(tRef.current.micUnavailableHint);
@@ -1291,9 +1335,21 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         notifyMicGrantedRef.current();
         void refreshMicDevices();
         return stream;
-      } catch {
-        setMicStatus('denied');
-        setMicHint(tRef.current.micPermissionDenied);
+      } catch (err) {
+        const errName =
+          err && typeof err === 'object' && 'name' in err ? String((err as { name?: unknown }).name) : '';
+        if (
+          errName === 'NotFoundError' ||
+          errName === 'DevicesNotFoundError' ||
+          errName === 'NotReadableError' ||
+          errName === 'OverconstrainedError'
+        ) {
+          setMicStatus('unavailable');
+          setMicHint(tRef.current.micUnavailableHint);
+        } else {
+          setMicStatus('denied');
+          setMicHint(tRef.current.micPermissionDenied);
+        }
         return null;
       } finally {
         audioRequestPromiseRef.current = null;
@@ -1303,6 +1359,22 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     audioRequestPromiseRef.current = req;
     return req;
   }, [attachMicTrackEndedRecovery, refreshMicDevices]);
+
+  // Keep audioManager aware of active WebRTC voice calls so iOS Safari never lets speechSynthesis hijack mic routing
+  useEffect(() => {
+    const active = inDuoRoom && Boolean(localStream);
+    audioManager.setVoiceSessionActive(active);
+    if (active && typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis) {
+      try {
+        window.speechSynthesis.cancel();
+      } catch {
+        // Ignore restricted speechSynthesis errors
+      }
+    }
+    return () => {
+      audioManager.setVoiceSessionActive(false);
+    };
+  }, [inDuoRoom, localStream]);
 
   // Single root isolated 2–4 player WebRTC audio mesh hook — NEVER unmounts between views!
   const {
@@ -1477,6 +1549,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           role: 'host',
           seatIndex: 0,
           playerName: cleanName,
+          avatar: diceSkinRef.current,
+          lastJoinedAt: Date.now(),
         });
       }
       return createdCode;
@@ -1526,6 +1600,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
           role: 'guest',
           seatIndex: assignedSeat,
           playerName: finalName,
+          avatar: diceSkinRef.current,
+          lastJoinedAt: Date.now(),
         });
       }
       return joined;
@@ -3101,7 +3177,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     setImpostorWins((w) => w + 1);
   }, []);
 
-  // Auto-Reconnect from `sessionStorage` on mount
+  // Auto-Reconnect from `localStorage` / `sessionStorage` on mount (never wipes session on transient mobile network drops)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -3114,6 +3190,8 @@ export function RoomProvider({ children }: { children: ReactNode }) {
     if (urlRoom && urlRoom !== saved.roomCode) return;
 
     let cancelled = false;
+    let retryTimer: number | null = null;
+    let retryBound = false;
     const savedSeat: RoomSeatIndex = saved.seatIndex ?? (saved.role === 'host' ? 0 : 1);
     setIsRestoringSession(true);
     setPlayerNameState(saved.playerName);
@@ -3125,8 +3203,32 @@ export function RoomProvider({ children }: { children: ReactNode }) {
 
     const svc = ensureService();
     void requestLocalAudio();
-    svc
-      .resumeSession(
+
+    const cleanupRetryListeners = () => {
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      if (retryBound) {
+        retryBound = false;
+        window.removeEventListener('online', handleReconnectTrigger);
+        document.removeEventListener('visibilitychange', handleVisibilityReconnect);
+      }
+    };
+
+    const handleVisibilityReconnect = () => {
+      if (document.visibilityState === 'visible') {
+        void attemptResume();
+      }
+    };
+
+    const handleReconnectTrigger = () => {
+      void attemptResume();
+    };
+
+    const attemptResume = async () => {
+      if (cancelled) return;
+      const status = await svc.resumeSessionWithStatus(
         saved.roomCode,
         saved.role,
         saved.playerName,
@@ -3136,24 +3238,48 @@ export function RoomProvider({ children }: { children: ReactNode }) {
         diceSkinRef.current,
         walletStateRef.current.coins,
         stablePlayerIdRef.current,
-      )
-      .then((restored) => {
-        if (cancelled) return;
-        if (!restored) {
-          clearPersistedRoomSession();
-          setConnectionMode('idle');
-          setConnectionStatus('disconnected');
-          setRoomCode('');
+      );
+      if (cancelled) return;
+      if (status === 'restored') {
+        cleanupRetryListeners();
+        setIsOfflineReconnecting(false);
+        setIsRestoringSession(false);
+        return;
+      }
+      if (status === 'closed') {
+        cleanupRetryListeners();
+        clearPersistedRoomSession();
+        setConnectionMode('idle');
+        setConnectionStatus('disconnected');
+        setRoomCode('');
+        setIsOfflineReconnecting(false);
+        setIsRestoringSession(false);
+        return;
+      }
+      // Transient offline / 4G drop: keep activeRoomCode persisted and auto-retry seamlessly!
+      setIsOfflineReconnecting(true);
+      setIsRestoringSession(false);
+      if (!retryBound) {
+        retryBound = true;
+        window.addEventListener('online', handleReconnectTrigger);
+        document.addEventListener('visibilitychange', handleVisibilityReconnect);
+      }
+      if (retryTimer !== null) {
+        window.clearTimeout(retryTimer);
+      }
+      retryTimer = window.setTimeout(() => {
+        retryTimer = null;
+        if (!cancelled && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+          void attemptResume();
         }
-      })
-      .finally(() => {
-        if (!cancelled) {
-          setIsRestoringSession(false);
-        }
-      });
+      }, 4000);
+    };
+
+    void attemptResume();
 
     return () => {
       cancelled = true;
+      cleanupRetryListeners();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

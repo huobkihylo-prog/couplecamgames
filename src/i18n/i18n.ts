@@ -125,6 +125,7 @@ export interface TranslationDictionary {
   tapToHearPartner: string;
   tapToEnableVoice: string;
   micUnavailableHint: string;
+  micHttpsRequiredHint: string;
   micDeniedHint: string;
   micPermissionDenied: string;
   audioAndMicTitle: string;
@@ -362,6 +363,67 @@ export interface TranslationDictionary {
   poolAimMutualOffHint: string;
   hostFailoverPromotedToast: string;
   hostFailoverRestoredToast: string;
+  authSignInPill: string;
+  authModalTitle: string;
+  authModalSubtitle: string;
+  authContinueGoogle: string;
+  authTabSignIn: string;
+  authTabSignUp: string;
+  authPseudoLabel: string;
+  authPseudoPlaceholder: string;
+  authEmailLabel: string;
+  authEmailPlaceholder: string;
+  authPasswordLabel: string;
+  authPasswordPlaceholder: string;
+  authShowPasswordAria: string;
+  authHidePasswordAria: string;
+  authForgotPasswordLink: string;
+  authResetTitle: string;
+  authResetSubtitle: string;
+  authResetSendBtn: string;
+  authResetSentSuccess: string;
+  authBackToSignIn: string;
+  authSignInSubmitBtn: string;
+  authSignUpSubmitBtn: string;
+  authContinueGuestBtn: string;
+  authSyncBenefitNote: string;
+  authErrInvalidCredential: string;
+  authErrEmailInUse: string;
+  authErrWeakPassword: string;
+  authErrInvalidEmail: string;
+  authErrPopupClosed: string;
+  authErrPopupBlocked: string;
+  authErrProviderDisabled: string;
+  authErrNetwork: string;
+  authErrTooManyRequests: string;
+  authErrUnauthorizedDomain: string;
+  authErrGeneric: string;
+  authErrPseudoRequired: string;
+  profileTitle: string;
+  profileProviderGoogle: string;
+  profileProviderEmail: string;
+  profileProviderGuest: string;
+  profileCloudSynced: string;
+  profileLocalOnly: string;
+  profilePseudoSaveBtn: string;
+  profilePseudoSavedToast: string;
+  profileCoinsLabel: string;
+  profileStatsPlayed: string;
+  profileStatsWins: string;
+  profileStatsPoints: string;
+  profileUnlocksTitle: string;
+  profileKitchenMapsLabel: string;
+  profileHeistMapsLabel: string;
+  profilePoolCuesLabel: string;
+  profileUpgradeAccountBtn: string;
+  profileUpgradeAccountHint: string;
+  profileSignOutBtn: string;
+  profileSignOutConfirmTitle: string;
+  profileSignOutConfirmYes: string;
+  profileSignOutConfirmCancel: string;
+  profileSignOutDisabledInMatch: string;
+  profileSignedInToast: string;
+  profileSignedOutToast: string;
   poolSkinLabel: string;
   poolSkinClassic: string;
   poolSkinGirly: string;
@@ -373,6 +435,7 @@ export interface TranslationDictionary {
   poolBallInHand: string;
   poolBallInHandHint: string;
   poolPlaceConfirm: string;
+  poolPlaceInvalid: string;
   poolFoul: string;
   poolScratch: string;
   poolFoulNoHit: string;
@@ -652,6 +715,7 @@ export interface TranslationDictionary {
   kitchenRecipesClose: string;
   kitchenRecipeChopTag: string;
   kitchenRecipeNoBurn: string;
+  kitchenRecipeOrLabel: string;
   kitchenItemPlate: string;
   kitchenItemDirtyPlate: string;
   kitchenItemChoppedSuffix: string;
@@ -664,6 +728,7 @@ export interface TranslationDictionary {
   kitchenStationCouscous: string;
   kitchenStationGriddle: string;
   kitchenStationTeaBurner: string;
+  kitchenStationPizzaOven: string;
   kitchenStationCuttingBoard: string;
   kitchenStationServingPass: string;
   kitchenStationPlateStack: string;
@@ -671,6 +736,8 @@ export interface TranslationDictionary {
   kitchenStationSink: string;
   kitchenStationTrash: string;
   kitchenStationCounter: string;
+  chatDropToHide: string;
+  chatRestoreAria: string;
   kitchenWebglRecovering: string;
   kitchenRulesTitle: string;
   kitchenRulesSubtitle: string;
@@ -931,6 +998,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     tapToHearPartner: 'Appuyer pour activer le vocal',
     tapToEnableVoice: 'Appuyer pour activer le vocal',
     micUnavailableHint: 'Micro indisponible sur cet appareil — tu peux toujours entendre et discuter.',
+    micHttpsRequiredHint: 'Connexion HTTPS sécurisée requise pour le micro — tu peux toujours jouer et discuter.',
     micDeniedHint: 'Micro refusé — autorise le micro dans ton navigateur pour parler.',
     micPermissionDenied: 'Accès micro refusé',
     audioAndMicTitle: 'Audio & Micro',
@@ -1162,6 +1230,67 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolAimMutualOffHint: 'Désactivée sans accord',
     hostFailoverPromotedToast: '{name} est désormais l\'hôte par intérim',
     hostFailoverRestoredToast: '{name} a repris le contrôle de la salle',
+    authSignInPill: 'Connexion',
+    authModalTitle: 'Compte TITRITGames',
+    authModalSubtitle: 'Synchronise tes pièces, cartes débloquées et stats sur tous tes appareils.',
+    authContinueGoogle: 'Continuer avec Google',
+    authTabSignIn: 'Connexion',
+    authTabSignUp: 'Créer un compte',
+    authPseudoLabel: 'Pseudo',
+    authPseudoPlaceholder: 'Ex : Youssef, Salma…',
+    authEmailLabel: 'Email',
+    authEmailPlaceholder: 'vous@exemple.com',
+    authPasswordLabel: 'Mot de passe',
+    authPasswordPlaceholder: '6 caractères minimum',
+    authShowPasswordAria: 'Afficher le mot de passe',
+    authHidePasswordAria: 'Masquer le mot de passe',
+    authForgotPasswordLink: 'Mot de passe oublié ?',
+    authResetTitle: 'Réinitialiser le mot de passe',
+    authResetSubtitle: 'Entre ton adresse email pour recevoir un lien de réinitialisation.',
+    authResetSendBtn: 'Envoyer le lien',
+    authResetSentSuccess: 'Lien envoyé ! Vérifie ta boîte de réception (et tes spams).',
+    authBackToSignIn: 'Retour à la connexion',
+    authSignInSubmitBtn: 'Se connecter',
+    authSignUpSubmitBtn: 'Créer mon compte',
+    authContinueGuestBtn: 'Continuer en tant qu\'invité →',
+    authSyncBenefitNote: 'Tes pièces et progrès locaux sont fusionnés automatiquement.',
+    authErrInvalidCredential: 'Email ou mot de passe incorrect.',
+    authErrEmailInUse: 'Cet email est déjà utilisé. Connecte-toi ou essaie un autre email.',
+    authErrWeakPassword: 'Le mot de passe doit contenir au moins 6 caractères.',
+    authErrInvalidEmail: 'Adresse email invalide. Vérifie le format.',
+    authErrPopupClosed: 'Fenêtre de connexion fermée avant la fin.',
+    authErrPopupBlocked: 'Popup bloquée par le navigateur. Redirection en cours…',
+    authErrProviderDisabled: 'Ce mode de connexion n\'est pas encore activé dans Firebase Console (Authentication → Sign-in method).',
+    authErrNetwork: 'Connexion réseau instable. Vérifie Internet et réessaie.',
+    authErrTooManyRequests: 'Trop de tentatives. Patiente un instant puis réessaie.',
+    authErrUnauthorizedDomain: 'Ce domaine doit être autorisé dans Firebase Console → Authentication → Settings.',
+    authErrGeneric: 'Connexion impossible pour le moment. Réessaie ou joue en invité.',
+    authErrPseudoRequired: 'Choisis un pseudo (2 caractères minimum).',
+    profileTitle: 'Mon Profil',
+    profileProviderGoogle: 'Compte Google',
+    profileProviderEmail: 'Compte Email',
+    profileProviderGuest: 'Mode Invité',
+    profileCloudSynced: 'Synchronisé Cloud',
+    profileLocalOnly: 'Local sur cet appareil',
+    profilePseudoSaveBtn: 'Enregistrer',
+    profilePseudoSavedToast: 'Pseudo mis à jour !',
+    profileCoinsLabel: 'Pièces synchronisées',
+    profileStatsPlayed: 'Parties',
+    profileStatsWins: 'Victoires',
+    profileStatsPoints: 'Points',
+    profileUnlocksTitle: 'Progression & Collection',
+    profileKitchenMapsLabel: 'La Cuisine en Feu',
+    profileHeistMapsLabel: 'La Galère',
+    profilePoolCuesLabel: 'Queues de Billard',
+    profileUpgradeAccountBtn: 'Sauvegarder mon compte (Google / Email)',
+    profileUpgradeAccountHint: 'Garde tes pièces, tes cartes et ton pseudo sur téléphone et PC.',
+    profileSignOutBtn: 'Déconnexion',
+    profileSignOutConfirmTitle: 'Se déconnecter de ce compte ?',
+    profileSignOutConfirmYes: 'Oui, déconnecter',
+    profileSignOutConfirmCancel: 'Annuler',
+    profileSignOutDisabledInMatch: 'Termine ou quitte la partie en cours avant de te déconnecter.',
+    profileSignedInToast: 'Compte connecté et synchronisé !',
+    profileSignedOutToast: 'Tu es maintenant en mode invité.',
     poolSkinLabel: 'Table & Queue',
     poolSkinClassic: 'Classique',
     poolSkinGirly: 'Girly',
@@ -1171,8 +1300,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolOpenTable: 'Table ouverte',
     poolEightBallShot: 'Coup de la 8 !',
     poolBallInHand: 'Bille en main',
-    poolBallInHandHint: 'Glisse la bille blanche puis confirme',
-    poolPlaceConfirm: 'Placer',
+    poolBallInHandHint: 'Glisse la bille blanche puis valide',
+    poolPlaceConfirm: 'Placer la balle ici',
+    poolPlaceInvalid: 'Position bloquée',
     poolFoul: 'Faute',
     poolScratch: 'Faute — bille blanche empochée !',
     poolFoulNoHit: 'Faute — aucune bille touchée !',
@@ -1442,11 +1572,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenPointsShort: 'pts',
     kitchenControlsHint: 'ZQSD · Flèches : Bouger · Espace · E : Prendre/Poser · F · Maj : Couper/Laver',
     kitchenRecipesBtnLabel: 'Recettes',
-    kitchenRecipesModalTitle: 'Livre de Recettes · 6 Plats Marocains',
+    kitchenRecipesModalTitle: 'Livre de Recettes · 8 Plats Marocains',
     kitchenRecipesModalSubtitle: 'Ingrédients, appareils et temps de cuisson',
     kitchenRecipesClose: 'Fermer',
     kitchenRecipeChopTag: 'Hacher',
     kitchenRecipeNoBurn: 'Ne brûle jamais',
+    kitchenRecipeOrLabel: 'ou',
     kitchenItemPlate: 'Assiette Propre',
     kitchenItemDirtyPlate: 'Assiette Sale',
     kitchenItemChoppedSuffix: 'haché',
@@ -1457,8 +1588,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenItemExtinguisher: 'Extincteur',
     kitchenStationMajmar: 'Majmar (Tagine)',
     kitchenStationCouscous: 'Couscoussier',
-    kitchenStationGriddle: 'Maqla (Msemen)',
+    kitchenStationGriddle: 'Maqla (Msemen & Tacos)',
     kitchenStationTeaBurner: 'Réchaud Berrad',
+    kitchenStationPizzaOven: 'Four à Pizza au Feu de Bois',
     kitchenStationCuttingBoard: 'Planche à Découper',
     kitchenStationServingPass: 'Passe-Plat',
     kitchenStationPlateStack: 'Assiettes Propres',
@@ -1466,11 +1598,13 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenStationSink: 'Évier en Céramique',
     kitchenStationTrash: 'Poubelle',
     kitchenStationCounter: 'Plan de Travail',
+    chatDropToHide: 'Glisser ici pour masquer',
+    chatRestoreAria: 'Afficher le chat',
     kitchenWebglRecovering: 'Restauration 3D…',
     kitchenRulesTitle: 'Règles · La Cuisine en Feu',
     kitchenRulesSubtitle: '1 à 4 joueurs · Cuisine Marocaine 3D',
-    kitchenRulesDesc1: 'Récupère les 5 ingrédients frais dans les caisses à gauche (Viande, Poulet, Légumes, Pâte, Menthe & Thé).',
-    kitchenRulesDesc2: 'Prépare sur les planches, cuisine au Majmar, Couscoussier, Maqla ou Réchaud à Thé, puis dresse sur les assiettes.',
+    kitchenRulesDesc1: 'Récupère les 9 ingrédients frais (Viande, Poulet, Légumes, Pâte, Menthe, Graines de Thé, Sucre, Sauces & Fromage).',
+    kitchenRulesDesc2: 'Cuisine au Majmar, Couscoussier, Maqla (Msemen & Tacos), Four à Pizza au Feu de Bois ou Réchaud à Thé (Menthe + Thé + Sucre).',
     kitchenRulesDesc3: 'Passe les ingrédients sur l’îlot central et garde l’extincteur à portée de main !',
     kitchenExtinguishLabel: 'Éteindre',
     kitchenGoBanner: 'À TABLE !',
@@ -1724,6 +1858,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     tapToHearPartner: 'Tap to enable voice',
     tapToEnableVoice: 'Tap to enable voice',
     micUnavailableHint: 'Microphone unavailable on this device — you can still listen and chat.',
+    micHttpsRequiredHint: 'Secure HTTPS connection required for microphone — you can still play and chat.',
     micDeniedHint: 'Microphone denied — allow mic access in your browser to speak.',
     micPermissionDenied: 'Mic permission denied',
     audioAndMicTitle: 'Audio & Mic',
@@ -1955,6 +2090,67 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolAimMutualOffHint: 'OFF until both agree',
     hostFailoverPromotedToast: '{name} is now acting Host',
     hostFailoverRestoredToast: '{name} has resumed Host control',
+    authSignInPill: 'Sign In',
+    authModalTitle: 'TITRITGames Account',
+    authModalSubtitle: 'Sync your coins, unlocked maps, and stats across all your devices.',
+    authContinueGoogle: 'Continue with Google',
+    authTabSignIn: 'Sign In',
+    authTabSignUp: 'Create Account',
+    authPseudoLabel: 'Display Name',
+    authPseudoPlaceholder: 'e.g. Alex, Sara…',
+    authEmailLabel: 'Email',
+    authEmailPlaceholder: 'you@example.com',
+    authPasswordLabel: 'Password',
+    authPasswordPlaceholder: 'At least 6 characters',
+    authShowPasswordAria: 'Show password',
+    authHidePasswordAria: 'Hide password',
+    authForgotPasswordLink: 'Forgot password?',
+    authResetTitle: 'Reset Password',
+    authResetSubtitle: 'Enter your email address and we will send you a password reset link.',
+    authResetSendBtn: 'Send Reset Link',
+    authResetSentSuccess: 'Reset link sent! Check your inbox and spam folder.',
+    authBackToSignIn: 'Back to Sign In',
+    authSignInSubmitBtn: 'Sign In',
+    authSignUpSubmitBtn: 'Create Account',
+    authContinueGuestBtn: 'Continue as Guest →',
+    authSyncBenefitNote: 'Your local coins and progress merge automatically.',
+    authErrInvalidCredential: 'Incorrect email or password.',
+    authErrEmailInUse: 'This email is already registered. Sign in or use another email.',
+    authErrWeakPassword: 'Password must be at least 6 characters long.',
+    authErrInvalidEmail: 'Please enter a valid email address.',
+    authErrPopupClosed: 'Sign-in window was closed before completing.',
+    authErrPopupBlocked: 'Popup was blocked by your browser. Redirecting…',
+    authErrProviderDisabled: 'This sign-in provider is not enabled yet in Firebase Console (Authentication → Sign-in method).',
+    authErrNetwork: 'Network connection interrupted. Please check your connection and retry.',
+    authErrTooManyRequests: 'Too many attempts. Please wait a moment and try again.',
+    authErrUnauthorizedDomain: 'This domain must be added in Firebase Console → Authentication → Settings.',
+    authErrGeneric: 'Unable to sign in right now. Try again or continue as Guest.',
+    authErrPseudoRequired: 'Please enter a display name (at least 2 characters).',
+    profileTitle: 'My Profile',
+    profileProviderGoogle: 'Google Account',
+    profileProviderEmail: 'Email Account',
+    profileProviderGuest: 'Guest Mode',
+    profileCloudSynced: 'Cloud Synced',
+    profileLocalOnly: 'Local on this device',
+    profilePseudoSaveBtn: 'Save',
+    profilePseudoSavedToast: 'Display name updated!',
+    profileCoinsLabel: 'Synced Coins',
+    profileStatsPlayed: 'Matches',
+    profileStatsWins: 'Wins',
+    profileStatsPoints: 'Points',
+    profileUnlocksTitle: 'Progress & Collection',
+    profileKitchenMapsLabel: 'Tagine Chaos',
+    profileHeistMapsLabel: 'Agent 404',
+    profilePoolCuesLabel: 'Pool Cues',
+    profileUpgradeAccountBtn: 'Save my account (Google / Email)',
+    profileUpgradeAccountHint: 'Keep your coins, maps, and profile synced on phone and desktop.',
+    profileSignOutBtn: 'Sign Out',
+    profileSignOutConfirmTitle: 'Sign out of this account?',
+    profileSignOutConfirmYes: 'Yes, Sign Out',
+    profileSignOutConfirmCancel: 'Cancel',
+    profileSignOutDisabledInMatch: 'Finish or leave the current match before signing out.',
+    profileSignedInToast: 'Account signed in & synced!',
+    profileSignedOutToast: 'You are now playing as Guest.',
     poolSkinLabel: 'Table & Cue',
     poolSkinClassic: 'Classic',
     poolSkinGirly: 'Girly',
@@ -1964,8 +2160,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolOpenTable: 'Open Table',
     poolEightBallShot: '8-Ball Shot!',
     poolBallInHand: 'Ball in Hand',
-    poolBallInHandHint: 'Drag the cue ball to a clear spot',
-    poolPlaceConfirm: 'Place',
+    poolBallInHandHint: 'Drag the cue ball then confirm',
+    poolPlaceConfirm: 'Place ball here',
+    poolPlaceInvalid: 'Invalid spot',
     poolFoul: 'Foul',
     poolScratch: 'Foul — cue ball scratched!',
     poolFoulNoHit: 'Foul — no ball hit!',
@@ -2235,11 +2432,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenPointsShort: 'pts',
     kitchenControlsHint: 'WASD · Arrows: Move · Space · E: Take/Place · F · Shift: Chop/Wash',
     kitchenRecipesBtnLabel: 'Recipes',
-    kitchenRecipesModalTitle: 'Recipe Book · 6 Moroccan Dishes',
+    kitchenRecipesModalTitle: 'Recipe Book · 8 Moroccan Dishes',
     kitchenRecipesModalSubtitle: 'Ingredients, cooking stations, and timers',
     kitchenRecipesClose: 'Close',
     kitchenRecipeChopTag: 'Chop',
     kitchenRecipeNoBurn: 'Never burns',
+    kitchenRecipeOrLabel: 'or',
     kitchenItemPlate: 'Clean Plate',
     kitchenItemDirtyPlate: 'Dirty Plate',
     kitchenItemChoppedSuffix: 'chopped',
@@ -2250,8 +2448,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenItemExtinguisher: 'Fire Extinguisher',
     kitchenStationMajmar: 'Majmar Stove',
     kitchenStationCouscous: 'Couscous Steamer',
-    kitchenStationGriddle: 'Iron Griddle',
+    kitchenStationGriddle: 'Iron Griddle (Msemen & Tacos)',
     kitchenStationTeaBurner: 'Tea Burner',
+    kitchenStationPizzaOven: 'Wood-Fired Pizza Oven',
     kitchenStationCuttingBoard: 'Cutting Board',
     kitchenStationServingPass: 'Serving Pass',
     kitchenStationPlateStack: 'Clean Plates',
@@ -2259,11 +2458,13 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenStationSink: 'Wash Sink',
     kitchenStationTrash: 'Trash Bin',
     kitchenStationCounter: 'Prep Counter',
+    chatDropToHide: 'Drop here to hide',
+    chatRestoreAria: 'Show chat bubble',
     kitchenWebglRecovering: 'Restoring 3D…',
     kitchenRulesTitle: 'Rules · Tagine Chaos',
     kitchenRulesSubtitle: '1–4 Players · 3D Moroccan Kitchen',
-    kitchenRulesDesc1: 'Grab fresh ingredients from the 5 West crates (Meat, Chicken, Veggies, Dough, Mint & Tea).',
-    kitchenRulesDesc2: 'Prep on wooden boards, cook on the Majmar, Couscoussier, Griddle, or Tea Burner, and plate up.',
+    kitchenRulesDesc1: 'Grab fresh ingredients from the 9 crates (Meat, Chicken, Veggies, Dough, Mint, Tea Seeds, Sugar, Sauces & Cheese).',
+    kitchenRulesDesc2: 'Cook on the Majmar, Couscoussier, Griddle (Msemen & Tacos), Wood-Fired Pizza Oven, or Tea Burner (Mint + Tea + Sugar).',
     kitchenRulesDesc3: 'Pass ingredients across the central island and keep the red fire extinguisher close!',
     kitchenExtinguishLabel: 'Spray',
     kitchenGoBanner: 'COOK!',
@@ -2517,6 +2718,7 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     tapToHearPartner: 'اضغط لتفعيل الصوت',
     tapToEnableVoice: 'اضغط لتفعيل الصوت',
     micUnavailableHint: 'الميكروفون غير متاح على هذا الجهاز — يمكنك الاستماع والدردشة.',
+    micHttpsRequiredHint: 'يلزم اتصال HTTPS آمن لاستخدام الميكروفون — يمكنك اللعب والدردشة.',
     micDeniedHint: 'تم رفض الميكروفون — اسمح بالوصول في المتصفح للتحدث.',
     micPermissionDenied: 'تم رفض إذن الميكروفون',
     audioAndMicTitle: 'الصوت والميكروفون',
@@ -2748,6 +2950,67 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolAimMutualOffHint: 'متوقف بدون اتفاق',
     hostFailoverPromotedToast: '{name} أصبح المضيف المؤقت للغرفة',
     hostFailoverRestoredToast: 'استعاد {name} إدارة الغرفة',
+    authSignInPill: 'دخول',
+    authModalTitle: 'حساب TITRITGames',
+    authModalSubtitle: 'زامن عملاتك وخرائطك المفتوحة وإحصائياتك على جميع أجهزتك.',
+    authContinueGoogle: 'المتابعة باستخدام Google',
+    authTabSignIn: 'تسجيل الدخول',
+    authTabSignUp: 'إنشاء حساب',
+    authPseudoLabel: 'الاسم المستعار',
+    authPseudoPlaceholder: 'مثال: يوسف، سلمى…',
+    authEmailLabel: 'البريد الإلكتروني',
+    authEmailPlaceholder: 'you@example.com',
+    authPasswordLabel: 'كلمة المرور',
+    authPasswordPlaceholder: '6 أحرف على الأقل',
+    authShowPasswordAria: 'إظهار كلمة المرور',
+    authHidePasswordAria: 'إخفاء كلمة المرور',
+    authForgotPasswordLink: 'نسيت كلمة المرور؟',
+    authResetTitle: 'إعادة تعيين كلمة المرور',
+    authResetSubtitle: 'أدخل بريدك الإلكتروني وسنرسل لك رابطاً لإعادة تعيين كلمة المرور.',
+    authResetSendBtn: 'إرسال الرابط',
+    authResetSentSuccess: 'تم إرسال الرابط! تحقق من بريدك الوارد أو الرسائل غير المرغوب فيها.',
+    authBackToSignIn: 'العودة لتسجيل الدخول',
+    authSignInSubmitBtn: 'دخول',
+    authSignUpSubmitBtn: 'إنشاء الحساب',
+    authContinueGuestBtn: 'المتابعة كضيف ←',
+    authSyncBenefitNote: 'يتم دمج عملاتك وتقدمك المحلي تلقائياً بدون فقدان.',
+    authErrInvalidCredential: 'البريد الإلكتروني أو كلمة المرور غير صحيحة.',
+    authErrEmailInUse: 'هذا البريد مستخدم بالفعل. سجّل الدخول أو جرّب بريداً آخر.',
+    authErrWeakPassword: 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.',
+    authErrInvalidEmail: 'البريد الإلكتروني غير صالح. تحقق من الصيغة.',
+    authErrPopupClosed: 'تم إغلاق نافذة تسجيل الدخول قبل الإكمال.',
+    authErrPopupBlocked: 'قام المتصفح بحظر النافذة المنبثقة. جارٍ التحويل…',
+    authErrProviderDisabled: 'طريقة الدخول هذه غير مفعّلة بعد في Firebase Console (Authentication → Sign-in method).',
+    authErrNetwork: 'اتصال الإنترنت غير مستقر. تحقق من الشبكة وحاول مجدداً.',
+    authErrTooManyRequests: 'محاولات كثيرة جداً. انتظر لحظة ثم حاول مجدداً.',
+    authErrUnauthorizedDomain: 'يجب إضافة هذا النطاق في Firebase Console → Authentication → Settings.',
+    authErrGeneric: 'تعذر تسجيل الدخول حالياً. حاول مجدداً أو تابع كضيف.',
+    authErrPseudoRequired: 'اختر اسماً مستعاراً (حرفان على الأقل).',
+    profileTitle: 'ملفي الشخصي',
+    profileProviderGoogle: 'حساب Google',
+    profileProviderEmail: 'حساب بالبريد',
+    profileProviderGuest: 'وضع الضيف',
+    profileCloudSynced: 'متزامن سحابياً',
+    profileLocalOnly: 'محلي على هذا الجهاز',
+    profilePseudoSaveBtn: 'حفظ',
+    profilePseudoSavedToast: 'تم تحديث الاسم!',
+    profileCoinsLabel: 'العملات المتزامنة',
+    profileStatsPlayed: 'مباريات',
+    profileStatsWins: 'انتصارات',
+    profileStatsPoints: 'نقاط',
+    profileUnlocksTitle: 'التقدم والمجموعة',
+    profileKitchenMapsLabel: 'الكوزينة شاعلة',
+    profileHeistMapsLabel: 'تلاتة فواحد',
+    profilePoolCuesLabel: 'عصي البلياردو',
+    profileUpgradeAccountBtn: 'حفظ حسابي (Google / بريد إلكتروني)',
+    profileUpgradeAccountHint: 'احتفظ بعملاتك وخرائطك واسمك على الهاتف والحاسوب.',
+    profileSignOutBtn: 'تسجيل الخروج',
+    profileSignOutConfirmTitle: 'هل تريد تسجيل الخروج من هذا الحساب؟',
+    profileSignOutConfirmYes: 'نعم، خروج',
+    profileSignOutConfirmCancel: 'إلغاء',
+    profileSignOutDisabledInMatch: 'أنهِ المباراة الحالية أو غادرها قبل تسجيل الخروج.',
+    profileSignedInToast: 'تم تسجيل الدخول ومزامنة حسابك!',
+    profileSignedOutToast: 'أنت تلعب الآن كضيف.',
     poolSkinLabel: 'الطاولة والعصا',
     poolSkinClassic: 'كلاسيكي',
     poolSkinGirly: 'وردي',
@@ -2757,8 +3020,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     poolOpenTable: 'طاولة مفتوحة',
     poolEightBallShot: 'ضربة الكرة 8!',
     poolBallInHand: 'الكرة في اليد',
-    poolBallInHandHint: 'اسحب الكرة البيضاء وضعها في مكان فارغ',
-    poolPlaceConfirm: 'وضع',
+    poolBallInHandHint: 'اسحب الكرة البيضاء ثم أكّد',
+    poolPlaceConfirm: 'ضع الكرة هنا',
+    poolPlaceInvalid: 'مكان غير متاح',
     poolFoul: 'خطأ',
     poolScratch: 'خطأ — سقطت الكرة البيضاء!',
     poolFoulNoHit: 'خطأ — لم تلمس أي كرة!',
@@ -3028,11 +3292,12 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenPointsShort: 'نقطة',
     kitchenControlsHint: 'الأسهم للحركة · مسافة أو E للأخذ والوضع · F أو Shift للتقطيع والغسل',
     kitchenRecipesBtnLabel: 'الوصفات',
-    kitchenRecipesModalTitle: 'كتاب الوصفات · 6 أطباق مغربية',
+    kitchenRecipesModalTitle: 'كتاب الوصفات · 8 أطباق مغربية',
     kitchenRecipesModalSubtitle: 'المكونات، المواقد وأوقات الطهي',
     kitchenRecipesClose: 'إغلاق',
     kitchenRecipeChopTag: 'تقطيع',
     kitchenRecipeNoBurn: 'لا يحترق أبداً',
+    kitchenRecipeOrLabel: 'أو',
     kitchenItemPlate: 'صحن نظيف',
     kitchenItemDirtyPlate: 'صحن متسخ',
     kitchenItemChoppedSuffix: 'مقطّع',
@@ -3043,8 +3308,9 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenItemExtinguisher: 'مطفأة الحريق',
     kitchenStationMajmar: 'مجمر الطاجين',
     kitchenStationCouscous: 'برمة الكسكس',
-    kitchenStationGriddle: 'مقلاة المسمن',
+    kitchenStationGriddle: 'مقلاة المسمن والطاكوس',
     kitchenStationTeaBurner: 'كانون الأتاي',
+    kitchenStationPizzaOven: 'فرن البيتزا بالحطب',
     kitchenStationCuttingBoard: 'لوح التقطيع',
     kitchenStationServingPass: 'نافذة التقديم',
     kitchenStationPlateStack: 'صحون نظيفة',
@@ -3052,11 +3318,13 @@ export const TRANSLATIONS: Record<Language, TranslationDictionary> = {
     kitchenStationSink: 'حوض الغسيل',
     kitchenStationTrash: 'سلة المهملات',
     kitchenStationCounter: 'طاولة التحضير',
+    chatDropToHide: 'اسحب هنا للإخفاء',
+    chatRestoreAria: 'إظهار المحادثة',
     kitchenWebglRecovering: 'جاري استعادة العرض 3D…',
     kitchenRulesTitle: 'قواعد · الكوزينة شاعلة!',
     kitchenRulesSubtitle: '1 إلى 4 لاعبين · مطبخ مغربي ثلاثي الأبعاد',
-    kitchenRulesDesc1: 'خذ المكونات الخمسة الطازجة من الصناديق الخشبية (لحم، دجاج، خضار، عجين، نعناع وشاي).',
-    kitchenRulesDesc2: 'جهّز المكونات على ألواح التقطيع واطبخها على المجمر، البرمة، المقلاة أو كانون الأتاي.',
+    kitchenRulesDesc1: 'خذ المكونات التسعة الطازجة (لحم، دجاج، خضار، عجين، نعناع، حبوب الشاي، سكر، صلصات وفرماج).',
+    kitchenRulesDesc2: 'اطبخ على المجمر، البرمة، المقلاة (مسمن وطاكوس)، فرن البيتزا بالحطب أو كانون الأتاي (نعناع + شاي + سكر).',
     kitchenRulesDesc3: 'مرّر المكونات عبر الطاولة الوسطى وأبقِ مطفأة الحريق قريبة دائماً!',
     kitchenExtinguishLabel: 'إطفاء',
     kitchenGoBanner: 'يلا نطيبو!',

@@ -15,9 +15,11 @@ import {
   clampDragPoint,
   computeDrawerAnchor,
   detectVirtualKeyboardOpen,
+  getDismissZoneCenter,
   getInwardDirection,
   getSnappedX,
   isDragDistance,
+  isWithinDismissZone,
   loadPersistedChatHeadPosition,
   savePersistedChatHeadPosition,
   snapToNearestEdge,
@@ -48,6 +50,8 @@ interface FloatingChatHeadProps {
   mobileBottomSafeMargin?: number;
   /** When true (e.g., 8-Ball Pool), anchors the floating chat button cleanly in the bottom-left corner */
   anchorBottomLeft?: boolean;
+  /** When true (returned to Salon), auto-restores the floating bubble if previously dismissed */
+  isInSalon?: boolean;
 }
 
 interface PreviewBubble {
@@ -82,14 +86,14 @@ function computeAnchorBottomLeftY(b: ChatHeadBounds): number {
 }
 
 /**
- * Magnetic Messenger-style Draggable Floating Chat Head.
+ * Magnetic Messenger-style Draggable & Swipe-to-Dismiss Transparent Floating Chat Head.
  *
+ * - Idle translucent frosted orb (`opacity-45 hover:opacity-95 backdrop-blur-sm`) so gameplay stays clear
  * - Unified Pointer Events (`onPointerDown`, `onPointerMove`, `onPointerUp`, `setPointerCapture`)
- * - Tap (< 6px) toggles chat drawer; Drag (>= 6px) moves at 60fps via `translate3d` with `scale(1.08)`
- * - Magnetic spring snap (`280ms cubic-bezier(0.22, 1, 0.36, 1)`) to nearest left/right edge (`12px` margin)
- * - Safely clamped between top navbar (`72px`) and bottom dice bar (`92px`), auto-reclamped on resize
- * - Direction-aware 2.8s cream-glass preview pill (`max-w-[200px]`) and direction-aware floating drawer
- * - Uses `window.visualViewport` to position the floating chat drawer cleanly above mobile keyboards
+ * - Tap (< 6px) toggles chat drawer; Drag (>= 6px) moves at 60fps via `translate3d` and reveals
+ *   a Messenger-style bottom-center circular `✕` drop target (`68px` magnetic crimson glow)
+ * - Dropping inside the target hides the bubble until returning to the Salon or tapping the tiny restore icon
+ * - Dropping elsewhere magnetically snaps (`280ms cubic-bezier(0.22, 1, 0.36, 1)`) to nearest left/right edge
  */
 export function FloatingChatHead({
   messages,
@@ -108,6 +112,7 @@ export function FloatingChatHead({
   quickBluffChips,
   mobileBottomSafeMargin,
   anchorBottomLeft = false,
+  isInSalon = false,
 }: FloatingChatHeadProps) {
   const { t } = useI18n();
   const [bounds, setBounds] = useState<ChatHeadBounds>(() =>
@@ -126,6 +131,8 @@ export function FloatingChatHead({
   const [dragCoord, setDragCoord] = useState<{ x: number; y: number } | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isSnapping, setIsSnapping] = useState(false);
+  const [isDismissed, setIsDismissed] = useState(false);
+  const [isHoveringDismiss, setIsHoveringDismiss] = useState(false);
   const [preview, setPreview] = useState<PreviewBubble | null>(null);
 
   const lastSeenMsgIdRef = useRef<string | null>(
@@ -133,6 +140,7 @@ export function FloatingChatHead({
   );
   const previewTimerRef = useRef<number | null>(null);
   const snapTimerRef = useRef<number | null>(null);
+  const wasInDismissRef = useRef(false);
 
   // Pointer drag tracking refs
   const pointerIdRef = useRef<number | null>(null);
@@ -141,6 +149,13 @@ export function FloatingChatHead({
   );
   const didDragRef = useRef(false);
   const liveCoordRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Auto-restore when returning to the Salon or when chat is opened programmatically
+  useEffect(() => {
+    if (isInSalon || chatOpen) {
+      setIsDismissed(false);
+    }
+  }, [isInSalon, chatOpen]);
 
   // Track window resize, orientation change, and mobile visualViewport (virtual keyboard)
   useEffect(() => {
@@ -206,7 +221,7 @@ export function FloatingChatHead({
       typeof latest.senderSeat === 'number'
         ? latest.senderSeat !== localSeat
         : latest.sender !== localRole;
-    if (!chatOpen && isFromPartner) {
+    if (!chatOpen && !isDismissed && isFromPartner) {
       setPreview({
         id: latest.id,
         senderName: latest.senderName,
@@ -220,7 +235,7 @@ export function FloatingChatHead({
         previewTimerRef.current = null;
       }, 2800);
     }
-  }, [messages, chatOpen, localRole, localSeat]);
+  }, [messages, chatOpen, isDismissed, localRole, localSeat]);
 
   useEffect(() => {
     if (chatOpen) {
@@ -250,6 +265,7 @@ export function FloatingChatHead({
   const renderX = dragCoord ? dragCoord.x : restingX;
   const renderY = dragCoord ? dragCoord.y : snappedPos.y;
   const inwardDir = getInwardDirection(snappedPos.edge);
+  const dismissCenter = useMemo(() => getDismissZoneCenter(bounds), [bounds]);
 
   const isKeyboardOpen = detectVirtualKeyboardOpen(
     bounds.viewportHeight,
@@ -276,6 +292,8 @@ export function FloatingChatHead({
       };
       liveCoordRef.current = { x: curX, y: curY };
       didDragRef.current = false;
+      wasInDismissRef.current = false;
+      setIsHoveringDismiss(false);
       setIsSnapping(false);
 
       try {
@@ -304,9 +322,23 @@ export function FloatingChatHead({
           pointerStartRef.current.headX + dx,
           pointerStartRef.current.headY + dy,
           bounds,
+          true,
         );
         liveCoordRef.current = clamped;
         setDragCoord(clamped);
+
+        const inDismiss = isWithinDismissZone(clamped.x, clamped.y, bounds);
+        if (inDismiss !== wasInDismissRef.current) {
+          wasInDismissRef.current = inDismiss;
+          setIsHoveringDismiss(inDismiss);
+          if (inDismiss && typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+            try {
+              navigator.vibrate(15);
+            } catch {
+              // Ignore unsupported vibration errors
+            }
+          }
+        }
       }
     },
     [bounds],
@@ -330,8 +362,17 @@ export function FloatingChatHead({
       pointerStartRef.current = null;
       liveCoordRef.current = null;
       didDragRef.current = false;
+      wasInDismissRef.current = false;
+      setIsHoveringDismiss(false);
 
       if (wasDrag && finalCoord) {
+        if (!cancelled && isWithinDismissZone(finalCoord.x, finalCoord.y, bounds)) {
+          setIsDragging(false);
+          setDragCoord(null);
+          setIsDismissed(true);
+          onCloseChat();
+          return;
+        }
         const snapped = snapToNearestEdge(finalCoord.x, finalCoord.y, bounds);
         setIsDragging(false);
         setIsSnapping(true);
@@ -351,7 +392,7 @@ export function FloatingChatHead({
         }
       }
     },
-    [bounds, onToggleChat],
+    [bounds, onCloseChat, onToggleChat],
   );
 
   const handleKeyDown = useCallback(
@@ -363,6 +404,8 @@ export function FloatingChatHead({
     },
     [onToggleChat],
   );
+
+  const isElevated = chatOpen || isDragging || Boolean(preview);
 
   return (
     <>
@@ -407,91 +450,154 @@ export function FloatingChatHead({
         </div>
       )}
 
-      {/* Magnetic Draggable Chat Head + Direction-Aware Preview Pill */}
-      {!(chatOpen && isKeyboardOpen) && (
-      <div
-        data-testid="floating-chat-head-container"
-        data-edge={snappedPos.edge}
-        data-anchored-bottom-left={anchorBottomLeft ? 'true' : 'false'}
-        data-dragging={isDragging ? 'true' : 'false'}
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          width: CHAT_HEAD_SIZE,
-          height: CHAT_HEAD_SIZE,
-          transform: `translate3d(${renderX}px, ${renderY}px, 0)`,
-          transition:
-            isSnapping && !isDragging
-              ? 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)'
-              : 'none',
-          willChange: 'transform',
-        }}
-        className="z-[56] pointer-events-none"
-      >
-        {/* Smart Direction-Aware Toast Preview Pill (slides inward, max-w-[200px]) */}
-        {!chatOpen && !isDragging && preview && (
-          <div
-            key={preview.id}
-            data-testid="floating-chat-preview"
-            data-expand-dir={inwardDir}
-            style={{
-              top: '50%',
-              transform: 'translateY(-50%)',
-              ...(inwardDir === 'left'
-                ? { right: CHAT_HEAD_SIZE + 10 }
-                : { left: CHAT_HEAD_SIZE + 10 }),
-            }}
-            className="pointer-events-none absolute max-w-[200px] px-3 py-1.5 rounded-2xl bg-[#FFFDF9]/95 backdrop-blur-md border border-[#EAE4DC] shadow-[0_10px_24px_rgba(31,36,45,0.14)] text-xs text-[#1F242D] chat-preview-slide-in"
+      {/* Messenger-Style Bottom-Center Circular ✕ Dismiss Drop Zone (visible only while dragging) */}
+      {isDragging && (
+        <div
+          data-testid="floating-chat-dismiss-zone"
+          data-active={isHoveringDismiss ? 'true' : 'false'}
+          style={{
+            left: dismissCenter.x,
+            top: dismissCenter.y,
+            transform: 'translate(-50%, -50%)',
+          }}
+          className="fixed z-[55] pointer-events-none flex flex-col items-center gap-1.5 select-none"
+        >
+          <span
+            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold tracking-wide transition-colors duration-150 ${
+              isHoveringDismiss
+                ? 'bg-red-600/90 text-white shadow-sm'
+                : 'bg-black/55 text-white/90'
+            }`}
           >
-            <p className="text-[10px] font-extrabold text-[#FF6B57] truncate leading-tight">
-              {preview.senderName}
-            </p>
-            <p className="font-semibold text-[#1F242D] truncate leading-snug">
-              {preview.text}
-            </p>
+            {t.chatDropToHide}
+          </span>
+          <div
+            className={`w-14 h-14 rounded-full border-2 flex items-center justify-center transition-all duration-150 ${
+              isHoveringDismiss
+                ? 'bg-red-600/85 border-red-300 text-white scale-115 shadow-[0_0_26px_rgba(220,38,38,0.72)]'
+                : 'bg-black/55 border-white/50 text-white shadow-[0_8px_22px_rgba(0,0,0,0.42)]'
+            }`}
+          >
+            <X className="w-6 h-6" strokeWidth={2.6} />
           </div>
-        )}
+        </div>
+      )}
 
-        {/* Glossy 3D Coral Chat Head Button */}
+      {/* Tiny Unobtrusive Restore Icon when Chat Head has been swiped down to dismiss */}
+      {isDismissed && !chatOpen && (
         <button
           type="button"
-          data-testid="floating-chat-bubble-btn"
-          data-edge={snappedPos.edge}
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={(e) => finishPointerInteraction(e, false)}
-          onPointerCancel={(e) => finishPointerInteraction(e, true)}
-          onKeyDown={handleKeyDown}
-          aria-expanded={chatOpen}
-          aria-label={chatOpen ? t.chatCloseAria : t.chatDragAria}
-          style={{
-            touchAction: 'none',
-            userSelect: 'none',
-            WebkitUserSelect: 'none',
-            transform: isDragging ? 'scale(1.08)' : 'scale(1)',
-            boxShadow: isDragging
-              ? '0 18px 36px rgba(255, 107, 87, 0.45), 0 6px 14px rgba(31, 36, 45, 0.16)'
-              : undefined,
-          }}
-          className={`pointer-events-auto relative w-[54px] h-[54px] rounded-full flex items-center justify-center transition-[transform,box-shadow,background-color] duration-150 cursor-grab active:cursor-grabbing ${
-            chatOpen
-              ? 'tactile-btn-dark text-white border-2 border-white'
-              : 'tactile-btn-coral text-white border-2 border-white'
-          }`}
+          data-testid="floating-chat-restore-btn"
+          aria-label={t.chatRestoreAria}
+          title={t.chatRestoreAria}
+          onClick={() => setIsDismissed(false)}
+          className={`fixed bottom-3 ${
+            anchorBottomLeft ? 'left-3' : 'right-3'
+          } z-[55] w-8 h-8 rounded-full bg-black/35 hover:bg-black/65 border border-white/30 text-white/85 opacity-55 hover:opacity-100 backdrop-blur-sm flex items-center justify-center transition-all duration-150 shadow-sm cursor-pointer`}
         >
-          {chatOpen ? <X className="w-5 h-5" /> : <MessageCircle className="w-6 h-6" />}
-
-          {!chatOpen && unreadCount > 0 && (
-            <span
-              data-testid="chat-unread-badge"
-              className="absolute -top-1 -end-1 min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#1F242D] text-white text-[10px] font-black flex items-center justify-center border-2 border-white shadow-sm animate-bounce tabular-nums"
-            >
-              {unreadCount > 9 ? '9+' : unreadCount}
-            </span>
+          <MessageCircle className="w-4 h-4" />
+          {unreadCount > 0 && (
+            <span className="absolute -top-0.5 -end-0.5 w-2.5 h-2.5 rounded-full bg-red-500 border border-white" />
           )}
         </button>
-      </div>
+      )}
+
+      {/* Magnetic Draggable Chat Head + Direction-Aware Preview Pill */}
+      {!isDismissed && !(chatOpen && isKeyboardOpen) && (
+        <div
+          data-testid="floating-chat-head-container"
+          data-edge={snappedPos.edge}
+          data-anchored-bottom-left={anchorBottomLeft ? 'true' : 'false'}
+          data-dragging={isDragging ? 'true' : 'false'}
+          style={{
+            position: 'fixed',
+            top: 0,
+            left: 0,
+            width: CHAT_HEAD_SIZE,
+            height: CHAT_HEAD_SIZE,
+            transform: `translate3d(${renderX}px, ${renderY}px, 0)`,
+            transition:
+              isSnapping && !isDragging
+                ? 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1)'
+                : 'none',
+            willChange: 'transform',
+          }}
+          className="z-[56] pointer-events-none"
+        >
+          {/* Smart Direction-Aware Toast Preview Pill (slides inward, max-w-[200px]) */}
+          {!chatOpen && !isDragging && preview && (
+            <div
+              key={preview.id}
+              data-testid="floating-chat-preview"
+              data-expand-dir={inwardDir}
+              style={{
+                top: '50%',
+                transform: 'translateY(-50%)',
+                ...(inwardDir === 'left'
+                  ? { right: CHAT_HEAD_SIZE + 10 }
+                  : { left: CHAT_HEAD_SIZE + 10 }),
+              }}
+              className="pointer-events-none absolute max-w-[200px] px-3 py-1.5 rounded-2xl bg-[#FFFDF9]/95 backdrop-blur-md border border-[#EAE4DC] shadow-[0_10px_24px_rgba(31,36,45,0.14)] text-xs text-[#1F242D] chat-preview-slide-in"
+            >
+              <p className="text-[10px] font-extrabold text-[#FF6B57] truncate leading-tight">
+                {preview.senderName}
+              </p>
+              <p className="font-semibold text-[#1F242D] truncate leading-snug">
+                {preview.text}
+              </p>
+            </div>
+          )}
+
+          {/* Translucent Frosted Messenger Chat Head Orb */}
+          <button
+            type="button"
+            data-testid="floating-chat-bubble-btn"
+            data-edge={snappedPos.edge}
+            data-hover-dismiss={isHoveringDismiss ? 'true' : 'false'}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={(e) => finishPointerInteraction(e, false)}
+            onPointerCancel={(e) => finishPointerInteraction(e, true)}
+            onKeyDown={handleKeyDown}
+            aria-expanded={chatOpen}
+            aria-label={chatOpen ? t.chatCloseAria : t.chatDragAria}
+            style={{
+              touchAction: 'none',
+              userSelect: 'none',
+              WebkitUserSelect: 'none',
+              transform: isHoveringDismiss
+                ? 'scale(0.92)'
+                : isDragging
+                ? 'scale(1.08)'
+                : 'scale(1)',
+              boxShadow: isHoveringDismiss
+                ? '0 0 24px rgba(220, 38, 38, 0.72)'
+                : isDragging
+                ? '0 18px 36px rgba(255, 107, 87, 0.45), 0 6px 14px rgba(31, 36, 45, 0.16)'
+                : undefined,
+            }}
+            className={`pointer-events-auto relative w-[54px] h-[54px] rounded-full flex items-center justify-center transition-[transform,box-shadow,background-color,opacity] duration-150 cursor-grab active:cursor-grabbing ${
+              chatOpen
+                ? 'opacity-95 tactile-btn-dark text-white border-2 border-white'
+                : isHoveringDismiss
+                ? 'opacity-95 bg-red-600/90 text-white border-2 border-red-200 backdrop-blur-sm'
+                : isElevated
+                ? 'opacity-95 tactile-btn-coral text-white border-2 border-white backdrop-blur-sm'
+                : 'opacity-45 hover:opacity-95 bg-gradient-to-br from-[#FF6B57]/75 to-[#E8503A]/75 backdrop-blur-sm text-white border border-white/65 shadow-[0_6px_18px_rgba(31,36,45,0.22)]'
+            }`}
+          >
+            {chatOpen ? <X className="w-5 h-5" /> : <MessageCircle className="w-6 h-6" />}
+
+            {!chatOpen && unreadCount > 0 && (
+              <span
+                data-testid="chat-unread-badge"
+                className="absolute -top-1 -end-1 min-w-[22px] h-[22px] px-1.5 rounded-full bg-[#1F242D]/95 text-white text-[10px] font-black flex items-center justify-center border-2 border-white shadow-sm animate-bounce tabular-nums"
+              >
+                {unreadCount > 9 ? '9+' : unreadCount}
+              </span>
+            )}
+          </button>
+        </div>
       )}
     </>
   );
