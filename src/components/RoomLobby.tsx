@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowLeft,
   BookOpen,
   Bot,
   Check,
@@ -874,7 +875,7 @@ export function RoomLobby({
   return (
     <div
       data-testid="room-menu-view"
-      className="relative flex-1 min-h-0 flex flex-col bg-[#FAF7F2] text-[#143D3B]"
+      className="relative flex-1 min-h-0 flex flex-col overflow-x-hidden bg-[#FAF7F2] text-[#143D3B]"
     >
       {/* Subtle Riad Royal Warm Porcelain Ambiance */}
       <div
@@ -886,128 +887,248 @@ export function RoomLobby({
         }}
       />
 
-      {/* 1. PRECISION ORGANIZED STICKY TOP TOOLBAR (ZERO WRAPPING ON 360px PHONES & WIDE PC) */}
+      {/* 1. NATIVE APP STICKY TOP BAR — 2 ULTRA-CLEAN ROWS ON MOBILE (<640px), 1 AIRY ROW ON TABLET/PC (>=640px) */}
       <header
         data-testid="room-lobby-header"
-        className="sticky top-0 z-30 shrink-0 w-full bg-[#FAF7F2]/92 backdrop-blur-md border-b border-[#EAE1D3] pwa-safe-top"
+        className="sticky top-0 z-30 shrink-0 w-full bg-[#F7F1E5]/92 backdrop-blur-md border-b border-[#DFD2B8]/80 shadow-[0_2px_12px_rgba(18,52,40,0.06)] pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-[env(safe-area-inset-top,0px)]"
       >
-        <div className="max-w-[1220px] mx-auto px-2 sm:px-6 h-[56px] flex flex-nowrap items-center justify-between gap-1 sm:gap-3">
-          {/* LEFT ZONE: Identity & Room Control */}
-          <div className="flex items-center gap-1 sm:gap-2.5 min-w-0 shrink-0">
-            <div className="shrink-0 w-7 h-7 sm:w-auto sm:h-auto flex items-center justify-center [&>div]:scale-[0.78] sm:[&>div]:scale-100">
-              <TitritLogo size="sm" animated={false} iconOnlyBelowSm />
+        {/* === A. MOBILE (<640px): 2 CLEAN ROWS, ZERO HIDDEN BUTTONS, ZERO OVERFLOW ON 360px === */}
+        <div className="sm:hidden w-full">
+          {/* Row 1 — Primary App Bar (h-12, all controls uniformly 36px / h-9) */}
+          <div className="h-12 px-3 flex items-center justify-between gap-2">
+            {/* Left: Back/Leave + Compact Logo + Profile Avatar */}
+            <div className="flex items-center gap-2 min-w-0">
+              <button
+                type="button"
+                data-testid="room-lobby-leave-btn"
+                onClick={onRequestLeaveRoom}
+                title={t.leaveRoom}
+                aria-label={t.leaveRoom}
+                className="w-9 h-9 rounded-full bg-white/95 hover:bg-[#FFF0EE] border border-[#DFD2B8] hover:border-[#FCA5A5] text-[#143D3B] hover:text-[#DC2626] shadow-[0_1px_4px_rgba(18,52,40,0.06)] inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0"
+              >
+                <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+              </button>
+
+              <div className="w-8 h-8 shrink-0 flex items-center justify-center [&>div]:scale-[0.86]">
+                <TitritLogo size="sm" animated={false} iconOnlyBelowSm />
+              </div>
+
+              <AccountHeaderPill
+                playerName={roomPlayers.find((p) => p.seat === localSeat)?.name || 'J1'}
+                variant="avatarOnly"
+                testId="room-lobby-account-pill"
+              />
+            </div>
+
+            {/* Right: Gold Coins Pill + Mic + Sound/SFX */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <WalletBadge
+                coins={walletCoins}
+                onClaimRefill={onClaimFreeRefill}
+                compact
+                hideRefill
+                pillClassName="h-9 px-2.5 text-xs"
+                testIdPrefix="room-menu-wallet"
+              />
+              <MicControlButton testId="room-menu-mic-toggle" size="nav" />
+              <AudioSettingsPopover triggerTestId="room-lobby-audio-btn" size="nav" />
+            </div>
+          </div>
+
+          {/* Row 2 — Integrated Room Utility Bar (h-10, all controls uniformly 32px / h-8) */}
+          <div className="h-10 px-3 pb-1.5 flex items-center justify-between gap-2 border-t border-[#E6DAC2]/50">
+            {/* Left: Interactive Room Code Badge (Copy + Instant Copié ✓) & Invite Share */}
+            <div className="flex items-center gap-1.5 min-w-0">
+              {!isAIMode ? (
+                <>
+                  <button
+                    type="button"
+                    data-testid="room-menu-copy-code"
+                    onClick={() => void handleCopyCode()}
+                    title={copiedCode ? t.codeCopiedBtn : t.copyCodeTitle}
+                    aria-label={copiedCode ? t.codeCopiedBtn : t.copyCodeTitle}
+                    className={`h-8 px-2.5 rounded-full border shadow-[0_1px_4px_rgba(18,52,40,0.06)] inline-flex items-center gap-1.5 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0 ${
+                      copiedCode
+                        ? 'bg-[#ECFDF5] border-[#86EFAC] text-[#15803D]'
+                        : 'bg-white/95 hover:bg-white border-[#DFD2B8] text-[#143D3B]'
+                    }`}
+                  >
+                    <span
+                      dir="ltr"
+                      data-testid="room-menu-code"
+                      className="text-xs font-black tracking-[0.1em] font-mono"
+                    >
+                      {roomCode}
+                    </span>
+                    {copiedCode ? (
+                      <>
+                        <span className="text-[11px] font-extrabold">{t.codeCopiedBtn}</span>
+                        <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                      </>
+                    ) : (
+                      <Copy className="w-3.5 h-3.5 text-[#FF5E4D] shrink-0" />
+                    )}
+                  </button>
+
+                  <button
+                    type="button"
+                    data-testid="room-menu-share-invite"
+                    onClick={() => void handleShareInviteLink()}
+                    title={copiedLink ? t.linkCopiedBtn : t.shareInviteBtn}
+                    aria-label={copiedLink ? t.linkCopiedBtn : t.shareInviteBtn}
+                    className="w-8 h-8 rounded-full bg-[#143D3B] hover:bg-[#1C5451] text-[#FFE082] border border-[#143D3B] shadow-[0_1px_4px_rgba(18,52,40,0.12)] inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0"
+                  >
+                    {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
+                  </button>
+                </>
+              ) : (
+                <div
+                  data-testid="room-lobby-solo-badge"
+                  className="h-8 px-2.5 rounded-full bg-white/95 border border-[#DFD2B8] shadow-[0_1px_4px_rgba(18,52,40,0.06)] inline-flex items-center gap-1.5 text-xs font-extrabold text-[#143D3B] whitespace-nowrap shrink-0"
+                >
+                  <Bot className="w-3.5 h-3.5 text-[#FF5E4D] shrink-0" />
+                  <span>{t.lobbySoloBadge}</span>
+                </div>
+              )}
+            </div>
+
+            {/* Right: Trophy / Ranking + Language Selector (FR ▾) */}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                data-testid="room-lobby-ranking-btn"
+                onClick={() => {
+                  soundFx.click();
+                  setScoreboardOpen(true);
+                }}
+                title={t.rankingBtnLabel}
+                aria-label={t.rankingBtnLabel}
+                className="h-8 px-2.5 rounded-full bg-gradient-to-b from-[#FFFDF4] to-[#FEF2CC] border border-[#DFB545] text-[#5B3B05] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[0_1px_4px_rgba(18,52,40,0.06)] hover:brightness-[0.98] active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
+              >
+                <Trophy className="w-3.5 h-3.5 text-[#B98512] shrink-0" />
+              </button>
+
+              <LanguageSwitcher dropdownOnly triggerClassName="h-8 px-2.5" />
+            </div>
+          </div>
+        </div>
+
+        {/* === B. TABLET / PC (>=640px): SINGLE AIRY HORIZONTAL BAR === */}
+        <div className="hidden sm:flex max-w-5xl mx-auto px-4 h-14 items-center justify-between gap-3">
+          {/* Left: Leave + Logo + Room Code (Copy + Share) */}
+          <div className="flex items-center gap-2.5 min-w-0">
+            <button
+              type="button"
+              data-testid="room-lobby-leave-btn-desktop"
+              onClick={onRequestLeaveRoom}
+              title={t.leaveRoom}
+              aria-label={t.leaveRoom}
+              className="w-9 h-9 rounded-full bg-white/95 hover:bg-[#FFF0EE] border border-[#DFD2B8] hover:border-[#FCA5A5] text-[#143D3B] hover:text-[#DC2626] shadow-[0_1px_4px_rgba(18,52,40,0.06)] inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0"
+            >
+              <LogOut className="w-4 h-4 rtl:rotate-180" />
+            </button>
+
+            <div className="shrink-0 flex items-center [&_[role=img]]:hidden md:[&_[role=img]]:inline-flex">
+              <TitritLogo size="sm" animated={false} />
             </div>
 
             {!isAIMode ? (
-              <div className="h-8 sm:h-9 px-1.5 sm:px-2.5 rounded-full bg-white border border-[#E5DAC8] shadow-2xs inline-flex items-center gap-1 sm:gap-1.5 shrink-0">
+              <div className="h-9 pl-3 pr-1.5 rounded-full bg-white/95 border border-[#DFD2B8] shadow-[0_1px_4px_rgba(18,52,40,0.06)] inline-flex items-center gap-1.5 shrink-0">
                 <span
                   dir="ltr"
-                  data-testid="room-menu-code"
-                  className="text-[10.5px] sm:text-xs font-black tracking-[0.08em] sm:tracking-[0.1em] text-[#143D3B] font-mono select-all"
+                  data-testid="room-menu-code-desktop"
+                  className="text-xs font-black tracking-[0.1em] text-[#143D3B] font-mono select-all"
                 >
                   {roomCode}
                 </span>
 
                 <button
                   type="button"
-                  data-testid="room-menu-copy-code"
+                  data-testid="room-menu-copy-code-desktop"
                   onClick={() => void handleCopyCode()}
                   title={copiedCode ? t.codeCopiedBtn : t.copyCodeTitle}
                   aria-label={copiedCode ? t.codeCopiedBtn : t.copyCodeTitle}
-                  className="w-6 h-6 sm:w-auto sm:h-7 sm:px-2 rounded-full bg-[#FAF6EE] hover:bg-[#FFF0EC] border border-[#E5DAC8] text-[#143D3B] inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+                  className={`h-7 px-2 rounded-full border inline-flex items-center justify-center gap-1 active:scale-95 transition-all cursor-pointer whitespace-nowrap ${
+                    copiedCode
+                      ? 'bg-[#ECFDF5] border-[#86EFAC] text-[#15803D]'
+                      : 'bg-[#FAF6EE] hover:bg-[#FFF0EC] border-[#DFD2B8] text-[#143D3B]'
+                  }`}
                 >
                   {copiedCode ? (
-                    <Check className="w-3 h-3 text-[#16A34A] shrink-0" />
+                    <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
                   ) : (
-                    <Copy className="w-3 h-3 text-[#FF5E4D] shrink-0" />
+                    <Copy className="w-3.5 h-3.5 text-[#FF5E4D] shrink-0" />
                   )}
-                  <span className="hidden lg:inline text-[11px] font-extrabold whitespace-nowrap">
+                  <span className="hidden lg:inline text-[11px] font-extrabold">
                     {copiedCode ? t.codeCopiedBtn : t.copyShort}
                   </span>
                 </button>
 
                 <button
                   type="button"
-                  data-testid="room-menu-share-invite"
+                  data-testid="room-menu-share-invite-desktop"
                   onClick={() => void handleShareInviteLink()}
                   title={copiedLink ? t.linkCopiedBtn : t.shareInviteBtn}
                   aria-label={copiedLink ? t.linkCopiedBtn : t.shareInviteBtn}
-                  className="hidden sm:inline-flex w-7 h-7 rounded-full bg-[#143D3B] hover:bg-[#1C5451] text-[#FFE082] items-center justify-center transition-colors cursor-pointer"
+                  className="w-7 h-7 rounded-full bg-[#143D3B] hover:bg-[#1C5451] text-[#FFE082] inline-flex items-center justify-center active:scale-95 transition-all cursor-pointer shrink-0"
                 >
                   {copiedLink ? <Check className="w-3.5 h-3.5" /> : <Share2 className="w-3.5 h-3.5" />}
                 </button>
               </div>
             ) : (
               <div
-                data-testid="room-lobby-solo-badge"
-                className="h-8 sm:h-9 px-2 sm:px-2.5 rounded-full bg-white border border-[#E5DAC8] shadow-2xs inline-flex items-center gap-1 text-[10.5px] sm:text-xs font-extrabold text-[#143D3B] whitespace-nowrap shrink-0"
+                data-testid="room-lobby-solo-badge-desktop"
+                className="h-9 px-3 rounded-full bg-white/95 border border-[#DFD2B8] shadow-[0_1px_4px_rgba(18,52,40,0.06)] inline-flex items-center gap-1.5 text-xs font-extrabold text-[#143D3B] whitespace-nowrap shrink-0"
               >
                 <Bot className="w-3.5 h-3.5 text-[#FF5E4D] shrink-0" />
-                <span className="hidden min-[440px]:inline">{t.lobbySoloBadge}</span>
-                <span className="min-[440px]:hidden">{t.toolbarAiShort}</span>
+                <span>{t.lobbySoloBadge}</span>
               </div>
             )}
           </div>
 
-          {/* RIGHT ZONE: Economy, Ranking & Audio Tools */}
-          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
-            <div className="shrink-0 max-[400px]:scale-[0.9] max-[400px]:-mx-1">
-              <WalletBadge
-                coins={walletCoins}
-                onClaimRefill={onClaimFreeRefill}
-                compact
-                hideRefillBelowSm
-                testIdPrefix="room-menu-wallet"
-              />
-            </div>
+          {/* Right: Coins + Trophy + Profile + Language (FR ▾) + Mic + Sound */}
+          <div className="flex items-center gap-1.5 lg:gap-2 shrink-0">
+            <WalletBadge
+              coins={walletCoins}
+              onClaimRefill={onClaimFreeRefill}
+              compact
+              hideRefill
+              pillClassName="h-9 px-3 text-xs"
+              testIdPrefix="room-menu-wallet-desktop"
+            />
 
             <button
               type="button"
-              data-testid="room-lobby-ranking-btn"
+              data-testid="room-lobby-ranking-btn-desktop"
               onClick={() => {
                 soundFx.click();
                 setScoreboardOpen(true);
               }}
+              title={t.rankingBtnLabel}
               aria-label={t.rankingBtnLabel}
-              className="h-8 sm:h-9 w-8 md:w-auto md:px-3 rounded-full bg-gradient-to-b from-[#FFFDF4] to-[#FEF2CC] border border-[#DFB545] text-[#5B3B05] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-2xs hover:brightness-[0.98] transition-all cursor-pointer whitespace-nowrap shrink-0"
+              className="h-9 px-2.5 lg:px-3 rounded-full bg-gradient-to-b from-[#FFFDF4] to-[#FEF2CC] border border-[#DFB545] text-[#5B3B05] text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shadow-[0_1px_4px_rgba(18,52,40,0.06)] hover:brightness-[0.98] active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
             >
               <Trophy className="w-3.5 h-3.5 text-[#B98512] shrink-0" />
-              <span className="hidden md:inline">{t.rankingBtnLabel}</span>
+              <span className="hidden lg:inline">{t.rankingBtnLabel}</span>
             </button>
 
             <AccountHeaderPill
               playerName={roomPlayers.find((p) => p.seat === localSeat)?.name || 'J1'}
-              compactMobile
+              variant="navPill"
               hideLabelBelowSm
-              testId="room-lobby-account-pill"
+              testId="room-lobby-account-pill-desktop"
             />
 
-            <LanguageSwitcher compactMobile />
+            <LanguageSwitcher dropdownOnly triggerClassName="h-9 px-2.5" />
 
-            <MicControlButton testId="room-menu-mic-toggle" size="sm" />
-            <AudioSettingsPopover triggerTestId="room-lobby-audio-btn" size="sm" />
-
-            <span
-              aria-hidden="true"
-              className="hidden sm:block h-5 w-px bg-[#DFD4C2] mx-0.5 shrink-0"
-            />
-
-            <button
-              type="button"
-              data-testid="room-lobby-leave-btn"
-              onClick={onRequestLeaveRoom}
-              title={t.leaveRoom}
-              aria-label={t.leaveRoom}
-              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-white/90 hover:bg-[#FFF0EE] border border-[#E5DAC8] hover:border-[#FCA5A5] text-[#143D3B]/70 hover:text-[#FF5E4D] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <LogOut className="w-3.5 h-3.5 rtl:rotate-180" />
-            </button>
+            <MicControlButton testId="room-menu-mic-toggle-desktop" size="nav" />
+            <AudioSettingsPopover triggerTestId="room-lobby-audio-btn-desktop" size="nav" />
           </div>
         </div>
       </header>
 
-      {/* SCROLLABLE ADAPTIVE PORTAL BODY */}
-      <main className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto">
+      {/* SCROLLABLE ADAPTIVE PORTAL BODY (CLEAN HIDDEN SCROLLBAR, SMOOTH TOUCH & WHEEL SCROLL) */}
+      <main className="relative z-10 flex-1 min-h-0 w-full overflow-y-auto overflow-x-hidden no-scrollbar">
         {/* Floating Quick Reactions Layer */}
         {floatingReactions.length > 0 && (
           <div
@@ -1040,27 +1161,29 @@ export function RoomLobby({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-5 items-start">
             {/* LEFT / MAIN COLUMN (`lg:col-span-8`) */}
             <div className="lg:col-span-8 space-y-3.5 lg:space-y-4 min-w-0">
-              {/* MOBILE COMPACT 4-SEAT PLAYERS STRIP (`< 1024px`) */}
+              {/* MOBILE & TABLET COMPACT 4-SEAT PLAYERS STRIP (`< 1024px`) */}
               <section
                 aria-label={t.roomMenuPlayersCountLabel}
-                className="lg:hidden space-y-2"
+                className="lg:hidden space-y-2.5"
               >
-                <div className="flex items-center justify-between gap-2 px-0.5">
-                  <div className="inline-flex items-center gap-1.5 text-xs font-extrabold text-[#143D3B]">
-                    <Users className="w-3.5 h-3.5 text-[#E5B53B]" />
+                <div className="flex items-center justify-between gap-2 flex-wrap sm:flex-nowrap px-0.5">
+                  <div className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-[#143D30] whitespace-nowrap shrink-0">
+                    <Users className="w-4 h-4 text-[#C8921E] shrink-0" />
                     <span>{t.roomMenuPlayersCountLabel}</span>
-                    <span className="text-[#6B7280] font-bold tabular-nums">
-                      · {filledSeatCount}/4
-                    </span>
+                    <span className="tabular-nums text-[#143D30]/80">{filledSeatCount}/4</span>
                   </div>
                   <div className="flex items-center gap-1.5 shrink-0">
                     {!isAIMode && (
-                      <VoiceStatusBadge status={voiceStatus} onRetry={onRetryVoiceCall} />
+                      <VoiceStatusBadge
+                        status={voiceStatus}
+                        onRetry={onRetryVoiceCall}
+                        nativeCompact
+                      />
                     )}
                     <RewardSmartlinkButton
                       onClaimRefill={onClaimFreeRefill}
                       compact
-                      visibility="belowSm"
+                      shortMobileLabel
                       testId="mobile-lobby-wallet-refill-btn"
                     />
                   </div>
@@ -1354,22 +1477,33 @@ export function RoomLobby({
                 data-testid="room-lobby-players-strip"
                 className="bg-white/95 rounded-[24px] border border-[#EAE1D3] p-4 shadow-[0_8px_24px_rgba(20,61,59,0.05)] space-y-2.5"
               >
-                <div className="flex items-center justify-between gap-2 pb-1 border-b border-[#F2EAE0]">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="w-7 h-7 rounded-xl bg-[#FAF5EB] border border-[#EAE1D3] text-[#143D3B] flex items-center justify-center shrink-0">
-                      <Users className="w-3.5 h-3.5" />
+                <div className="flex items-center justify-between gap-2 flex-wrap pb-2 border-b border-[#F2EAE0]">
+                  <div className="inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 font-bold text-[#143D30]">
+                    <span className="w-7 h-7 rounded-xl bg-[#FAF5EB] border border-[#EAE1D3] text-[#143D30] flex items-center justify-center shrink-0">
+                      <Users className="w-3.5 h-3.5 text-[#C8921E]" />
                     </span>
-                    <span className="text-sm font-black tracking-tight text-[#143D3B]">
+                    <span className="text-sm font-bold tracking-tight">
                       {t.roomMenuPlayersCountLabel}
                     </span>
-                    <span className="text-xs font-bold text-[#6B7280] tabular-nums">
-                      · {filledSeatCount}/4
+                    <span className="text-xs font-bold text-[#143D30]/75 tabular-nums">
+                      {filledSeatCount}/4
                     </span>
                   </div>
 
-                  {!isAIMode && (
-                    <VoiceStatusBadge status={voiceStatus} onRetry={onRetryVoiceCall} />
-                  )}
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {!isAIMode && (
+                      <VoiceStatusBadge
+                        status={voiceStatus}
+                        onRetry={onRetryVoiceCall}
+                        nativeCompact
+                      />
+                    )}
+                    <RewardSmartlinkButton
+                      onClaimRefill={onClaimFreeRefill}
+                      compact
+                      testId="wallet-refill-btn"
+                    />
+                  </div>
                 </div>
 
                 <div className="space-y-2">

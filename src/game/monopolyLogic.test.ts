@@ -87,6 +87,24 @@ test('Board has 40 authentic classic spaces in strict real-world clockwise order
     coords.add(`${c.row},${c.col}`);
   }
   assert.equal(coords.size, 40);
+
+  // Verify exact 1.55fr repeat(9, 1fr) 1.55fr percentage centers (total = 12.1)
+  const expectedCornerMin = ((1.55 / 2) / 12.1) * 100;
+  const expectedCornerMax = ((1.55 + 9 + 1.55 / 2) / 12.1) * 100;
+  assert.ok(Math.abs(getBoardGridCoord(20).xPct - expectedCornerMin) < 0.001);
+  assert.ok(Math.abs(getBoardGridCoord(20).yPct - expectedCornerMin) < 0.001);
+  assert.ok(Math.abs(getBoardGridCoord(0).xPct - expectedCornerMax) < 0.001);
+  assert.ok(Math.abs(getBoardGridCoord(0).yPct - expectedCornerMax) < 0.001);
+
+  // Verify exact locked HEX photo colors across all 8 property groups
+  assert.equal(COLOR_GROUP_META.brown.hex, '#8C472B');
+  assert.equal(COLOR_GROUP_META.light_blue.hex, '#A3D6F5');
+  assert.equal(COLOR_GROUP_META.pink.hex, '#E0218A');
+  assert.equal(COLOR_GROUP_META.orange.hex, '#F48C16');
+  assert.equal(COLOR_GROUP_META.red.hex, '#EE1C25');
+  assert.equal(COLOR_GROUP_META.yellow.hex, '#FFF200');
+  assert.equal(COLOR_GROUP_META.green.hex, '#11A64A');
+  assert.equal(COLOR_GROUP_META.dark_blue.hex, '#0066B3');
 });
 
 test('Step animations preserve clockwise path for Passing GO, Go To Jail, and Go Back 3 Spaces', () => {

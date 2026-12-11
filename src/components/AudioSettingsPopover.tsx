@@ -14,7 +14,7 @@ import { audioManager } from '../utils/audioManager';
 
 export interface MicControlButtonProps {
   testId?: string;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'nav';
   showLabel?: boolean;
   className?: string;
 }
@@ -35,15 +35,29 @@ export function MicControlButton({
   const { micMuted, localSpeaking, toggleMic } = useRoom();
 
   const isSpeakingLive = !micMuted && localSpeaking;
-  const sizeClass =
-    size === 'sm'
+  const isNav = size === 'nav';
+  const sizeClass = isNav
+    ? 'w-9 h-9'
+    : size === 'sm'
       ? showLabel
         ? 'h-8 px-2 text-[11px]'
         : 'w-8 h-8'
       : showLabel
         ? 'h-9 sm:h-10 px-2.5 text-xs'
         : 'w-9 h-9 sm:w-10 sm:h-10';
-  const iconClass = size === 'sm' ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0';
+  const iconClass = isNav ? 'w-4 h-4 shrink-0' : size === 'sm' ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0';
+
+  const stateClass = isNav
+    ? micMuted
+      ? 'bg-[#FEF2F2] text-[#DC2626] border border-[#FCA5A5] shadow-[0_1px_4px_rgba(220,38,38,0.10)] hover:bg-[#FEE2E2]'
+      : isSpeakingLive
+        ? 'bg-[#DCFCE7] text-[#15803D] border border-[#22C55E] ring-2 ring-[#22C55E]/35 shadow-[0_1px_6px_rgba(22,163,74,0.18)]'
+        : 'bg-[#ECFDF5] text-[#15803D] border border-[#86EFAC] shadow-[0_1px_4px_rgba(21,128,61,0.10)] hover:bg-[#DCFCE7]'
+    : micMuted
+      ? 'border border-b-2 bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5] border-b-[#F87171]'
+      : isSpeakingLive
+        ? 'border border-b-2 bg-[#ECFDF5] text-[#15803D] border-[#22C55E] border-b-[#16A34A] ring-2 ring-[#22C55E]/40'
+        : 'border border-b-2 bg-white/95 text-[#143D3B] border-[#E4DDD0] border-b-[#D5CBB9] hover:bg-white hover:border-[#E5B53B]/65';
 
   return (
     <button
@@ -53,13 +67,7 @@ export function MicControlButton({
       title={micMuted ? t.micMuted : t.micActive}
       aria-label={micMuted ? t.micMuted : t.micActive}
       aria-pressed={micMuted}
-      className={`relative inline-flex items-center justify-center gap-1 rounded-full border border-b-2 transition-all cursor-pointer shrink-0 touch-manipulation ${sizeClass} ${
-        micMuted
-          ? 'bg-[#FEE2E2] text-[#DC2626] border-[#FCA5A5] border-b-[#F87171]'
-          : isSpeakingLive
-            ? 'bg-[#ECFDF5] text-[#15803D] border-[#22C55E] border-b-[#16A34A] ring-2 ring-[#22C55E]/40'
-            : 'bg-white/95 text-[#143D3B] border-[#E4DDD0] border-b-[#D5CBB9] hover:bg-white hover:border-[#E5B53B]/65'
-      } ${className}`}
+      className={`relative inline-flex items-center justify-center gap-1 rounded-full transition-all active:scale-95 cursor-pointer shrink-0 touch-manipulation ${sizeClass} ${stateClass} ${className}`}
     >
       {isSpeakingLive && (
         <span
@@ -68,14 +76,14 @@ export function MicControlButton({
         />
       )}
       {micMuted ? <MicOff className={iconClass} /> : <Mic className={iconClass} />}
-      {showLabel && <span className="hidden sm:inline font-bold">{t.micShort}</span>}
+      {showLabel && !isNav && <span className="hidden sm:inline font-bold">{t.micShort}</span>}
     </button>
   );
 }
 
 export interface AudioSettingsPopoverProps {
   triggerTestId?: string;
-  size?: 'sm' | 'md';
+  size?: 'sm' | 'md' | 'nav';
   variant?: 'speaker' | 'mixer';
   align?: 'end' | 'start';
   className?: string;
@@ -220,9 +228,13 @@ export function AudioSettingsPopover({
     }
   };
 
-  const triggerSizeClass =
-    size === 'sm' ? 'w-8 h-8' : 'w-9 h-9 sm:w-10 sm:h-10';
-  const iconClass = size === 'sm' ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0';
+  const isNav = size === 'nav';
+  const triggerSizeClass = isNav
+    ? 'w-9 h-9'
+    : size === 'sm'
+      ? 'w-8 h-8'
+      : 'w-9 h-9 sm:w-10 sm:h-10';
+  const iconClass = isNav ? 'w-4 h-4 shrink-0' : size === 'sm' ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0';
 
   const alignClass = align === 'start' ? 'start-0' : 'end-0';
 
@@ -239,10 +251,14 @@ export function AudioSettingsPopover({
         aria-label={t.audioAndMicTitle}
         aria-expanded={open}
         aria-haspopup="dialog"
-        className={`inline-flex items-center justify-center rounded-full border border-b-2 transition-all cursor-pointer shrink-0 touch-manipulation ${triggerSizeClass} ${
-          open
-            ? 'bg-[#143D3B] text-[#FFE082] border-[#E5B53B] border-b-[#0C2726] shadow-[0_6px_16px_rgba(20,61,59,0.28)]'
-            : 'bg-white/95 text-[#143D3B] border-[#E4DDD0] border-b-[#D5CBB9] hover:bg-white hover:border-[#E5B53B]/70'
+        className={`inline-flex items-center justify-center rounded-full transition-all active:scale-95 cursor-pointer shrink-0 touch-manipulation ${triggerSizeClass} ${
+          isNav
+            ? open
+              ? 'bg-[#143D3B] text-[#FFE082] border border-[#E5B53B] shadow-[0_4px_12px_rgba(20,61,59,0.22)]'
+              : 'bg-white/95 text-[#143D3B] border border-[#DFD2B8] shadow-[0_1px_4px_rgba(18,52,40,0.06)] hover:bg-white hover:border-[#E5B53B]/75'
+            : open
+              ? 'border border-b-2 bg-[#143D3B] text-[#FFE082] border-[#E5B53B] border-b-[#0C2726] shadow-[0_6px_16px_rgba(20,61,59,0.28)]'
+              : 'border border-b-2 bg-white/95 text-[#143D3B] border-[#E4DDD0] border-b-[#D5CBB9] hover:bg-white hover:border-[#E5B53B]/70'
         }`}
       >
         {variant === 'mixer' ? (

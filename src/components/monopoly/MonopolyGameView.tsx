@@ -2,11 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft,
   BookOpen,
-  Bot,
   Briefcase,
-  Check,
   Clock,
-  Dices,
   Flag,
   Handshake,
   Mic,
@@ -14,7 +11,7 @@ import {
   RotateCcw,
   Trophy,
 } from 'lucide-react';
-import { MONOPOLY_GO_SALARY, MONOPOLY_JAIL_FINE } from '../../game/monopolyData';
+import { MONOPOLY_GO_SALARY } from '../../game/monopolyData';
 import {
   buildMonopolyMoveTimeline,
   MONOPOLY_DICE_ROLL_MS,
@@ -646,9 +643,6 @@ export function MonopolyGameView({
     onCanOpenTradeChange?.(canOpenTrade);
   }, [canOpenTrade, onCanOpenTradeChange]);
 
-  const isMyTurn = state.turn === localPlayerId;
-  const localPlayer = state.players[localPlayerId];
-  const activePlayer = state.players[state.turn];
   const myDebt =
     state.phase === 'RAISE_FUNDS' && state.debt?.debtor === localPlayerId ? state.debt : null;
 
@@ -1002,7 +996,7 @@ export function MonopolyGameView({
             revealedEventText={revealedEventText}
             revealedCard={revealedCard}
             isAIMode={isAIMode}
-            hideCenterActions
+            hideCenterActions={false}
             onInspectSpace={(idx) => setInspectedSpace(idx)}
             onReplayCard={() => {
               if (!revealedCard) return;
@@ -1020,7 +1014,7 @@ export function MonopolyGameView({
         </div>
       </div>
 
-      {/* Debt / Jail Quick Pill Bar */}
+      {/* Debt Hint Banner (only when debtor must raise funds) */}
       {myDebt && !isBusy && (
         <div className="shrink-0 px-3 pt-0.5 flex items-center justify-center">
           <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#FEF2F2] border border-[#FECACA] text-[11px] font-extrabold text-[#B91C1C]">
@@ -1032,142 +1026,48 @@ export function MonopolyGameView({
         </div>
       )}
 
-      {isMyTurn && state.phase === 'WAIT_ROLL' && localPlayer?.inJail && !myDebt && (
-        <div className="shrink-0 px-3 pt-0.5 flex items-center justify-center gap-1.5">
-          <button
-            type="button"
-            data-testid="monopoly-jail-pay-btn"
-            disabled={isBusy || localPlayer.cash < MONOPOLY_JAIL_FINE}
-            onClick={() => dispatchAction({ type: 'PAY_JAIL_FINE' })}
-            className={`px-3 py-1 rounded-full text-[11px] font-extrabold border transition-colors ${
-              !isBusy && localPlayer.cash >= MONOPOLY_JAIL_FINE
-                ? 'bg-[#FFFDF9] hover:bg-[#FEF6DC] border-[#F3E3BE] text-[#B45309] cursor-pointer'
-                : 'bg-[#EAE4DC] text-[#9CA3AF] border-[#EAE4DC] cursor-not-allowed'
-            }`}
-          >
-            {t.monoPayFineBtn}
-          </button>
-          {localPlayer.getOutOfJailCards > 0 && (
-            <button
-              type="button"
-              data-testid="monopoly-jail-card-btn"
-              disabled={isBusy}
-              onClick={() => dispatchAction({ type: 'USE_JAIL_CARD' })}
-              className="inline-flex items-center gap-1 px-3 py-1 rounded-full text-[11px] font-extrabold bg-[#E6F6EF] hover:bg-[#D1F2E4] text-[#15803D] border border-[#BBF7D0] cursor-pointer"
-            >
-              <JailFreeKeySvg className="w-3.5 h-3.5" />
-              <span>{t.monoUseJailCardBtn}</span>
-            </button>
-          )}
-        </div>
-      )}
-
-      {/* Ergonomic Bottom Action Bar */}
+      {/* Slim Bottom Utility Bar (Properties & Trade — turn action lives cleanly in Center Square) */}
       <div
         data-testid="monopoly-bottom-bar"
-        className={`pwa-safe-bottom-lg shrink-0 w-full max-w-3xl mx-auto px-2.5 sm:px-4 flex items-center gap-2 ${
-          isFullscreen ? 'pt-0.5 pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'pt-1 pb-4'
+        className={`pwa-safe-bottom-lg shrink-0 w-full max-w-3xl mx-auto px-2.5 sm:px-4 flex items-center justify-between gap-2 ${
+          isFullscreen ? 'pt-0.5 pb-[max(0.4rem,env(safe-area-inset-bottom))]' : 'pt-1 pb-2.5'
         }`}
       >
-        <button
-          type="button"
-          data-testid="monopoly-open-properties"
-          onClick={() => setPropertiesOpen(true)}
-          className="tactile-btn-cream min-h-[46px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-2 rounded-2xl text-xs font-extrabold text-[#1F242D] whitespace-nowrap shrink-0 cursor-pointer"
-        >
-          <Briefcase className="w-4 h-4 text-[#D97706] shrink-0" />
-          <span className="hidden sm:inline">{t.monoPropertiesBtn}</span>
-          <span className="px-1.5 py-0.5 rounded-full bg-[#FAF7F2] border border-[#EAE4DC] text-[10px] font-black tabular-nums">
-            {localOwnedCount}
-          </span>
-        </button>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            data-testid="monopoly-open-properties"
+            onClick={() => setPropertiesOpen(true)}
+            className="tactile-btn-cream min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 sm:px-3.5 py-1.5 rounded-xl text-xs font-extrabold text-[#1F242D] whitespace-nowrap shrink-0 cursor-pointer"
+          >
+            <Briefcase className="w-4 h-4 text-[#D97706] shrink-0" />
+            <span>{t.monoPropertiesBtn}</span>
+            <span className="px-1.5 py-0.5 rounded-full bg-[#FAF7F2] border border-[#EAE4DC] text-[10px] font-black tabular-nums">
+              {localOwnedCount}
+            </span>
+          </button>
 
-        <div className="flex-1 min-w-0 flex items-center justify-center">
-          {myDebt && localPlayer ? (
-            localPlayer.cash >= myDebt.amount ? (
-              <button
-                type="button"
-                data-testid="monopoly-pay-debt-btn"
-                onClick={() => dispatchAction({ type: 'PAY_DEBT' })}
-                className="w-full max-w-[280px] min-h-[46px] px-4 py-2 rounded-2xl bg-[#16A34A] hover:bg-[#15803D] text-white text-sm font-extrabold shadow-md inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <span>
-                  {t.monoPayDebtBtn} ({formatMonopolyCash(myDebt.amount)})
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                data-testid="monopoly-bankrupt-btn"
-                onClick={() => dispatchAction({ type: 'DECLARE_BANKRUPTCY' })}
-                className="w-full max-w-[280px] min-h-[46px] px-4 py-2 rounded-2xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-sm font-extrabold shadow-md inline-flex items-center justify-center gap-1.5 cursor-pointer"
-              >
-                <Flag className="w-4 h-4 shrink-0" />
-                <span>{t.monoBankruptBtn}</span>
-              </button>
-            )
-          ) : isMyTurn && state.phase === 'WAIT_ROLL' ? (
+          {canOpenTrade && (
             <button
               type="button"
-              data-testid="monopoly-roll-btn"
-              disabled={isBusy}
-              onClick={() => dispatchAction({ type: 'ROLL_DICE' })}
-              className={`w-full max-w-[290px] min-h-[46px] px-3 sm:px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold tracking-wide inline-flex items-center justify-center gap-1.5 sm:gap-2 transition-all whitespace-nowrap ${
-                isBusy
-                  ? 'bg-[#EAE4DC] text-[#6B7280] cursor-wait'
-                  : 'tactile-btn-coral btn-shine cursor-pointer'
-              }`}
+              data-testid="monopoly-bottom-trade-btn"
+              onClick={() => {
+                if (onOpenTrade) {
+                  onOpenTrade();
+                } else {
+                  setInternalTradeOpen(true);
+                }
+              }}
+              className="min-h-[40px] inline-flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-[#E6F6EF] border border-[#EAE4DC] text-xs font-extrabold text-[#11A64A] whitespace-nowrap shrink-0 cursor-pointer transition-colors"
             >
-              <Dices className="w-4 h-4 shrink-0" />
-              <span>{isRolling ? t.monoRollingBtn : t.monoRollBtn}</span>
+              <Handshake className="w-4 h-4 shrink-0" />
+              <span>{t.tradeShort}</span>
             </button>
-          ) : isMyTurn && state.phase === 'MANAGE_TURN' && !isBusy ? (
-            <button
-              type="button"
-              data-testid="monopoly-end-turn-btn"
-              disabled={isBusy}
-              onClick={() => dispatchAction({ type: 'END_TURN' })}
-              className="w-full max-w-[290px] min-h-[46px] px-4 py-2 rounded-2xl text-xs sm:text-sm font-extrabold tracking-wide bg-[#1F242D] hover:bg-[#313846] text-white border-b-4 border-[#0E1117] shadow-md inline-flex items-center justify-center gap-2 transition-all cursor-pointer"
-            >
-              <Check className="w-4 h-4 shrink-0" />
-              <span>{t.monoEndTurnBtn}</span>
-            </button>
-          ) : (
-            <div
-              data-testid="monopoly-turn-status"
-              className="w-full max-w-[290px] min-h-[44px] px-3.5 py-2 rounded-2xl bg-white/90 border border-[#EAE4DC] text-xs font-extrabold text-[#5B21B6] shadow-2xs inline-flex items-center justify-center gap-1.5 truncate"
-            >
-              {state.phase === 'GAME_OVER' ? (
-                <>
-                  <Trophy className="w-4 h-4 text-[#D97706] shrink-0" />
-                  <span className="truncate">{t.monoWinnerTitle}</span>
-                </>
-              ) : isBusy ? (
-                <>
-                  <Dices className="w-4 h-4 text-[#FF6B57] shrink-0" />
-                  <span className="truncate">{t.monoRollingBtn}</span>
-                </>
-              ) : isAIMode && state.turn !== 'host' ? (
-                <>
-                  <Bot className="w-4 h-4 text-[#7C5CFC] shrink-0" />
-                  <span className="truncate">
-                    {t.monoWaitingFor} {activePlayer?.name}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <Clock className="w-4 h-4 text-[#7C5CFC] shrink-0" />
-                  <span className="truncate">
-                    {t.monoWaitingFor} {activePlayer?.name}
-                  </span>
-                </>
-              )}
-            </div>
           )}
         </div>
 
         {/* Dedicated clear spacer for Floating Chat Bubble */}
-        <div className="w-[62px] sm:w-16 shrink-0" aria-hidden="true" />
+        <div className="w-[56px] sm:w-16 shrink-0" aria-hidden="true" />
       </div>
 
       {/* Modals & Drawers */}

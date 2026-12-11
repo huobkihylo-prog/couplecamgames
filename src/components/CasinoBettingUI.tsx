@@ -297,6 +297,7 @@ export function RewardSmartlinkButton({
   compact = false,
   eligible = true,
   visibility = 'always',
+  shortMobileLabel = false,
   testId = 'wallet-refill-btn',
   className = '',
 }: {
@@ -304,6 +305,7 @@ export function RewardSmartlinkButton({
   compact?: boolean;
   eligible?: boolean;
   visibility?: 'always' | 'smUp' | 'belowSm';
+  shortMobileLabel?: boolean;
   testId?: string;
   className?: string;
 }) {
@@ -321,7 +323,7 @@ export function RewardSmartlinkButton({
         : 'inline-flex';
 
   const sizeClass = compact
-    ? 'min-h-[32px] px-2.5 py-0.5 text-[11px]'
+    ? 'h-8 px-3 text-xs'
     : 'min-h-[38px] px-3 py-1 text-xs';
 
   if (mode === 'link') {
@@ -332,15 +334,23 @@ export function RewardSmartlinkButton({
         rel="noopener noreferrer"
         data-testid={testId}
         data-reward-state="ready"
+        aria-label={t.casinoFreeRefillBtn}
         onClick={handleSmartlinkClick}
-        className={`relative overflow-hidden ${displayClass} items-center gap-1 rounded-full font-extrabold text-[#472B02] bg-gradient-to-b from-[#FFE684] via-[#E8B931] to-[#CF9815] border border-[#FFF3B8] border-b-2 border-b-[#9A6C09] shadow-[0_4px_12px_rgba(212,155,24,0.38)] hover:brightness-105 active:translate-y-0.5 transition-all whitespace-nowrap cursor-pointer select-none touch-manipulation no-underline ${sizeClass} ${className}`}
+        className={`relative overflow-hidden ${displayClass} items-center justify-center gap-1 rounded-full font-bold text-[#472B02] bg-gradient-to-b from-[#FFE684] via-[#E8B931] to-[#CF9815] border border-[#E5C158] shadow-sm hover:brightness-105 active:scale-95 transition-all whitespace-nowrap shrink-0 cursor-pointer select-none touch-manipulation no-underline ${sizeClass} ${className}`}
       >
         <span
           aria-hidden="true"
           className="casino-gold-sheen pointer-events-none absolute inset-y-0 w-10 bg-gradient-to-r from-transparent via-white/75 to-transparent"
         />
         <Sparkles className="w-3.5 h-3.5 text-[#5C3903] shrink-0 relative z-10" />
-        <span className="relative z-10">{t.casinoFreeRefillBtn}</span>
+        {shortMobileLabel ? (
+          <>
+            <span className="relative z-10 min-[390px]:hidden">+100</span>
+            <span className="relative z-10 hidden min-[390px]:inline">{t.casinoFreeRefillBtn}</span>
+          </>
+        ) : (
+          <span className="relative z-10">{t.casinoFreeRefillBtn}</span>
+        )}
       </a>
     );
   }
@@ -353,7 +363,7 @@ export function RewardSmartlinkButton({
         data-testid={testId}
         data-reward-state="claiming"
         aria-busy="true"
-        className={`${displayClass} items-center gap-1.5 rounded-full font-extrabold text-[#5B3B05] bg-[#FEF4CC] border border-[#DFB545] shadow-2xs whitespace-nowrap cursor-wait opacity-90 select-none touch-manipulation ${sizeClass} ${className}`}
+        className={`${displayClass} items-center justify-center gap-1.5 rounded-full font-bold text-[#5B3B05] bg-[#FEF4CC] border border-[#DFB545] shadow-2xs whitespace-nowrap shrink-0 cursor-wait opacity-90 select-none touch-manipulation ${sizeClass} ${className}`}
       >
         <Loader2 className="w-3.5 h-3.5 animate-spin text-[#9A6C09] shrink-0" />
         <span>{t.casinoClaimingRefillBtn}</span>
@@ -375,7 +385,7 @@ export function RewardSmartlinkButton({
       data-reward-state={mode}
       title={cooldownAria}
       aria-label={cooldownAria}
-      className={`${displayClass} items-center gap-1 rounded-full font-extrabold text-[#7B6B54] bg-[#F3EDE2] border border-[#DFD4C2] whitespace-nowrap cursor-not-allowed opacity-85 select-none touch-manipulation ${sizeClass} ${className}`}
+      className={`${displayClass} items-center justify-center gap-1 rounded-full font-bold text-[#7B6B54] bg-[#F3EDE2] border border-[#DFD4C2] whitespace-nowrap shrink-0 cursor-not-allowed opacity-85 select-none touch-manipulation ${sizeClass} ${className}`}
     >
       <Clock className="w-3 h-3 text-[#9B8970] shrink-0" />
       <span dir="ltr" className="tabular-nums">
@@ -398,27 +408,34 @@ export function WalletBadge({
   onClaimRefill,
   compact = false,
   hideRefillBelowSm = false,
+  hideRefill = false,
+  pillClassName,
   testIdPrefix = 'wallet',
 }: {
   coins: number;
   onClaimRefill: () => void;
   compact?: boolean;
   hideRefillBelowSm?: boolean;
+  hideRefill?: boolean;
+  pillClassName?: string;
   testIdPrefix?: string;
 }) {
   const { t } = useI18n();
 
   return (
-    <div className="inline-flex items-center gap-1.5 flex-nowrap">
+    <div className="inline-flex items-center gap-1.5 flex-nowrap shrink-0">
       <div
         data-testid={`${testIdPrefix}-pill`}
         aria-label={`${t.casinoWalletLabel}: ${coins}`}
-        className={`relative overflow-hidden inline-flex items-center gap-1.5 rounded-full border border-[#DFB545] border-b-2 border-b-[#B98916] bg-gradient-to-b from-[#FFFDF2] via-[#FEF4C7] to-[#F7DF8A] text-[#5B3B05] shadow-[0_3px_10px_rgba(198,144,18,0.22),inset_0_1px_0_rgba(255,255,255,0.92)] ${
-          compact ? 'min-h-[32px] px-2.5 py-0.5 text-xs' : 'min-h-[38px] px-3 py-1 text-xs sm:text-sm'
+        className={`relative overflow-hidden inline-flex items-center gap-1.5 rounded-full border border-[#DFB545] bg-gradient-to-b from-[#FFFDF2] via-[#FEF4C7] to-[#F7DF8A] text-[#5B3B05] shadow-[0_1px_4px_rgba(198,144,18,0.18),inset_0_1px_0_rgba(255,255,255,0.92)] whitespace-nowrap shrink-0 ${
+          pillClassName ??
+          (compact
+            ? 'h-9 px-2.5 text-xs'
+            : 'min-h-[38px] px-3 py-1 text-xs sm:text-sm')
         }`}
       >
-        <GoldCoinSvg size={compact ? 17 : 20} />
-        <AnimatedCoinCount value={coins} className="font-black tracking-tight" />
+        <GoldCoinSvg size={compact ? 16 : 20} />
+        <AnimatedCoinCount value={coins} className="font-black tracking-tight whitespace-nowrap" />
         {!compact && (
           <span className="hidden sm:inline text-[10px] font-extrabold uppercase tracking-wider text-[#8C610B]">
             {t.casinoCoinsUnit}
@@ -426,12 +443,14 @@ export function WalletBadge({
         )}
       </div>
 
-      <RewardSmartlinkButton
-        onClaimRefill={onClaimRefill}
-        compact={compact}
-        visibility={hideRefillBelowSm ? 'smUp' : 'always'}
-        testId="wallet-refill-btn"
-      />
+      {!hideRefill && (
+        <RewardSmartlinkButton
+          onClaimRefill={onClaimRefill}
+          compact={compact}
+          visibility={hideRefillBelowSm ? 'smUp' : 'always'}
+          testId="wallet-refill-btn"
+        />
+      )}
     </div>
   );
 }

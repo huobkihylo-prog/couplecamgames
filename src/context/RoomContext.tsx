@@ -1505,6 +1505,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       );
       const initialCode = normalizeRoomCode(generateRoomCode());
 
+      audioManager.unlock();
       void unlockRemoteAudio();
 
       savePersistedPlayerName(cleanName);
@@ -1563,6 +1564,7 @@ export function RoomProvider({ children }: { children: ReactNode }) {
       const cleanCode = normalizeRoomCode(code);
       const rawInput = (nameOverride ?? playerNameRef.current).trim();
 
+      audioManager.unlock();
       void unlockRemoteAudio();
 
       setRole('guest');
@@ -1628,8 +1630,12 @@ export function RoomProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const leaveRoom = useCallback((): void => {
-    const shouldClose =
-      connectionModeRef.current === 'p2p-host' || connectionModeRef.current === 'p2p-guest';
+    const otherHumans = roomPlayersRef.current.filter(
+      (p) => !p.isAi && p.seat !== localSeatRef.current,
+    ).length;
+    // Never close the shared Firestore room when a guest leaves or when 2+ other players remain
+    // (allows Dynamic Admin Failover to keep multi-player rooms alive seamlessly).
+    const shouldClose = isActingHostRef.current && otherHumans <= 1;
     inDuoRoomRef.current = false;
     clearPersistedRoomSession();
     serviceRef.current?.destroy({ closeRemoteDoc: shouldClose });

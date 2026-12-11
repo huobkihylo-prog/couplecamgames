@@ -5,25 +5,18 @@ import { formatMonopolyCash, type MonopolyCardArtKind } from './monopolyArtMeta'
  * 1. SPECIAL BOARD SPACE VECTOR ILLUSTRATIONS (ZERO EMOJIS, CRISP VIEWBOXES)
  * ========================================================================== */
 
-/** Stylized coral arrow pointing left for Space 0 (GO / DÉPART) */
+/** Classic red arrow pointing left for Space 0 (GO / DÉPART) */
 export function GoArrowSvg({ className = 'w-full h-full' }: { className?: string }) {
   return (
     <svg viewBox="0 0 88 28" className={className} fill="none" aria-hidden="true">
       <path
-        d="M80 14H14M14 14L27 5.5M14 14L27 22.5"
-        stroke="#FF6B57"
-        strokeWidth="4.6"
+        d="M80 14H14M14 14L28 5M14 14L28 23"
+        stroke="#EE1C25"
+        strokeWidth="5"
         strokeLinecap="round"
         strokeLinejoin="round"
       />
-      <path
-        d="M78 14H20"
-        stroke="#FF9A8B"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        opacity="0.7"
-      />
-      <circle cx="80" cy="14" r="3.4" fill="#FF6B57" />
+      <circle cx="80" cy="14" r="3.4" fill="#EE1C25" />
     </svg>
   );
 }
@@ -861,7 +854,7 @@ export function LuxuryCardBackArt({
   );
 }
 
-/** Ornate tilted luxury-paper Community Chest card pile for the center of the board */
+/** Crisp flat opaque Community Chest card pile for the center of the board */
 export function CommunityChestDeckPile({
   className = '',
   label = 'Caisse',
@@ -874,22 +867,14 @@ export function CommunityChestDeckPile({
       data-testid="monopoly-deck-chest"
       className={`relative shrink-0 select-none ${className}`}
     >
-      {/* Stacked cardstock paper layers */}
-      <div className="absolute inset-0 translate-x-[3.5px] translate-y-[3.5px] rounded-lg sm:rounded-xl bg-[#BFDBFE] border border-[#60A5FA]/80" />
-      <div className="absolute inset-0 translate-x-[1.8px] translate-y-[1.8px] rounded-lg sm:rounded-xl bg-[#E0EEFF] border border-[#93C5FD]" />
-      {/* Top luxury linen card back */}
-      <div className="relative rounded-lg sm:rounded-xl monopoly-luxury-linen-chest border-[1.5px] border-[#60A5FA] p-[3px] sm:p-1 shadow-[0_5px_14px_rgba(37,99,235,0.18)]">
-        <div className="relative rounded-[5px] sm:rounded-[8px] border border-[#3B82F6]/65 px-2 py-1 sm:px-3 sm:py-1.5 flex flex-col items-center justify-center text-center">
-          <LuxuryCornerFiligreeSvg
-            className="hidden sm:block pointer-events-none absolute top-[2px] left-[2px] w-2.5 h-2.5 opacity-75"
-            stroke="#1D4ED8"
-          />
-          <LuxuryCornerFiligreeSvg
-            className="hidden sm:block pointer-events-none absolute bottom-[2px] right-[2px] w-2.5 h-2.5 rotate-180 opacity-75"
-            stroke="#1D4ED8"
-          />
-          <CommunityChestSvg className="w-5 h-4 sm:w-8 sm:h-6 md:w-9 md:h-7" />
-          <span className="font-deed-serif text-[6.5px] sm:text-[8.5px] md:text-[9.5px] font-bold uppercase tracking-[0.1em] text-[#1E40AF] leading-none mt-0.5">
+      {/* Stacked cardstock layers */}
+      <div className="absolute inset-0 translate-x-[3px] translate-y-[3px] bg-[#0066B3] border border-[#000000]" />
+      <div className="absolute inset-0 translate-x-[1.5px] translate-y-[1.5px] bg-[#A3D6F5] border border-[#000000]" />
+      {/* Top crisp flat card back */}
+      <div className="relative bg-[#A3D6F5] border-[1.5px] border-[#000000] p-[2px] sm:p-1">
+        <div className="relative border border-[#000000] bg-[#FFFFFF] px-1.5 py-0.5 sm:px-2.5 sm:py-1 flex flex-col items-center justify-center text-center">
+          <CommunityChestSvg className="w-4.5 h-3.5 sm:w-7 sm:h-5 md:w-8 md:h-6" />
+          <span className="text-[6px] sm:text-[8px] md:text-[9px] font-black uppercase tracking-wider text-[#000000] leading-none mt-0.5">
             {label}
           </span>
         </div>
@@ -898,7 +883,7 @@ export function CommunityChestDeckPile({
   );
 }
 
-/** Ornate tilted luxury-paper Chance card pile for the center of the board */
+/** Crisp flat opaque Chance card pile for the center of the board */
 export function ChanceDeckPile({
   className = '',
   label = 'Chance',
@@ -911,22 +896,14 @@ export function ChanceDeckPile({
       data-testid="monopoly-deck-chance"
       className={`relative shrink-0 select-none ${className}`}
     >
-      {/* Stacked cardstock paper layers */}
-      <div className="absolute inset-0 -translate-x-[3.5px] translate-y-[3.5px] rounded-lg sm:rounded-xl bg-[#FDBA74] border border-[#EA580C]/70" />
-      <div className="absolute inset-0 -translate-x-[1.8px] translate-y-[1.8px] rounded-lg sm:rounded-xl bg-[#FFEDD5] border border-[#FB923C]" />
-      {/* Top luxury linen card back */}
-      <div className="relative rounded-lg sm:rounded-xl monopoly-luxury-linen-chance border-[1.5px] border-[#FB923C] p-[3px] sm:p-1 shadow-[0_5px_14px_rgba(234,88,12,0.2)]">
-        <div className="relative rounded-[5px] sm:rounded-[8px] border border-[#EA580C]/60 px-2 py-1 sm:px-3 sm:py-1.5 flex flex-col items-center justify-center text-center">
-          <LuxuryCornerFiligreeSvg
-            className="hidden sm:block pointer-events-none absolute top-[2px] left-[2px] w-2.5 h-2.5 opacity-75"
-            stroke="#C2410C"
-          />
-          <LuxuryCornerFiligreeSvg
-            className="hidden sm:block pointer-events-none absolute bottom-[2px] right-[2px] w-2.5 h-2.5 rotate-180 opacity-75"
-            stroke="#C2410C"
-          />
-          <ChanceQuestionSvg className="w-4 h-4 sm:w-6 sm:h-6 md:w-7 md:h-7" accent="#EA580C" />
-          <span className="font-deed-serif text-[6.5px] sm:text-[8.5px] md:text-[9.5px] font-bold uppercase tracking-[0.1em] text-[#9A3412] leading-none mt-0.5">
+      {/* Stacked cardstock layers */}
+      <div className="absolute inset-0 -translate-x-[3px] translate-y-[3px] bg-[#F48C16] border border-[#000000]" />
+      <div className="absolute inset-0 -translate-x-[1.5px] translate-y-[1.5px] bg-[#FFF200] border border-[#000000]" />
+      {/* Top crisp flat card back */}
+      <div className="relative bg-[#F48C16] border-[1.5px] border-[#000000] p-[2px] sm:p-1">
+        <div className="relative border border-[#000000] bg-[#FFF200] px-1.5 py-0.5 sm:px-2.5 sm:py-1 flex flex-col items-center justify-center text-center">
+          <ChanceQuestionSvg className="w-3.5 h-3.5 sm:w-5.5 sm:h-5.5 md:w-6 md:h-6" accent="#EE1C25" />
+          <span className="text-[6px] sm:text-[8px] md:text-[9px] font-black uppercase tracking-wider text-[#000000] leading-none mt-0.5">
             {label}
           </span>
         </div>

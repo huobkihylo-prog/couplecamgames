@@ -20,14 +20,14 @@ export const COLOR_GROUP_META: Record<
   MonopolyColorGroup,
   { name: string; hex: string; softBg: string; border: string; spaces: number[] }
 > = {
-  brown: { name: 'Brown', hex: '#8B5A2B', softBg: '#F6EDE4', border: '#D7BFA8', spaces: [1, 3] },
-  light_blue: { name: 'Light Blue', hex: '#38BDF8', softBg: '#ECFAFF', border: '#BAE6FD', spaces: [6, 8, 9] },
-  pink: { name: 'Pink', hex: '#EC4899', softBg: '#FDF2F8', border: '#FBCFE8', spaces: [11, 13, 14] },
-  orange: { name: 'Orange', hex: '#F97316', softBg: '#FFF7ED', border: '#FED7AA', spaces: [16, 18, 19] },
-  red: { name: 'Red', hex: '#EF4444', softBg: '#FEF2F2', border: '#FECACA', spaces: [21, 23, 24] },
-  yellow: { name: 'Yellow', hex: '#EAB308', softBg: '#FEFCE8', border: '#FEF08A', spaces: [26, 27, 29] },
-  green: { name: 'Green', hex: '#16A34A', softBg: '#F0FDF4', border: '#BBF7D0', spaces: [31, 32, 34] },
-  dark_blue: { name: 'Dark Blue', hex: '#1D4ED8', softBg: '#EFF6FF', border: '#BFDBFE', spaces: [37, 39] },
+  brown: { name: 'Brown', hex: '#8C472B', softBg: '#F6EDE4', border: '#8C472B', spaces: [1, 3] },
+  light_blue: { name: 'Light Blue', hex: '#A3D6F5', softBg: '#EBF7FD', border: '#A3D6F5', spaces: [6, 8, 9] },
+  pink: { name: 'Pink', hex: '#E0218A', softBg: '#FDF2F8', border: '#E0218A', spaces: [11, 13, 14] },
+  orange: { name: 'Orange', hex: '#F48C16', softBg: '#FFF7ED', border: '#F48C16', spaces: [16, 18, 19] },
+  red: { name: 'Red', hex: '#EE1C25', softBg: '#FEF2F2', border: '#EE1C25', spaces: [21, 23, 24] },
+  yellow: { name: 'Yellow', hex: '#FFF200', softBg: '#FEFCE8', border: '#FFF200', spaces: [26, 27, 29] },
+  green: { name: 'Green', hex: '#11A64A', softBg: '#F0FDF4', border: '#11A64A', spaces: [31, 32, 34] },
+  dark_blue: { name: 'Dark Blue', hex: '#0066B3', softBg: '#EFF6FF', border: '#0066B3', spaces: [37, 39] },
 };
 
 export const RAILROAD_SPACES = [5, 15, 25, 35];
@@ -620,7 +620,7 @@ export interface BoardGridCoord {
 
 /**
  * Maps 40 classic Monopoly spaces around an 11×11 perimeter grid.
- * Grid track sizes: corners = 1.45fr, regular tiles = 1fr (total = 11.9fr).
+ * Grid track sizes: corners = 1.55fr, regular tiles = 1fr (total = 12.1fr).
  */
 export function getBoardGridCoord(spaceIndex: number): BoardGridCoord {
   const idx = ((spaceIndex % MONOPOLY_BOARD_SIZE) + MONOPOLY_BOARD_SIZE) % MONOPOLY_BOARD_SIZE;
@@ -662,12 +662,13 @@ export function getBoardGridCoord(spaceIndex: number): BoardGridCoord {
     side = 'right';
   }
 
-  // Exact percentage center matching gridTemplate: "1.45fr repeat(9, 1fr) 1.45fr"
-  const total = 1.45 + 9 + 1.45; // 11.9
+  // Exact percentage center matching gridTemplate: "1.55fr repeat(9, 1fr) 1.55fr"
+  const cornerTrack = 1.55;
+  const total = cornerTrack + 9 + cornerTrack; // 12.1
   const trackCenter = (pos1to11: number) => {
-    if (pos1to11 === 1) return (1.45 / 2 / total) * 100;
-    if (pos1to11 === 11) return ((1.45 + 9 + 1.45 / 2) / total) * 100;
-    return ((1.45 + (pos1to11 - 2) + 0.5) / total) * 100;
+    if (pos1to11 === 1) return (cornerTrack / 2 / total) * 100;
+    if (pos1to11 === 11) return ((cornerTrack + 9 + cornerTrack / 2) / total) * 100;
+    return ((cornerTrack + (pos1to11 - 2) + 0.5) / total) * 100;
   };
 
   return {

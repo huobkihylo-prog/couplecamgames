@@ -52,14 +52,80 @@ interface VoiceStatusBadgeProps {
   status: VoiceConnectionStatus;
   onRetry: () => void;
   compact?: boolean;
+  nativeCompact?: boolean;
 }
 
 /**
- * Compact localized live voice status indicator displayed next to the Mic button.
+ * Compact localized live voice status indicator displayed next to the Mic button or Players bar.
  */
-export function VoiceStatusBadge({ status, onRetry, compact = false }: VoiceStatusBadgeProps) {
+export function VoiceStatusBadge({
+  status,
+  onRetry,
+  compact = false,
+  nativeCompact = false,
+}: VoiceStatusBadgeProps) {
   const { t } = useI18n();
   if (status === 'idle') return null;
+
+  if (nativeCompact) {
+    if (
+      status === 'waiting-partner' ||
+      status === 'negotiating' ||
+      status === 'connecting-ice' ||
+      status === 'reconnecting'
+    ) {
+      const fullTitle =
+        status === 'reconnecting' ? t.voiceStatusReconnecting : t.voiceStatusConnecting;
+      return (
+        <span
+          data-testid="voice-status-badge"
+          data-voice-status={status}
+          title={fullTitle}
+          aria-label={fullTitle}
+          className="h-8 px-2.5 rounded-full bg-[#FEF6DC] border border-[#F5D67B] text-[#92400E] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-[0_1px_3px_rgba(18,52,40,0.05)]"
+        >
+          <span
+            aria-hidden="true"
+            className="w-2 h-2 rounded-full bg-[#F59E0B] animate-pulse shrink-0"
+          />
+          <span>Audio…</span>
+        </span>
+      );
+    }
+
+    if (status === 'voice-live' || status === 'voice-live-relay') {
+      const fullTitle =
+        status === 'voice-live-relay' ? t.voiceStatusLive4g : t.voiceStatusLive;
+      return (
+        <span
+          data-testid="voice-status-badge"
+          data-voice-status={status}
+          title={fullTitle}
+          aria-label={fullTitle}
+          className="h-8 px-2.5 rounded-full bg-[#E6F6EF] border border-[#86EFAC] text-[#15803D] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-[0_1px_3px_rgba(18,52,40,0.05)]"
+        >
+          <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[#16A34A] shrink-0" />
+          <span>{status === 'voice-live-relay' ? 'Audio 4G' : 'Audio OK'}</span>
+        </span>
+      );
+    }
+
+    return (
+      <button
+        type="button"
+        data-testid="voice-status-badge"
+        data-voice-status={status}
+        onClick={onRetry}
+        title={t.voiceStatusBlocked}
+        aria-label={t.voiceStatusBlocked}
+        className="h-8 px-2.5 rounded-full bg-[#FEF2F2] hover:bg-[#FEE2E2] border border-[#FCA5A5] text-[#DC2626] text-xs font-bold inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 shadow-[0_1px_3px_rgba(18,52,40,0.05)] active:scale-95 transition-all cursor-pointer"
+      >
+        <span aria-hidden="true" className="w-2 h-2 rounded-full bg-[#EF4444] shrink-0" />
+        <span>Audio</span>
+        <RefreshCw className="w-3 h-3 shrink-0" />
+      </button>
+    );
+  }
 
   if (
     status === 'waiting-partner' ||

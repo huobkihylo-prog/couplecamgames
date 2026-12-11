@@ -2734,7 +2734,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
       data-has-diamond={heistState.hasDiamond ? 'true' : 'false'}
       data-extracted={heistState.extracted ? 'true' : 'false'}
       data-milestones={countHeistMilestones(heistState)}
-      className="relative h-[100dvh] w-full overflow-hidden select-none bg-[#060A14] text-white"
+      className="relative flex-1 min-h-0 h-full w-full overflow-hidden select-none bg-[#060A14] text-white"
     >
       {/* Dedicated Three.js Canvas Mount (strictly LTR spatial projection even in Arabic RTL) */}
       <div dir="ltr" ref={canvasMountRef} className="absolute inset-0" />
@@ -2744,7 +2744,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
         <div
           data-testid="onebody-webgl-restoring"
           role="status"
-          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-[#060A14]/88 px-6"
+          className="pointer-events-none absolute inset-0 z-50 flex items-center justify-center bg-[#060A14]/88 px-6"
         >
           <div className="inline-flex items-center gap-2.5 px-5 py-3 rounded-2xl bg-[#0a1a33]/96 border border-cyan-400/60 text-cyan-100 text-sm font-black tracking-wide shadow-[0_0_28px_rgba(34,211,238,0.45)]">
             <Loader2 className="w-5 h-5 text-cyan-300 animate-spin shrink-0" />
@@ -2757,7 +2757,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
       {isWaitingForSync && (
         <div
           data-testid="onebody-syncing-overlay"
-          className="pointer-events-auto fixed inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-[#060A14]/92 px-6 text-center"
+          className="pointer-events-auto absolute inset-0 z-40 flex flex-col items-center justify-center gap-4 bg-[#060A14]/92 px-6 text-center"
         >
           <div className="w-14 h-14 rounded-2xl bg-[#0a1a33] border border-cyan-400/55 flex items-center justify-center shadow-[0_0_28px_rgba(34,211,238,0.4)]">
             <Loader2 className="w-7 h-7 text-cyan-300 animate-spin" />
@@ -2836,7 +2836,7 @@ export const OneBodyGame: React.FC<OneBodyGameProps> = ({
         <div
           aria-hidden="true"
           data-testid="onebody-glitch-flash"
-          className="pointer-events-none fixed inset-0 z-50"
+          className="pointer-events-none absolute inset-0 z-50"
           style={{
             background:
               'repeating-linear-gradient(0deg, rgba(34, 211, 238, 0.32) 0px, rgba(34, 211, 238, 0.32) 3px, rgba(217, 70, 239, 0.28) 3px, rgba(217, 70, 239, 0.28) 6px, rgba(15, 23, 42, 0.15) 6px, rgba(15, 23, 42, 0.15) 11px)',

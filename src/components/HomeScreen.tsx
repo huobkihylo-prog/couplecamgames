@@ -101,28 +101,36 @@ export function HomeScreen({
   const hasInviteCode = inviteCode.length === 4;
 
   return (
-    <main className="relative min-h-[100dvh] w-full overflow-x-hidden flex flex-col bg-[#FAF7F2] text-[#143D3B]">
+    <main className="relative min-h-[100dvh] w-full overflow-x-hidden no-scrollbar flex flex-col bg-[#FAF7F2] text-[#143D3B]">
       {/* Unisex Riad Royal Ambience + 60fps Animated 3D Game Pieces (Desktop Margins) */}
       <HomeBackdrop3D />
 
-      {/* 1. Minimal Single-Row Top Utility Bar */}
-      <header className="pwa-safe-top pwa-safe-x relative z-20 w-full">
-        <div className="max-w-5xl mx-auto px-2.5 sm:px-6 py-2.5 sm:py-4 flex items-center justify-between gap-1.5 sm:gap-2">
-          <div className="min-w-0 shrink-0">
+      {/* 1. Native App Sticky Single-Row Top Bar (Logo Left + Coins, Profile, Lang, Mic, Sound Right — Zero Cut on 360px) */}
+      <header className="sticky top-0 z-30 w-full bg-[#F7F1E5]/92 backdrop-blur-md border-b border-[#DFD2B8]/80 shadow-[0_2px_12px_rgba(18,52,40,0.06)] pt-[max(0.5rem,env(safe-area-inset-top))] sm:pt-[env(safe-area-inset-top,0px)]">
+        <div className="max-w-5xl mx-auto px-3 sm:px-4 h-12 sm:h-14 flex items-center justify-between gap-2">
+          {/* Left: Compact TitritGames Logo (icon on <640px, full wordmark on >=640px) */}
+          <div className="shrink-0 w-8 h-8 sm:w-auto sm:h-auto flex items-center justify-center [&>div]:scale-[0.86] sm:[&>div]:scale-100">
+            <TitritLogo size="sm" animated={false} iconOnlyBelowSm />
+          </div>
+
+          {/* Right: Coins + Profile/Login + Language (FR ▾) + Mic + Sound */}
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <WalletBadge
               coins={walletCoins}
               onClaimRefill={onClaimFreeRefill}
               compact
               hideRefillBelowSm
+              pillClassName="h-9 px-2.5 sm:px-3 text-xs"
               testIdPrefix="lobby-wallet"
             />
-          </div>
-
-          <div className="flex items-center gap-1 sm:gap-2 shrink-0">
-            <AccountHeaderPill playerName={playerName} compactMobile testId="home-account-pill" />
-            <LanguageSwitcher compactMobile />
-            <MicControlButton testId="lobby-mic-btn" size="sm" />
-            <AudioSettingsPopover triggerTestId="lobby-sfx-btn" size="sm" />
+            <AccountHeaderPill
+              playerName={playerName}
+              variant="navPill"
+              testId="home-account-pill"
+            />
+            <LanguageSwitcher dropdownOnly triggerClassName="h-9 px-2.5" />
+            <MicControlButton testId="lobby-mic-btn" size="nav" />
+            <AudioSettingsPopover triggerTestId="lobby-sfx-btn" size="nav" />
           </div>
         </div>
       </header>
