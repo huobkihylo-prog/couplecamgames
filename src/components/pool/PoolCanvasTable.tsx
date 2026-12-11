@@ -12,7 +12,6 @@ import {
   POOL_POCKET_THROATS,
   POOL_TABLE_H,
   POOL_TABLE_W,
-  canvasToTablePoint,
   computeAimRaycast,
   findSafeCueBallPlacement,
   isCueBallPlacementValid,
@@ -31,7 +30,15 @@ import {
   type PoolCameraPunchFx,
   type PoolContactChalkParticle,
 } from '../../game/poolCueStrike';
-import { getLocalPointerCoords, useLandscapeModeContext } from '../../hooks/useLandscapeMode';
+import {
+  POOL_FRAME_MARGIN,
+  POOL_FULL_LOGICAL_H,
+  POOL_FULL_LOGICAL_W,
+  computeFittedPoolCanvasSize,
+  mapNormalizedCanvasToTablePoint,
+  mapPointerClientToNormalizedCanvas,
+} from '../../game/poolViewportFit';
+import { useLandscapeModeContext } from '../../hooks/useLandscapeMode';
 import { getOptimalCanvasDpr } from '../../utils/mobileRuntime';
 import { POOL_BALL_STYLES, POOL_SKIN_THEMES } from './PoolArtwork';
 import { createFeltGrainTile, paintHardwoodGrain } from './poolTextures';
@@ -98,9 +105,9 @@ interface PoolCanvasTableProps {
   onDirectPowerRelease?: (power: number) => void;
 }
 
-const FRAME_MARGIN = 52;
-const FULL_LOGICAL_W = POOL_TABLE_W + FRAME_MARGIN * 2;
-const FULL_LOGICAL_H = POOL_TABLE_H + FRAME_MARGIN * 2;
+const FRAME_MARGIN = POOL_FRAME_MARGIN;
+const FULL_LOGICAL_W = POOL_FULL_LOGICAL_W;
+const FULL_LOGICAL_H = POOL_FULL_LOGICAL_H;
 
 /** Polar cap sine/cosine for striped balls (latitude ~33.5 deg -> authentic Aramith band thickness) */
 const STRIPE_CAP_S = 0.55;
@@ -196,14 +203,17 @@ export function PoolCanvasTable({
   onDirectPowerChange,
   onDirectPowerRelease,
 }: PoolCanvasTableProps) {
-  const { isCssRotated90 } = useLandscapeModeContext();
+  const { isCssRotated90, logicalWidth, logicalHeight } = useLandscapeModeContext();
   const isCssRotated90Ref = useRef(isCssRotated90);
   isCssRotated90Ref.current = isCssRotated90;
 
   const containerRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const syncCanvasSizeRef = useRef<(() => void) | null>(null);
 
-  const layoutRef = useRef<PoolCanvasProjection & { cssW: number; cssH: number }>({
+  const layoutRef = useRef<
+    PoolCanvasProjection & { cssW: number; cssH: number; dpr: number }
+  >({
     offsetX: 0,
     offsetY: 0,
     scale: 1,
@@ -211,6 +221,7 @@ export function PoolCanvasTable({
     isPortrait: false,
     cssW: 920,
     cssH: 460,
+    dpr: 1,
   });
 
   const pointerRef = useRef<{
@@ -275,9 +286,22 @@ export function PoolCanvasTable({
   ): { x: number; y: number } => {
     const canvas = canvasRef.current;
     if (!canvas) return { x: POOL_HEAD_STRING_X, y: POOL_FOOT_SPOT_Y };
-    const local = getLocalPointerCoords(clientX, clientY, canvas, isCssRotated90Ref.current);
+    const rect = canvas.getBoundingClientRect();
+    const { nx, ny } = mapPointerClientToNormalizedCanvas(
+      clientX,
+      clientY,
+      rect,
+      isCssRotated90Ref.current,
+    );
     const liftY = applyThumbLift && layoutRef.current.isPortrait ? PORTRAIT_THUMB_LIFT_PX : 0;
-    return canvasToTablePoint(local.x, local.y - liftY, layoutRef.current);
+    return mapNormalizedCanvasToTablePoint(
+      nx,
+      ny,
+      layoutRef.current.cssW,
+      layoutRef.current.cssH,
+      layoutRef.current,
+      liftY,
+    );
   };
 
   useEffect(() => {
@@ -289,21 +313,45 @@ export function PoolCanvasTable({
     if (!ctx) return;
 
     const syncCanvasSize = () => {
-      // Read unrotated logical clientWidth/clientHeight so CSS rotate(90deg) yields true widescreen dimensions
-      const cssW = Math.max(220, Math.floor(container.clientWidth || container.getBoundingClientRect().width));
-      const cssH = Math.max(220, Math.floor(container.clientHeight || container.getBoundingClientRect().height));
+      // Strictly read unrotated logical clientWidth/clientHeight (NEVER getBoundingClientRect width/height,
+      // which swaps under CSS rotate(90deg)!).
+      const availW = container.clientWidth;
+      const availH = container.clientHeight;
+      if (availW <= 0 || availH <= 0) return;
+
+      const isPortrait = renderStateRef.current.isPortrait;
+      const fitted = computeFittedPoolCanvasSize(availW, availH, isPortrait, 4);
       const dpr = getOptimalCanvasDpr();
-      if (canvas.width !== Math.floor(cssW * dpr) || canvas.height !== Math.floor(cssH * dpr)) {
-        canvas.width = Math.floor(cssW * dpr);
-        canvas.height = Math.floor(cssH * dpr);
+      const targetBufW = Math.max(1, Math.round(fitted.fittedW * dpr));
+      const targetBufH = Math.max(1, Math.round(fitted.fittedH * dpr));
+
+      const cssWStr = `${fitted.fittedW}px`;
+      const cssHStr = `${fitted.fittedH}px`;
+      if (canvas.style.width !== cssWStr) canvas.style.width = cssWStr;
+      if (canvas.style.height !== cssHStr) canvas.style.height = cssHStr;
+
+      if (canvas.width !== targetBufW || canvas.height !== targetBufH) {
+        canvas.width = targetBufW;
+        canvas.height = targetBufH;
       }
-      layoutRef.current.cssW = cssW;
-      layoutRef.current.cssH = cssH;
+
+      layoutRef.current.cssW = fitted.fittedW;
+      layoutRef.current.cssH = fitted.fittedH;
+      layoutRef.current.scale = fitted.scale;
+      layoutRef.current.offsetX = fitted.offsetX;
+      layoutRef.current.offsetY = fitted.offsetY;
+      layoutRef.current.isPortrait = fitted.isPortrait;
+      layoutRef.current.dpr = dpr;
     };
 
+    syncCanvasSizeRef.current = syncCanvasSize;
     syncCanvasSize();
     const ro = new ResizeObserver(syncCanvasSize);
     ro.observe(container);
+    window.addEventListener('resize', syncCanvasSize, { passive: true });
+    window.addEventListener('orientationchange', syncCanvasSize, { passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', syncCanvasSize, { passive: true });
 
     let rafId = 0;
     let isDisposed = false;
@@ -1299,7 +1347,15 @@ export function PoolCanvasTable({
 
     const renderFrame = (nowMs: number) => {
       const state = renderStateRef.current;
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      // Re-fit immediately if orientation toggled or container bounds changed before ResizeObserver fired
+      if (
+        state.isPortrait !== layoutRef.current.isPortrait ||
+        layoutRef.current.cssW <= 0 ||
+        layoutRef.current.cssH <= 0
+      ) {
+        syncCanvasSize();
+      }
+      const dpr = layoutRef.current.dpr || getOptimalCanvasDpr();
       const cssW = layoutRef.current.cssW;
       const cssH = layoutRef.current.cssH;
       const alpha = Math.max(0, Math.min(1, state.renderAlpha));
@@ -1362,28 +1418,9 @@ export function PoolCanvasTable({
       ctx.fillStyle = bgGrad;
       ctx.fillRect(0, 0, cssW, cssH);
 
-      const pad = state.isFullscreen
-        ? state.isPortrait
-          ? 1
-          : 2
-        : state.isPortrait
-          ? 3
-          : 8;
-      const availW = Math.max(120, cssW - pad * 2);
-      const availH = Math.max(120, cssH - pad * 2);
-
-      const logicalW = state.isPortrait ? FULL_LOGICAL_H : FULL_LOGICAL_W;
-      const logicalH = state.isPortrait ? FULL_LOGICAL_W : FULL_LOGICAL_H;
-      const scale = Math.min(availW / logicalW, availH / logicalH);
-      const drawW = logicalW * scale;
-      const drawH = logicalH * scale;
-      const offsetX = (cssW - drawW) / 2;
-      const offsetY = (cssH - drawH) / 2;
-
-      layoutRef.current.scale = scale;
-      layoutRef.current.offsetX = offsetX;
-      layoutRef.current.offsetY = offsetY;
-      layoutRef.current.isPortrait = state.isPortrait;
+      const scale = layoutRef.current.scale;
+      const offsetX = layoutRef.current.offsetX;
+      const offsetY = layoutRef.current.offsetY;
 
       // Ultra-subtle damped camera punch (<= 1.5px, 140ms) on high-power Break shots (>= 80%)
       const punch = sampleCameraPunchOffset(state.cameraPunch);
@@ -1768,9 +1805,21 @@ export function PoolCanvasTable({
       if (rafId !== 0) {
         cancelAnimationFrame(rafId);
       }
+      syncCanvasSizeRef.current = null;
       ro.disconnect();
+      window.removeEventListener('resize', syncCanvasSize);
+      window.removeEventListener('orientationchange', syncCanvasSize);
+      vv?.removeEventListener('resize', syncCanvasSize);
     };
   }, [renderStateRef]);
+
+  // Refit canvas immediately when CSS 90° rotation or live visualViewport dimensions change (zero texture re-bake)
+  useEffect(() => {
+    const raf = requestAnimationFrame(() => {
+      syncCanvasSizeRef.current?.();
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [isCssRotated90, logicalWidth, logicalHeight]);
 
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     const state = renderStateRef.current;
@@ -2061,7 +2110,7 @@ export function PoolCanvasTable({
       ref={containerRef}
       dir="ltr"
       data-testid="pool-canvas-stage"
-      className="game-surface-lock relative w-full h-full min-h-0 min-w-0 flex items-center justify-center overflow-hidden select-none touch-none"
+      className="game-surface-lock flex-1 min-w-0 min-h-0 w-full h-full flex items-center justify-center overflow-hidden relative p-1 select-none touch-none"
     >
       <canvas
         ref={canvasRef}
@@ -2070,7 +2119,7 @@ export function PoolCanvasTable({
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUp}
         onPointerCancel={handlePointerUp}
-        className="absolute inset-0 w-full h-full block cursor-crosshair touch-none"
+        className="block shrink-0 cursor-crosshair touch-none"
       />
     </div>
   );

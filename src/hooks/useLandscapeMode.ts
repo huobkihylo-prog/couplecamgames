@@ -8,6 +8,7 @@ import {
   type FullscreenDocumentLike,
   type ScreenLike,
 } from '../game/gameFullscreen';
+import { computeVisualViewportStageBounds } from '../game/poolViewportFit';
 
 export interface ElementRectLike {
   left: number;
@@ -91,6 +92,18 @@ export interface LandscapeModeContextValue {
   isLandscapeBigScreen: boolean;
   /** True when browser native fullscreen is active */
   isNativeFullscreen: boolean;
+  /** Live visible physical viewport width in px (prefers window.visualViewport) */
+  viewportWidth: number;
+  /** Live visible physical viewport height in px (prefers window.visualViewport) */
+  viewportHeight: number;
+  /** Live visualViewport top offset in px */
+  viewportOffsetTop: number;
+  /** Live visualViewport left offset in px */
+  viewportOffsetLeft: number;
+  /** Logical stage width in px (swapped when CSS 90° rotated) */
+  logicalWidth: number;
+  /** Logical stage height in px (swapped when CSS 90° rotated) */
+  logicalHeight: number;
   /** Toggle landscape big-screen / fullscreen mode */
   toggleLandscapeMode: () => Promise<void>;
   /** Enter landscape big-screen / fullscreen mode */
@@ -104,6 +117,12 @@ const DEFAULT_LANDSCAPE_CONTEXT: LandscapeModeContextValue = {
   isMobilePortraitViewport: false,
   isLandscapeBigScreen: false,
   isNativeFullscreen: false,
+  viewportWidth: 1280,
+  viewportHeight: 800,
+  viewportOffsetTop: 0,
+  viewportOffsetLeft: 0,
+  logicalWidth: 1280,
+  logicalHeight: 800,
   toggleLandscapeMode: async () => {},
   enterLandscapeMode: async () => {},
   exitLandscapeMode: async () => {},
@@ -124,14 +143,43 @@ export interface UseLandscapeModeOptions {
   autoEnterOnMobilePortrait?: boolean;
 }
 
+function readLiveVisualViewport(): {
+  w: number;
+  h: number;
+  offsetTop: number;
+  offsetLeft: number;
+} {
+  if (typeof window === 'undefined') {
+    return { w: 1280, h: 800, offsetTop: 0, offsetLeft: 0 };
+  }
+  const vv = window.visualViewport;
+  const bounds = computeVisualViewportStageBounds(
+    window.innerWidth,
+    window.innerHeight,
+    vv?.width,
+    vv?.height,
+    vv?.offsetTop,
+    vv?.offsetLeft,
+    false,
+  );
+  return {
+    w: bounds.viewportW,
+    h: bounds.viewportH,
+    offsetTop: bounds.offsetTop,
+    offsetLeft: bounds.offsetLeft,
+  };
+}
+
 export function useLandscapeMode({
   active = true,
   autoEnterOnMobilePortrait = true,
 }: UseLandscapeModeOptions = {}): LandscapeModeContextValue {
-  const [viewport, setViewport] = useState<{ w: number; h: number }>(() => {
-    if (typeof window === 'undefined') return { w: 1280, h: 800 };
-    return { w: window.innerWidth, h: window.innerHeight };
-  });
+  const [viewport, setViewport] = useState<{
+    w: number;
+    h: number;
+    offsetTop: number;
+    offsetLeft: number;
+  }>(() => readLiveVisualViewport());
 
   const [preferLandscape, setPreferLandscape] = useState<boolean>(autoEnterOnMobilePortrait);
   const [isNativeFullscreen, setIsNativeFullscreen] = useState<boolean>(false);
@@ -139,18 +187,41 @@ export function useLandscapeMode({
   const activeRef = useRef(active);
   activeRef.current = active;
 
-  // Keep viewport metrics synced on physical device rotation or window resize
+  // Keep viewport metrics synced with window.visualViewport (Chrome/Safari mobile toolbars) + resize/orientationchange
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    let rafHandle = 0;
     const syncViewport = () => {
-      setViewport({ w: window.innerWidth, h: window.innerHeight });
+      const next = readLiveVisualViewport();
+      setViewport((prev) =>
+        prev.w === next.w &&
+        prev.h === next.h &&
+        prev.offsetTop === next.offsetTop &&
+        prev.offsetLeft === next.offsetLeft
+          ? prev
+          : next,
+      );
     };
+    const scheduleSync = () => {
+      if (rafHandle !== 0) cancelAnimationFrame(rafHandle);
+      rafHandle = requestAnimationFrame(() => {
+        rafHandle = 0;
+        syncViewport();
+      });
+    };
+
     syncViewport();
-    window.addEventListener('resize', syncViewport);
-    window.addEventListener('orientationchange', syncViewport);
+    window.addEventListener('resize', scheduleSync, { passive: true });
+    window.addEventListener('orientationchange', scheduleSync, { passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', scheduleSync, { passive: true });
+    vv?.addEventListener('scroll', scheduleSync, { passive: true });
     return () => {
-      window.removeEventListener('resize', syncViewport);
-      window.removeEventListener('orientationchange', syncViewport);
+      if (rafHandle !== 0) cancelAnimationFrame(rafHandle);
+      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('orientationchange', scheduleSync);
+      vv?.removeEventListener('resize', scheduleSync);
+      vv?.removeEventListener('scroll', scheduleSync);
     };
   }, []);
 
@@ -181,6 +252,8 @@ export function useLandscapeMode({
   const isCssRotated90 =
     active && shouldAutoCssRotateLandscape(viewport.w, viewport.h, preferLandscape);
   const isLandscapeBigScreen = active && (isCssRotated90 || isNativeFullscreen);
+  const logicalWidth = isCssRotated90 ? viewport.h : viewport.w;
+  const logicalHeight = isCssRotated90 ? viewport.w : viewport.h;
 
   const enterLandscapeMode = useCallback(async () => {
     if (!activeRef.current) return;
@@ -267,6 +340,12 @@ export function useLandscapeMode({
     isMobilePortraitViewport,
     isLandscapeBigScreen,
     isNativeFullscreen,
+    viewportWidth: viewport.w,
+    viewportHeight: viewport.h,
+    viewportOffsetTop: viewport.offsetTop,
+    viewportOffsetLeft: viewport.offsetLeft,
+    logicalWidth,
+    logicalHeight,
     toggleLandscapeMode,
     enterLandscapeMode,
     exitLandscapeMode,

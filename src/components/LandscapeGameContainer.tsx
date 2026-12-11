@@ -41,6 +41,10 @@ export function LandscapeGameContainer({
     isMobilePortraitViewport,
     isNativeFullscreen,
     isLandscapeBigScreen,
+    viewportWidth,
+    viewportHeight,
+    viewportOffsetTop,
+    viewportOffsetLeft,
     toggleLandscapeMode,
   } = landscape;
 
@@ -60,24 +64,34 @@ export function LandscapeGameContainer({
         data-landscape-active={isLandscapeBigScreen ? 'true' : 'false'}
         className={
           isCssRotated90
-            ? 'fixed inset-0 z-30 overflow-hidden game-surface-lock'
+            ? 'fixed z-30 overflow-hidden game-surface-lock'
             : 'relative flex-1 min-h-0 w-full h-full flex flex-col overflow-hidden game-surface-lock'
         }
-        style={isCssRotated90 ? { backgroundColor: backdropColor } : undefined}
+        style={
+          isCssRotated90
+            ? {
+                backgroundColor: backdropColor,
+                top: `${viewportOffsetTop}px`,
+                left: `${viewportOffsetLeft}px`,
+                width: `${viewportWidth}px`,
+                height: `${viewportHeight}px`,
+              }
+            : undefined
+        }
       >
         <div
           data-testid={`landscape-stage-${gameId}`}
           className={
             isCssRotated90
-              ? 'flex flex-col overflow-hidden game-surface-lock'
+              ? 'flex flex-col overflow-hidden game-surface-lock box-border'
               : 'relative flex-1 min-h-0 w-full h-full flex flex-col overflow-hidden game-surface-lock pwa-safe-x'
           }
           style={
             isCssRotated90
               ? {
-                  width: '100dvh',
-                  height: '100dvw',
-                  position: 'fixed',
+                  width: `${viewportHeight}px`,
+                  height: `${viewportWidth}px`,
+                  position: 'absolute',
                   top: '50%',
                   left: '50%',
                   transform: 'translate(-50%, -50%) rotate(90deg)',

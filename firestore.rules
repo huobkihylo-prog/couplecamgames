@@ -145,7 +145,7 @@ service cloud.firestore {
         ps.playerSeats is list && ps.playerSeats.size() == 2 &&
         ps.balls is list && ps.balls.size() == 16 &&
         ps.pocketedOrder is list && ps.pocketedOrder.size() <= 16 &&
-        (ps.lastShot == null || (ps.lastShot is map && ps.lastShot.size() <= 12)) &&
+        (ps.lastShot == null || (ps.lastShot is map && ps.lastShot.size() <= 16)) &&
         (ps.winReason == null || ps.winReason in ['eight_pocketed', 'opponent_early_eight', 'opponent_scratch_on_eight', 'opponent_wrong_pocket_eight']) &&
         ps.updatedAt is int
       );
@@ -612,9 +612,9 @@ service cloud.firestore {
             (!('impostorState' in changed) || isMonotonicTurnState(prev.get('impostorState', null), next.get('impostorState', null))) &&
             (!('onebodyState' in changed) || isMonotonicOneBodyState(prev.get('onebodyState', null), next.get('onebodyState', null)))
           ) ||
-          // Action 2B: Host atomically launches any of the 8 games from Room Menu (or fresh launch after ended match)
+          // Action 2B: Host atomically launches any of the 8 games from Room Menu (or fresh launch/rematch)
           (
-            (prev.activeGame == null || prev.get('matchEnded', false) == true) &&
+            (prev.activeGame == null || prev.get('matchEnded', false) == true || prev.activeGame == next.activeGame) &&
             next.activeGame in ['parcheesi', 'monopoly', 'mirage', 'pool', 'hez2', 'impostor', 'onebody', 'kitchen'] &&
             next.status == 'playing' &&
             next.guestName == prev.guestName &&
@@ -632,7 +632,7 @@ service cloud.firestore {
             next.activeGame == prev.activeGame &&
             (next.guestName.size() >= 1 || ('players' in next && next.players.size() >= 2)) &&
             changed.hasOnly([
-              'players', 'presence', 'guestName', 'status',
+              'players', 'presence', 'readyMap', 'guestName', 'status',
               'originalHostId', 'hostId', 'sessionScores',
               'guestHasAudio', 'guestMicMuted', 'updatedAt'
             ])

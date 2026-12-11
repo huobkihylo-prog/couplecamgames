@@ -475,7 +475,7 @@ export function PoolBallReturnTube({
       data-testid="pool-return-channel"
       data-pocketed-count={String(pocketedBallIds.filter((id) => id >= 1 && id <= 15).length)}
       className={`shrink-0 ${
-        compact ? 'w-[44px] sm:w-[50px] max-h-[320px]' : 'w-[50px] sm:w-[56px] max-h-[395px]'
+        compact ? 'w-9 sm:w-[44px] max-h-[min(300px,100%)]' : 'w-[50px] sm:w-[56px] max-h-[395px]'
       } h-full self-center flex items-center justify-center z-10 select-none pointer-events-none`}
     >
       <canvas

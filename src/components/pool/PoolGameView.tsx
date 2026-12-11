@@ -262,6 +262,7 @@ export function PoolGameView({
     isCssRotated90,
     isMobilePortraitViewport,
     isLandscapeBigScreen,
+    logicalHeight,
     toggleLandscapeMode,
   } = useLandscapeModeContext();
   const rawPortrait = useIsPortraitViewport();
@@ -1959,7 +1960,8 @@ export function PoolGameView({
       : t.poolFullscreenEnter;
 
   const activeTurnName = roomPoolState.turnSeat === seat0 ? name0 : name1;
-  const compactLandscapeHud = isPoolFullscreen || isCssRotated90;
+  const compactLandscapeHud =
+    isPoolFullscreen || isCssRotated90 || (!isPortrait && logicalHeight < 460);
 
   return (
     <div
@@ -2177,16 +2179,16 @@ export function PoolGameView({
         className={`shrink-0 w-full z-20 ${
           isPortrait
             ? 'px-2 pt-[max(0.35rem,env(safe-area-inset-top))] pb-1'
-            : isCssRotated90
-              ? 'px-2 pt-1.5 pb-0.5'
+            : compactLandscapeHud
+              ? 'px-1.5 pt-1 pb-0.5'
               : 'px-2.5 sm:px-4 pt-2 pb-1'
         }`}
       >
         {/* DESKTOP & LANDSCAPE BIG-SCREEN SINGLE-ROW LUXURY BAR */}
         {!isPortrait && (
-          <div className="flex items-center justify-between gap-2">
+          <div className={`flex items-center justify-between ${compactLandscapeHud ? 'gap-1' : 'gap-2'}`}>
           {/* Left: Back to Lobby + Gold-Framed Player 1 Card */}
-          <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+          <div className={`flex items-center ${compactLandscapeHud ? 'gap-1' : 'gap-1.5 sm:gap-2'} min-w-0`}>
             {(isHost || isSolo) && (
               <button
                 type="button"
@@ -2194,10 +2196,10 @@ export function PoolGameView({
                 onClick={onReturnToRoomMenu}
                 aria-label={t.backToRoomMenu}
                 className={`${
-                  isCssRotated90 ? 'w-8 h-8' : 'w-9 h-9 sm:w-10 sm:h-10'
+                  compactLandscapeHud ? 'w-7 h-7' : 'w-9 h-9 sm:w-10 sm:h-10'
                 } rounded-full bg-[#14263D] hover:bg-[#1D3554] border border-[#D4A43C]/50 shadow-[0_4px_14px_rgba(2,8,16,0.45)] inline-flex items-center justify-center text-[#F8E7B9] shrink-0 cursor-pointer transition-colors`}
               >
-                <ArrowLeft className="w-4 h-4 rtl:rotate-180" />
+                <ArrowLeft className={`${compactLandscapeHud ? 'w-3.5 h-3.5' : 'w-4 h-4'} rtl:rotate-180`} />
               </button>
             )}
 
@@ -2207,9 +2209,9 @@ export function PoolGameView({
               data-testid="pool-player1-pill"
               data-reaction-target={`seat-${seat0}`}
               onClick={(e) => handlePlayerPillClick(seat0, name0, e)}
-              className={`group flex items-center gap-2 ${
-                isCssRotated90 ? 'px-2 py-1' : 'px-3 py-1.5'
-              } rounded-2xl bg-gradient-to-b from-[#172C47] to-[#0E1E32] border transition-all min-w-0 max-w-[230px] ${
+              className={`group flex items-center ${
+                compactLandscapeHud ? 'gap-1 px-1.5 py-0.5 rounded-xl max-w-[152px]' : 'gap-2 px-3 py-1.5 rounded-2xl max-w-[230px]'
+              } bg-gradient-to-b from-[#172C47] to-[#0E1E32] border transition-all min-w-0 ${
                 seat0 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
               } ${
                 p1Active
@@ -2217,7 +2219,7 @@ export function PoolGameView({
                   : 'border-[#D4A43C]/35 shadow-[0_4px_12px_rgba(2,8,16,0.4)] opacity-85'
               }`}
             >
-              <div className={`relative shrink-0 ${isCssRotated90 ? 'scale-[0.86]' : ''}`}>
+              <div className={`relative shrink-0 ${compactLandscapeHud ? 'scale-[0.76] -mx-1' : ''}`}>
                 <ShotClockAvatarRing
                   active={p1Active}
                   enabled={shotClockEnabled}
@@ -2229,15 +2231,15 @@ export function PoolGameView({
                   <span className="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-[#22C55E] border-2 border-[#0E1E32]" />
                 )}
               </div>
-              <div className="flex flex-col items-start gap-1 min-w-0">
-                <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+              <div className={`flex flex-col items-start ${compactLandscapeHud ? 'gap-0.5' : 'gap-1'} min-w-0`}>
+                <div className="flex items-center gap-1 min-w-0 max-w-full">
                   {p1Active && (
                     <span
                       data-testid="pool-p1-turn-dot"
-                      className="w-2 h-2 rounded-full bg-[#F5C76B] ring-2 ring-[#F5C76B]/35 animate-pulse shrink-0"
+                      className="w-1.5 h-1.5 rounded-full bg-[#F5C76B] ring-2 ring-[#F5C76B]/35 animate-pulse shrink-0"
                     />
                   )}
-                  <span className="text-xs font-extrabold text-[#FDF7E7] truncate leading-tight">
+                  <span className={`${compactLandscapeHud ? 'text-[10.5px]' : 'text-xs'} font-extrabold text-[#FDF7E7] truncate leading-tight`}>
                     {name0}
                   </span>
                   {p1Muted ? (
@@ -2252,31 +2254,33 @@ export function PoolGameView({
           </div>
 
           {/* Center: Unobstructed Gold-Emblem Turn / Shot Timer Badge + Live Pot Indicator */}
-          <div className="flex flex-col items-center justify-center shrink-0 px-1">
-            {!isCssRotated90 && (
+          <div className="flex flex-col items-center justify-center shrink-0 px-0.5">
+            {!compactLandscapeHud && (
               <div className="hidden lg:block scale-[0.84] -my-1.5">
                 <TitritLogo3D size="sm" animated={false} />
               </div>
             )}
-            <div className="flex items-center gap-1.5">
+            <div className="flex items-center gap-1">
               <div
                 data-testid="pool-center-timer-badge"
-                className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
+                className={`inline-flex items-center gap-1 ${
+                  compactLandscapeHud ? 'px-2 py-0.5' : 'px-3 py-1'
+                } rounded-full border shadow-[0_4px_14px_rgba(0,0,0,0.45)] ${
                   shotClockEnabled && clockRemainingSec <= 5
                     ? 'bg-[#3D1520] border-[#F87171]/80 text-[#FECACA]'
                     : 'bg-gradient-to-b from-[#1D3554] to-[#0E1D31] border-[#D4A43C]/75 text-[#FCE7A8]'
                 }`}
               >
-                <Clock className="w-3.5 h-3.5 text-[#F5C76B] shrink-0" />
+                <Clock className={`${compactLandscapeHud ? 'w-3 h-3' : 'w-3.5 h-3.5'} text-[#F5C76B] shrink-0`} />
                 {shotClockEnabled && (
                   <span
                     data-testid="pool-shot-clock-sec"
-                    className="text-[11px] font-black tabular-nums"
+                    className={`${compactLandscapeHud ? 'text-[10px]' : 'text-[11px]'} font-black tabular-nums`}
                   >
                     {Math.ceil(clockRemainingSec)}s
                   </span>
                 )}
-                <span className="hidden sm:inline text-[10.5px] font-extrabold text-[#F8E7B9] max-w-[96px] truncate">
+                <span className={`${compactLandscapeHud ? 'text-[10px] max-w-[68px]' : 'hidden sm:inline text-[10.5px] max-w-[96px]'} font-extrabold text-[#F8E7B9] truncate`}>
                   {activeTurnName}
                 </span>
               </div>
@@ -2285,15 +2289,15 @@ export function PoolGameView({
           </div>
 
           {/* Right: Sleek 2-Row Player 2 Card + Voice/Audio + Rules + Cue Selector + Spin Dial + Rotate/Fullscreen */}
-          <div className="flex items-center justify-end gap-1.5 sm:gap-2 min-w-0">
+          <div className={`flex items-center justify-end ${compactLandscapeHud ? 'gap-1' : 'gap-1.5 sm:gap-2'} min-w-0`}>
             <button
               type="button"
               data-testid="pool-player2-pill"
               data-reaction-target={`seat-${seat1}`}
               onClick={(e) => handlePlayerPillClick(seat1, name1, e)}
-              className={`group flex items-center gap-2 ${
-                isCssRotated90 ? 'px-2 py-1' : 'px-3 py-1.5'
-              } rounded-2xl bg-gradient-to-b from-[#172C47] to-[#0E1E32] border transition-all min-w-0 max-w-[230px] ${
+              className={`group flex items-center ${
+                compactLandscapeHud ? 'gap-1 px-1.5 py-0.5 rounded-xl max-w-[152px]' : 'gap-2 px-3 py-1.5 rounded-2xl max-w-[230px]'
+              } bg-gradient-to-b from-[#172C47] to-[#0E1E32] border transition-all min-w-0 ${
                 seat1 !== localSeat ? 'cursor-pointer hover:scale-[1.02]' : 'cursor-default'
               } ${
                 p2Active
@@ -2301,26 +2305,26 @@ export function PoolGameView({
                   : 'border-[#D4A43C]/35 shadow-[0_4px_12px_rgba(2,8,16,0.4)] opacity-85'
               }`}
             >
-              <div className="flex flex-col items-end gap-1 min-w-0">
-                <div className="flex items-center gap-1.5 min-w-0 max-w-full">
+              <div className={`flex flex-col items-end ${compactLandscapeHud ? 'gap-0.5' : 'gap-1'} min-w-0`}>
+                <div className="flex items-center gap-1 min-w-0 max-w-full">
                   {p2Muted ? (
                     <MicOff className="w-3 h-3 text-[#FCA5A5] shrink-0" aria-hidden="true" />
                   ) : p2Speaking ? (
                     <Mic className="w-3 h-3 text-[#4ADE80] shrink-0" aria-hidden="true" />
                   ) : null}
-                  <span className="text-xs font-extrabold text-[#FDF7E7] truncate leading-tight">
+                  <span className={`${compactLandscapeHud ? 'text-[10.5px]' : 'text-xs'} font-extrabold text-[#FDF7E7] truncate leading-tight`}>
                     {name1}
                   </span>
                   {p2Active && (
                     <span
                       data-testid="pool-p2-turn-dot"
-                      className="w-2 h-2 rounded-full bg-[#F5C76B] ring-2 ring-[#F5C76B]/35 animate-pulse shrink-0"
+                      className="w-1.5 h-1.5 rounded-full bg-[#F5C76B] ring-2 ring-[#F5C76B]/35 animate-pulse shrink-0"
                     />
                   )}
                 </div>
                 {renderGroupPill(p2Group, p2RemainingCount, 'pool-p2-group-pill')}
               </div>
-              <div className={`relative shrink-0 ${isCssRotated90 ? 'scale-[0.86]' : ''}`}>
+              <div className={`relative shrink-0 ${compactLandscapeHud ? 'scale-[0.76] -mx-1' : ''}`}>
                 <ShotClockAvatarRing
                   active={p2Active}
                   enabled={shotClockEnabled}
@@ -2341,8 +2345,8 @@ export function PoolGameView({
                 onClick={voiceStatus === 'blocked-failed' ? onRetryVoiceCall : onToggleMic}
                 aria-label={micMuted ? t.micMuted : t.micActive}
                 className={`${
-                  isCssRotated90 ? 'h-8 px-2' : 'h-9 sm:h-10 px-2.5'
-                } rounded-full border shadow-[0_4px_12px_rgba(0,0,0,0.4)] inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all touch-manipulation ${
+                  compactLandscapeHud ? 'h-7 px-1.5' : 'h-9 sm:h-10 px-2.5'
+                } rounded-full border shadow-[0_4px_12px_rgba(0,0,0,0.4)] inline-flex items-center gap-1 shrink-0 cursor-pointer transition-all touch-manipulation ${
                   micMuted || !hasLocalMic
                     ? 'bg-[#3B1722] border-[#F87171]/60 text-[#FCA5A5]'
                     : localAudioLevel > 0.12
@@ -2351,10 +2355,10 @@ export function PoolGameView({
                 }`}
               >
                 {micMuted || !hasLocalMic ? (
-                  <MicOff className="w-4 h-4" />
+                  <MicOff className={`${compactLandscapeHud ? 'w-3.5 h-3.5' : 'w-4 h-4'}`} />
                 ) : (
                   <>
-                    <Mic className="w-4 h-4" />
+                    <Mic className={`${compactLandscapeHud ? 'w-3.5 h-3.5' : 'w-4 h-4'}`} />
                     <LocalSpeakingBars
                       level={localAudioLevel}
                       muted={micMuted}
@@ -2365,7 +2369,7 @@ export function PoolGameView({
               </button>
             )}
 
-            <AudioSettingsPopover triggerTestId="pool-audio-btn" size={isCssRotated90 ? 'sm' : 'md'} />
+            <AudioSettingsPopover triggerTestId="pool-audio-btn" size={compactLandscapeHud ? 'sm' : 'md'} />
 
             <button
               type="button"
@@ -2373,10 +2377,10 @@ export function PoolGameView({
               onClick={() => setRulesOpen(true)}
               aria-label={t.poolRulesTitle}
               className={`${
-                isCssRotated90 ? 'w-8 h-8' : 'w-9 h-9 sm:w-10 sm:h-10'
+                compactLandscapeHud ? 'w-7 h-7' : 'w-9 h-9 sm:w-10 sm:h-10'
               } rounded-full bg-[#14263D] hover:bg-[#1D3554] border border-[#D4A43C]/50 shadow-[0_4px_12px_rgba(0,0,0,0.4)] inline-flex items-center justify-center text-[#F8E7B9] shrink-0 cursor-pointer transition-colors`}
             >
-              <BookOpen className="w-4 h-4 text-[#F5C76B]" />
+              <BookOpen className={`${compactLandscapeHud ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-[#F5C76B]`} />
             </button>
 
             {/* Cue Rack Selector Button */}
@@ -2387,11 +2391,13 @@ export function PoolGameView({
               aria-label={t.poolCueSelectorBtn}
               title={t.poolCueSelectorBtn}
               className={`${
-                isCssRotated90 ? 'h-8 px-2' : 'h-9 sm:h-10 px-2.5 sm:px-3'
-              } rounded-full bg-gradient-to-b from-[#1E3756] to-[#13253C] hover:from-[#264469] hover:to-[#18304D] border border-[#D4A43C]/70 shadow-[0_4px_14px_rgba(0,0,0,0.42)] inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#FCE7A8] shrink-0 cursor-pointer transition-all active:scale-95`}
+                compactLandscapeHud ? 'w-7 h-7 px-0 justify-center' : 'h-9 sm:h-10 px-2.5 sm:px-3 gap-1.5'
+              } rounded-full bg-gradient-to-b from-[#1E3756] to-[#13253C] hover:from-[#264469] hover:to-[#18304D] border border-[#D4A43C]/70 shadow-[0_4px_14px_rgba(0,0,0,0.42)] inline-flex items-center text-[11px] font-extrabold text-[#FCE7A8] shrink-0 cursor-pointer transition-all active:scale-95`}
             >
               <Wand2 className="w-3.5 h-3.5 text-[#F5C76B] shrink-0" />
-              <span className="hidden xl:inline whitespace-nowrap">{t.poolCueSelectorBtn}</span>
+              {!compactLandscapeHud && (
+                <span className="hidden xl:inline whitespace-nowrap">{t.poolCueSelectorBtn}</span>
+              )}
             </button>
 
             {/* Top-Right Glossy White Cue-Ball Spin Dial (Single Red Dot) */}
@@ -2401,7 +2407,7 @@ export function PoolGameView({
               onClick={() => setSpinOpen((prev) => !prev)}
               aria-label={t.poolSpinAria}
               className={`relative ${
-                isCssRotated90 ? 'w-8 h-8' : 'w-9 h-9 sm:w-10 sm:h-10'
+                compactLandscapeHud ? 'w-7 h-7' : 'w-9 h-9 sm:w-10 sm:h-10'
               } rounded-full border-2 shrink-0 cursor-pointer transition-transform hover:scale-105 ${
                 spinOpen ? 'border-[#F5C76B] ring-2 ring-[#F5C76B]/45' : 'border-[#D4A43C]/65'
               }`}
@@ -2413,7 +2419,7 @@ export function PoolGameView({
               }}
             >
               <span
-                className="pointer-events-none absolute w-2.5 h-2.5 -ml-1.25 -mt-1.25 rounded-full bg-[#DC2626] border border-white shadow-xs"
+                className="pointer-events-none absolute w-2 h-2 -ml-1 -mt-1 rounded-full bg-[#DC2626] border border-white shadow-xs"
                 style={{
                   left: `${50 + spinX * 36}%`,
                   top: `${50 - spinY * 36}%`,
@@ -2429,13 +2435,13 @@ export function PoolGameView({
               aria-label={bigScreenTooltip}
               title={bigScreenTooltip}
               className={`${
-                isCssRotated90 ? 'w-8 h-8' : 'w-9 h-9 sm:w-10 sm:h-10'
+                compactLandscapeHud ? 'w-7 h-7' : 'w-9 h-9 sm:w-10 sm:h-10'
               } rounded-full bg-[#14263D] hover:bg-[#1D3554] border border-[#D4A43C]/60 shadow-[0_4px_12px_rgba(0,0,0,0.42)] inline-flex items-center justify-center text-[#F8E7B9] shrink-0 cursor-pointer transition-all hover:scale-105 active:scale-95`}
             >
               {isMobilePortraitViewport ? (
-                <RotateCw className="w-4 h-4 text-[#F5C76B]" />
+                <RotateCw className={`${compactLandscapeHud ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-[#F5C76B]`} />
               ) : (
-                <PoolFullscreenIcon isFullscreen={false} className="w-4 h-4 text-[#F8E7B9]" />
+                <PoolFullscreenIcon isFullscreen={false} className={`${compactLandscapeHud ? 'w-3.5 h-3.5' : 'w-4 h-4'} text-[#F8E7B9]`} />
               )}
             </button>
           </div>
@@ -2613,13 +2619,15 @@ export function PoolGameView({
         dir="ltr"
         data-testid="pool-table-stage"
         className={`relative flex-1 min-h-0 w-full flex items-center justify-between overflow-hidden ${
-          isPoolFullscreen
+          isPoolFullscreen && !isCssRotated90
             ? isPortrait
               ? 'flex-col pt-[calc(2.65rem+env(safe-area-inset-top))] px-0.5 pb-0 gap-0.5'
               : 'flex-row pt-[calc(2.65rem+env(safe-area-inset-top))] pl-[max(0.25rem,env(safe-area-inset-left))] pr-[max(0.25rem,env(safe-area-inset-right))] pb-[max(0.15rem,env(safe-area-inset-bottom))] gap-1'
             : isPortrait
               ? 'flex-col px-1 pb-0.5 gap-1'
-              : 'flex-row px-2 sm:px-3 pb-2 gap-2'
+              : compactLandscapeHud
+                ? 'flex-row px-1 pb-1 gap-1'
+                : 'flex-row px-2 sm:px-3 pb-2 gap-2'
         }`}
       >
         {/* Whisper-thin non-blocking top micro-toast (auto-dismisses 2s) */}
@@ -2733,9 +2741,9 @@ export function PoolGameView({
             data-testid="pool-power-rail-desktop"
             className={`shrink-0 ${
               compactLandscapeHud
-                ? 'w-12 sm:w-[54px] max-h-[min(340px,100%)] py-1'
-                : 'w-14 sm:w-[58px] max-h-[430px]'
-            } h-full flex flex-col items-center justify-center gap-2 z-20`}
+                ? 'w-11 max-h-[min(300px,100%)] py-0.5 gap-1'
+                : 'w-14 sm:w-[58px] max-h-[430px] gap-2'
+            } h-full flex flex-col items-center justify-center z-20`}
           >
             <PoolPowerGauge
               orientation="vertical"
@@ -2755,16 +2763,18 @@ export function PoolGameView({
             />
 
             {/* Fine-Aim 0.25° Micro-Nudge Buttons */}
-            <div className="flex items-center gap-1 shrink-0">
+            <div className={`flex items-center ${compactLandscapeHud ? 'gap-0.5' : 'gap-1'} shrink-0`}>
               <button
                 type="button"
                 data-testid="pool-fine-aim-left"
                 disabled={!isMyTurn || isPostFoulBallInHand}
                 onClick={() => handleFineNudge(-1)}
                 aria-label={t.poolFineAimLeftAria}
-                className="w-7 h-7 rounded-full bg-[#14263D] hover:bg-[#1E3756] disabled:opacity-35 border border-[#D4A43C]/50 shadow-xs inline-flex items-center justify-center text-[#F8E7B9] cursor-pointer"
+                className={`${
+                  compactLandscapeHud ? 'w-5 h-5' : 'w-7 h-7'
+                } rounded-full bg-[#14263D] hover:bg-[#1E3756] disabled:opacity-35 border border-[#D4A43C]/50 shadow-xs inline-flex items-center justify-center text-[#F8E7B9] cursor-pointer`}
               >
-                <Minus className="w-3.5 h-3.5" />
+                <Minus className={`${compactLandscapeHud ? 'w-3 h-3' : 'w-3.5 h-3.5'}`} />
               </button>
               <button
                 type="button"
@@ -2772,16 +2782,18 @@ export function PoolGameView({
                 disabled={!isMyTurn || isPostFoulBallInHand}
                 onClick={() => handleFineNudge(1)}
                 aria-label={t.poolFineAimRightAria}
-                className="w-7 h-7 rounded-full bg-[#14263D] hover:bg-[#1E3756] disabled:opacity-35 border border-[#D4A43C]/50 shadow-xs inline-flex items-center justify-center text-[#F8E7B9] cursor-pointer"
+                className={`${
+                  compactLandscapeHud ? 'w-5 h-5' : 'w-7 h-7'
+                } rounded-full bg-[#14263D] hover:bg-[#1E3756] disabled:opacity-35 border border-[#D4A43C]/50 shadow-xs inline-flex items-center justify-center text-[#F8E7B9] cursor-pointer`}
               >
-                <Plus className="w-3.5 h-3.5" />
+                <Plus className={`${compactLandscapeHud ? 'w-3 h-3' : 'w-3.5 h-3.5'}`} />
               </button>
             </div>
           </aside>
         )}
 
         {/* CENTER: High-DPI 3D Pool Table Canvas (Maximized) + Always-Visible Ball-in-Hand Controls */}
-        <div className="relative flex-1 w-full h-full min-h-0 min-w-0 flex items-center justify-center">
+        <div className="relative flex-1 w-full h-full min-h-0 min-w-0 flex items-center justify-center overflow-hidden">
           <PoolCanvasTable
             renderStateRef={renderStateRef}
             onAimChange={handleAimChange}
@@ -2816,7 +2828,7 @@ export function PoolGameView({
           {isPostFoulBallInHand && (
             <div
               data-testid="pool-ball-in-hand-confirm-bar"
-              className="absolute bottom-3 left-1/2 -translate-x-1/2 z-40 pointer-events-auto"
+              className="absolute bottom-2 left-1/2 -translate-x-1/2 z-40 pointer-events-auto"
             >
               <button
                 type="button"
