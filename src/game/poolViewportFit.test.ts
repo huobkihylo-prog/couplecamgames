@@ -2,34 +2,25 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   POOL_FRAME_MARGIN,
-  POOL_FULL_LOGICAL_H,
-  POOL_FULL_LOGICAL_W,
+  POOL_OUTER_BLEED,
   POOL_TABLE_ASPECT,
+  POOL_WORLD_H,
+  POOL_WORLD_MAX_X,
+  POOL_WORLD_MAX_Y,
+  POOL_WORLD_MIN_X,
+  POOL_WORLD_MIN_Y,
+  POOL_WORLD_W,
   computeFittedPoolCanvasSize,
+  computePoolCanvasRenderTransform,
   computeVisualViewportStageBounds,
-  mapNormalizedCanvasToTablePoint,
+  mapNormalizedCanvasToWorldPoint,
   mapPointerClientToNormalizedCanvas,
+  mapWorldPointToCanvasPx,
 } from './poolViewportFit';
-import {
-  POOL_POCKETS,
-  POOL_TABLE_H,
-  POOL_TABLE_W,
-  tableToCanvasPoint,
-  type PoolCanvasProjection,
-} from './poolPhysics';
-
-function buildProj(layout: ReturnType<typeof computeFittedPoolCanvasSize>): PoolCanvasProjection {
-  return {
-    scale: layout.scale,
-    offsetX: layout.offsetX,
-    offsetY: layout.offsetY,
-    frameMargin: POOL_FRAME_MARGIN,
-    isPortrait: layout.isPortrait,
-  };
-}
+import { POOL_POCKETS, POOL_TABLE_H, POOL_TABLE_W } from './poolPhysics';
 
 test('computeVisualViewportStageBounds prefers visualViewport for iPhone Chrome toolbars', () => {
-  // iPhone 14 in Chrome with top address bar + bottom toolbar visible: visualViewport is 390x664 while innerHeight may report larger
+  // iPhone 14 in Chrome with top address bar + bottom toolbar visible: visualViewport is 390x664
   const bounds = computeVisualViewportStageBounds(390, 740, 390, 664, 0, 0, true);
   assert.equal(bounds.viewportW, 390);
   assert.equal(bounds.viewportH, 664);
@@ -43,16 +34,22 @@ test('computeVisualViewportStageBounds prefers visualViewport for iPhone Chrome 
   assert.equal(desktop.logicalH, 900);
 });
 
-test('computeFittedPoolCanvasSize fits 100% of all 4 wooden rails & 6 pockets across iPhone, Android, and Desktop', () => {
+test('unified world-to-canvas render transform projects 100% of all 4 wooden rails, shadow halo & 6 pockets strictly inside canvas across iPhone, Android, and Desktop', () => {
   const cases = [
-    { name: 'iPhone Chrome rotated center (568x342)', availW: 568, availH: 342, isPortrait: false },
-    { name: 'iPhone Safari rotated center (748x342)', availW: 748, availH: 342, isPortrait: false },
-    { name: 'Compact Android rotated center (548x312)', availW: 548, availH: 312, isPortrait: false },
-    { name: 'Desktop 1440x900 center (1290x810)', availW: 1290, availH: 810, isPortrait: false },
-    { name: 'Unrotated portrait fallback (374x680)', availW: 374, availH: 680, isPortrait: true },
+    { name: 'iPhone Chrome rotated center (467x336 @ 1.5x)', availW: 467, availH: 336, dpr: 1.5, isPortrait: false },
+    { name: 'iPhone Chrome rotated center (568x342 @ 3x)', availW: 568, availH: 342, dpr: 3, isPortrait: false },
+    { name: 'iPhone Safari rotated center (748x342 @ 1.5x)', availW: 748, availH: 342, dpr: 1.5, isPortrait: false },
+    { name: 'Compact Android rotated center (548x312 @ 1.5x)', availW: 548, availH: 312, dpr: 1.5, isPortrait: false },
+    { name: 'Desktop 1440x900 center (1290x810 @ 2x)', availW: 1290, availH: 810, dpr: 2, isPortrait: false },
+    { name: 'Unrotated portrait fallback (374x680 @ 1.5x)', availW: 374, availH: 680, dpr: 1.5, isPortrait: true },
   ];
 
-  const outerRailCorners: readonly [number, number][] = [
+  // Outer wooden cabinet corners AND outer world halo bounds
+  const outerBoundsPoints: readonly [number, number][] = [
+    [POOL_WORLD_MIN_X, POOL_WORLD_MIN_Y],
+    [POOL_WORLD_MAX_X, POOL_WORLD_MIN_Y],
+    [POOL_WORLD_MIN_X, POOL_WORLD_MAX_Y],
+    [POOL_WORLD_MAX_X, POOL_WORLD_MAX_Y],
     [-POOL_FRAME_MARGIN, -POOL_FRAME_MARGIN],
     [POOL_TABLE_W + POOL_FRAME_MARGIN, -POOL_FRAME_MARGIN],
     [-POOL_FRAME_MARGIN, POOL_TABLE_H + POOL_FRAME_MARGIN],
@@ -60,111 +57,143 @@ test('computeFittedPoolCanvasSize fits 100% of all 4 wooden rails & 6 pockets ac
   ];
 
   for (const c of cases) {
-    const layout = computeFittedPoolCanvasSize(c.availW, c.availH, c.isPortrait, 4);
-    const proj = buildProj(layout);
+    const layout = computeFittedPoolCanvasSize(c.availW, c.availH, c.isPortrait, 2);
 
-    // Strictly fits inside container minus safety margin
+    // CSS box fits strictly inside wrapper content box minus safety margin
     assert.ok(
-      layout.fittedW <= c.availW - 8,
-      `${c.name}: fittedW (${layout.fittedW}) must be <= availW-8 (${c.availW - 8})`,
+      layout.fittedW <= c.availW - 4,
+      `${c.name}: fittedW (${layout.fittedW}) must be <= availW-4 (${c.availW - 4})`,
     );
     assert.ok(
-      layout.fittedH <= c.availH - 8,
-      `${c.name}: fittedH (${layout.fittedH}) must be <= availH-8 (${c.availH - 8})`,
+      layout.fittedH <= c.availH - 4,
+      `${c.name}: fittedH (${layout.fittedH}) must be <= availH-4 (${c.availH - 4})`,
     );
 
-    // Aspect ratio preserved closely
-    const expectedAspect = c.isPortrait
-      ? POOL_FULL_LOGICAL_H / POOL_FULL_LOGICAL_W
-      : POOL_TABLE_ASPECT;
+    const expectedAspect = c.isPortrait ? POOL_WORLD_H / POOL_WORLD_W : POOL_TABLE_ASPECT;
     const actualAspect = layout.fittedW / layout.fittedH;
     assert.ok(
       Math.abs(actualAspect - expectedAspect) < 0.03,
       `${c.name}: aspect ${actualAspect} vs expected ${expectedAspect}`,
     );
 
-    // Every outer wooden rail corner must sit strictly inside [0, fittedW] x [0, fittedH]
-    for (const [rx, ry] of outerRailCorners) {
-      const pt = tableToCanvasPoint(rx, ry, proj);
+    // Backing buffer resolution & unified ctx.setTransform projection
+    const bufW = Math.max(1, Math.round(layout.fittedW * c.dpr));
+    const bufH = Math.max(1, Math.round(layout.fittedH * c.dpr));
+    const transform = computePoolCanvasRenderTransform(bufW, bufH, c.isPortrait);
+
+    // Every single outer halo & hardwood rail corner must sit strictly inside [0, bufW] x [0, bufH]
+    for (const [wx, wy] of outerBoundsPoints) {
+      const pt = mapWorldPointToCanvasPx(wx, wy, transform);
       assert.ok(
-        pt.x >= -0.01 && pt.x <= layout.fittedW + 0.01,
-        `${c.name}: rail corner (${rx},${ry}) x=${pt.x} outside [0, ${layout.fittedW}]`,
+        pt.x >= -0.01 && pt.x <= bufW + 0.01,
+        `${c.name}: world corner (${wx},${wy}) px x=${pt.x} outside [0, ${bufW}]`,
       );
       assert.ok(
-        pt.y >= -0.01 && pt.y <= layout.fittedH + 0.01,
-        `${c.name}: rail corner (${rx},${ry}) y=${pt.y} outside [0, ${layout.fittedH}]`,
+        pt.y >= -0.01 && pt.y <= bufH + 0.01,
+        `${c.name}: world corner (${wx},${wy}) px y=${pt.y} outside [0, ${bufH}]`,
       );
     }
 
-    // Every single one of the 6 pockets must sit strictly inside [0, fittedW] x [0, fittedH]
-    for (const pocket of POOL_POCKETS) {
-      const pt = tableToCanvasPoint(pocket.x, pocket.y, proj);
+    // Hardwood wooden cabinet corners must have >= POOL_OUTER_BLEED * renderScale margin from canvas edges
+    const minBleedPx = POOL_OUTER_BLEED * transform.renderScale - 0.05;
+    const woodCorners: readonly [number, number][] = [
+      [-POOL_FRAME_MARGIN, -POOL_FRAME_MARGIN],
+      [POOL_TABLE_W + POOL_FRAME_MARGIN, POOL_TABLE_H + POOL_FRAME_MARGIN],
+    ];
+    for (const [wx, wy] of woodCorners) {
+      const pt = mapWorldPointToCanvasPx(wx, wy, transform);
       assert.ok(
-        pt.x > 0 && pt.x < layout.fittedW && pt.y > 0 && pt.y < layout.fittedH,
+        pt.x >= minBleedPx && pt.x <= bufW - minBleedPx,
+        `${c.name}: wooden rail (${wx},${wy}) x=${pt.x} too close to edge [0, ${bufW}]`,
+      );
+      assert.ok(
+        pt.y >= minBleedPx && pt.y <= bufH - minBleedPx,
+        `${c.name}: wooden rail (${wx},${wy}) y=${pt.y} too close to edge [0, ${bufH}]`,
+      );
+    }
+
+    // All 6 pockets strictly inside canvas buffer
+    for (const pocket of POOL_POCKETS) {
+      const pt = mapWorldPointToCanvasPx(pocket.x, pocket.y, transform);
+      assert.ok(
+        pt.x > 0 && pt.x < bufW && pt.y > 0 && pt.y < bufH,
         `${c.name}: pocket ${pocket.index} at (${pt.x}, ${pt.y}) clipped!`,
       );
     }
   }
 });
 
-test('mapPointerClientToNormalizedCanvas & table projection round-trip accurately in unrotated and +90deg rotated modes', () => {
-  // iPhone Chrome rotated center canvas: logical fittedW=554, fittedH=305
-  // Under CSS rotate(90deg) clockwise, screen rect has width=305, height=554
-  const layout = computeFittedPoolCanvasSize(568, 342, false, 4);
-  const proj = buildProj(layout);
+test('unified transform remains unclipped even if canvas backing buffer has an arbitrary non-matching aspect ratio', () => {
+  // Even if canvas.width/height is bizarrely shaped (e.g., 300x150 default or ultra-wide 900x200),
+  // computePoolCanvasRenderTransform still forces 100% of all 4 wooden rails strictly inside [0, bufW] x [0, bufH].
+  for (const [bufW, bufH] of [
+    [300, 150],
+    [900, 200],
+    [240, 500],
+  ] as const) {
+    const t = computePoolCanvasRenderTransform(bufW, bufH, false);
+    const tl = mapWorldPointToCanvasPx(POOL_WORLD_MIN_X, POOL_WORLD_MIN_Y, t);
+    const br = mapWorldPointToCanvasPx(POOL_WORLD_MAX_X, POOL_WORLD_MAX_Y, t);
+    assert.ok(tl.x >= -1e-6 && tl.y >= -1e-6);
+    assert.ok(br.x <= bufW + 1e-6 && br.y <= bufH + 1e-6);
+  }
+});
 
-  // 1. Unrotated desktop check
-  const desktopRect = { left: 100, top: 80, width: layout.fittedW, height: layout.fittedH };
-  const centerNorm = mapPointerClientToNormalizedCanvas(
-    desktopRect.left + desktopRect.width * 0.5,
-    desktopRect.top + desktopRect.height * 0.5,
-    desktopRect,
-    false,
-  );
-  assert.ok(Math.abs(centerNorm.nx - 0.5) < 1e-6);
-  assert.ok(Math.abs(centerNorm.ny - 0.5) < 1e-6);
-  const centerTable = mapNormalizedCanvasToTablePoint(
-    centerNorm.nx,
-    centerNorm.ny,
-    layout.fittedW,
-    layout.fittedH,
-    proj,
-  );
-  assert.ok(Math.abs(centerTable.x - POOL_TABLE_W / 2) < 0.2);
-  assert.ok(Math.abs(centerTable.y - POOL_TABLE_H / 2) < 0.2);
+test('exact inverse pointer mapping round-trips pixel-perfectly in unrotated desktop, +90deg rotated mobile, and unrotated portrait fallback', () => {
+  // 1. iPhone Chrome +90deg rotated landscape
+  const layout = computeFittedPoolCanvasSize(568, 342, false, 2);
+  const bufW = Math.round(layout.fittedW * 1.5);
+  const bufH = Math.round(layout.fittedH * 1.5);
+  const transform = computePoolCanvasRenderTransform(bufW, bufH, false);
 
-  // 2. CSS rotate(90deg) clockwise check
-  // Visual bounding box has swapped width = fittedH, height = fittedW
-  const rotRect = { left: 42, top: 55, width: layout.fittedH, height: layout.fittedW };
-
-  // Test all 6 pockets + table center: project table -> canvas -> rotated screen -> inverse -> table
   const testPoints: readonly [number, number][] = [
     [POOL_TABLE_W / 2, POOL_TABLE_H / 2],
+    [-POOL_FRAME_MARGIN, -POOL_FRAME_MARGIN],
+    [POOL_TABLE_W + POOL_FRAME_MARGIN, POOL_TABLE_H + POOL_FRAME_MARGIN],
     ...POOL_POCKETS.map((p): [number, number] => [p.x, p.y]),
   ];
 
-  for (const [tx, ty] of testPoints) {
-    const canvasPt = tableToCanvasPoint(tx, ty, proj);
-    const nxExpected = canvasPt.x / layout.fittedW;
-    const nyExpected = canvasPt.y / layout.fittedH;
+  // Unrotated desktop rect
+  const desktopRect = { left: 100, top: 80, width: layout.fittedW, height: layout.fittedH };
+  // CSS rotate(90deg) clockwise rect (swapped width = fittedH, height = fittedW)
+  const rotRect = { left: 42, top: 55, width: layout.fittedH, height: layout.fittedW };
 
-    // Forward CSS rotate(90deg) clockwise mapping from normalized local (nx, ny) -> physical screen (clientX, clientY):
-    // local +X goes visually DOWN (+clientY), local +Y goes visually LEFT (-clientX)
-    const clientX = rotRect.left + (1 - nyExpected) * rotRect.width;
-    const clientY = rotRect.top + nxExpected * rotRect.height;
+  for (const [wx, wy] of testPoints) {
+    const px = mapWorldPointToCanvasPx(wx, wy, transform);
+    const nxExpected = px.x / bufW;
+    const nyExpected = px.y / bufH;
 
-    const norm = mapPointerClientToNormalizedCanvas(clientX, clientY, rotRect, true);
-    assert.ok(Math.abs(norm.nx - nxExpected) < 1e-6, `nx mismatch: ${norm.nx} vs ${nxExpected}`);
-    assert.ok(Math.abs(norm.ny - nyExpected) < 1e-6, `ny mismatch: ${norm.ny} vs ${nyExpected}`);
+    // Unrotated desktop round-trip
+    const dClientX = desktopRect.left + nxExpected * desktopRect.width;
+    const dClientY = desktopRect.top + nyExpected * desktopRect.height;
+    const dNorm = mapPointerClientToNormalizedCanvas(dClientX, dClientY, desktopRect, false);
+    const dWorld = mapNormalizedCanvasToWorldPoint(dNorm.nx, dNorm.ny, bufW, bufH, transform);
+    assert.ok(Math.abs(dWorld.x - wx) < 1e-6, `Desktop x mismatch: ${dWorld.x} vs ${wx}`);
+    assert.ok(Math.abs(dWorld.y - wy) < 1e-6, `Desktop y mismatch: ${dWorld.y} vs ${wy}`);
 
-    const recovered = mapNormalizedCanvasToTablePoint(
-      norm.nx,
-      norm.ny,
-      layout.fittedW,
-      layout.fittedH,
-      proj,
-    );
-    assert.ok(Math.abs(recovered.x - tx) < 0.05, `x mismatch: ${recovered.x} vs ${tx}`);
-    assert.ok(Math.abs(recovered.y - ty) < 0.05, `y mismatch: ${recovered.y} vs ${ty}`);
+    // +90deg clockwise rotated mobile round-trip
+    const rClientX = rotRect.left + (1 - nyExpected) * rotRect.width;
+    const rClientY = rotRect.top + nxExpected * rotRect.height;
+    const rNorm = mapPointerClientToNormalizedCanvas(rClientX, rClientY, rotRect, true);
+    const rWorld = mapNormalizedCanvasToWorldPoint(rNorm.nx, rNorm.ny, bufW, bufH, transform);
+    assert.ok(Math.abs(rWorld.x - wx) < 1e-6, `Rotated x mismatch: ${rWorld.x} vs ${wx}`);
+    assert.ok(Math.abs(rWorld.y - wy) < 1e-6, `Rotated y mismatch: ${rWorld.y} vs ${wy}`);
+  }
+
+  // 2. Unrotated portrait fallback (-90deg canvas rotation) round-trip
+  const portLayout = computeFittedPoolCanvasSize(374, 680, true, 2);
+  const pBufW = Math.round(portLayout.fittedW * 1.5);
+  const pBufH = Math.round(portLayout.fittedH * 1.5);
+  const pTransform = computePoolCanvasRenderTransform(pBufW, pBufH, true);
+  const pRect = { left: 8, top: 70, width: portLayout.fittedW, height: portLayout.fittedH };
+
+  for (const [wx, wy] of testPoints) {
+    const px = mapWorldPointToCanvasPx(wx, wy, pTransform);
+    const pClientX = pRect.left + (px.x / pBufW) * pRect.width;
+    const pClientY = pRect.top + (px.y / pBufH) * pRect.height;
+    const pNorm = mapPointerClientToNormalizedCanvas(pClientX, pClientY, pRect, false);
+    const pWorld = mapNormalizedCanvasToWorldPoint(pNorm.nx, pNorm.ny, pBufW, pBufH, pTransform);
+    assert.ok(Math.abs(pWorld.x - wx) < 1e-6, `Portrait x mismatch: ${pWorld.x} vs ${wx}`);
+    assert.ok(Math.abs(pWorld.y - wy) < 1e-6, `Portrait y mismatch: ${pWorld.y} vs ${wy}`);
   }
 });

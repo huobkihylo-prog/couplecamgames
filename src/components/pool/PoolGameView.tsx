@@ -2793,9 +2793,10 @@ export function PoolGameView({
         )}
 
         {/* CENTER: High-DPI 3D Pool Table Canvas (Maximized) + Always-Visible Ball-in-Hand Controls */}
-        <div className="relative flex-1 w-full h-full min-h-0 min-w-0 flex items-center justify-center overflow-hidden">
+        <div className="relative flex-1 min-w-0 min-h-0 h-full flex items-center justify-center overflow-hidden">
           <PoolCanvasTable
             renderStateRef={renderStateRef}
+            isRotatedLandscape={isCssRotated90}
             onAimChange={handleAimChange}
             onCueBallMove={handleCueBallMove}
             onCueBallCommit={handleCueBallCommit}
